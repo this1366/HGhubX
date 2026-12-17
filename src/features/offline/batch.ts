@@ -2,6 +2,33 @@
 import { api } from "../../shared/api/api";
 import { buildStreamSpec, enqueueOffline, listOffline } from "./api";
 
+export type EnqueueOneResult = "ok" | "novideo" | "nostream" | "error";
+
+/** 单集入队（解析真实流地址 → 入队）。供竖屏侧栏 / 全屏顶栏 / 「更多」快捷中心共用。 */
+export async function queueOneEpisode(o: {
+  sourceId: string; vid: number; ep: number; title: string; cover: string; qualityId?: string | null;
+}): Promise<EnqueueOneResult> {
+  if (o.vid <= 0 || !o.sourceId) return "novideo";
+  try {
+    const info = await api.play(o.vid, o.ep);
+    const built = buildStreamSpec(info, o.qualityId ?? null);
+    if (!built) return "nostream";
+    await enqueueOffline({
+      id: "",
+      source_id: o.sourceId,
+      vid: String(o.vid),
+      ep: o.ep,
+      title: o.title || "",
+      cover: o.cover || "",
+      quality_label: built.qualityLabel,
+      stream: built.stream,
+    });
+    return "ok";
+  } catch {
+    return "error";
+  }
+}
+
 export type BatchOpts = {
   sourceId: string;
   vid: number;
