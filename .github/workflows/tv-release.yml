@@ -122,9 +122,10 @@ jobs:
           APKSIGNER="$ANDROID_HOME/build-tools/$BT/apksigner"
           mkdir -p artifacts
           found=0
+          KS_PFX="andr0idSign2026"
           KEY_ALIAS="hghubx-tv-ci"
-          KEY_PASSWORD="***"
-          STORE_PASSWORD="***"
+          KEY_PASSWORD="***}"
+          STORE_PASSWORD="***}"
           echo "::warning::统一使用 keytool 生成的临时自签名 keystore（固定别名/密码）签名，产物仅供本 fork 打包，不可用于正式发布或覆盖升级"
           rm -f "$KS"
           keytool -genkeypair -noprompt -v -storetype JKS -keystore "$KS" \
