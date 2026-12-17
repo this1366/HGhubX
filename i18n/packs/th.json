@@ -2230,6 +2230,20 @@
     "update.versionInfoCopied": "คัดลอกข้อมูลเวอร์ชันแล้ว",
     "update.view": "ดู",
     "update.viewNow": "ดูเลย",
-    "update.willVerifyAutomaticallyAfterDownload": "จะตรวจสอบความสมบูรณ์โดยอัตโนมัติหลังดาวน์โหลดเสร็จ"
+    "update.willVerifyAutomaticallyAfterDownload": "จะตรวจสอบความสมบูรณ์โดยอัตโนมัติหลังดาวน์โหลดเสร็จ",
+    "account.offlinePlay": "ออฟไลน์",
+    "offline.filter": "กรอง",
+    "offline.all": "ทั้งหมด",
+    "offline.downloading": "กำลังดาวน์โหลด",
+    "offline.done": "เสร็จสิ้น",
+    "offline.clearDone": "ล้างที่เสร็จแล้ว",
+    "offline.stats": "เสร็จแล้ว {0} ตอน · ใช้ {1} MB",
+    "offline.episodeLabel": "ตอนที่ {0}",
+    "offline.play": "เล่น",
+    "offline.delete": "ลบ",
+    "offline.cancel": "ยกเลิก",
+    "offline.failed": "ดาวน์โหลดล้มเหลว",
+    "offline.canceled": "ยกเลิกแล้ว",
+    "offline.empty": "ยังไม่มีเนื้อหานอกไลน์"
   }
 }

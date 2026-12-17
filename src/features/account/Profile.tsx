@@ -48,6 +48,7 @@ import { ContinueWatchingRail, type ContinueWatchingItem } from "./ContinueWatch
 import { PULL_REFRESHING_HEIGHT, usePullToRefresh } from "./usePullToRefresh";
 import { formatI18nList, tr } from "../../shared/i18n";
 import { notifySourceChanged } from "../../shared/lib/sourceEvents";
+import { OfflinePanel } from "../offline/OfflinePanel";
 import { triggerHaptic } from "../../shared/lib/haptics";
 import { getFullscreenElement } from "../../shared/lib/fullscreen";
 import { useTabSwipe } from "../../shared/ui/hooks/useTabSwipe";
@@ -103,7 +104,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   /* source_state 未返回时不启动 hydration：既避免用兼容模式的假 favs 白发请求，
    * 也让快照在真实源就绪后的同一轮渲染里同步上屏（#386）。 */
   const sourceReady = sourceStateStatus !== "loading";
-  const [tab, setTab] = useState<"fav" | "history">("fav");
+  const [tab, setTab] = useState<"fav" | "history" | "offline">("fav");
   const [scanOpen, setScanOpen] = useState(false);
   const scanMounted = useDelayedUnmount(scanOpen);
   const [favKind, setFavKind] = useState<"video" | "post">("video");
@@ -337,7 +338,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const [clearingHistory, setClearingHistory] = useState(false);
   const [clearHistoryError, setClearHistoryError] = useState("");
   const clearHistoryPending = useRef(false);
-  const tabIndex = tab === "fav" ? 0 : 1;
+  const tabIndex = tab === "fav" ? 0 : tab === "history" ? 1 : 2;
   const tabSwipe = useTabSwipe<HTMLDivElement>({
     rootRef: scrollRef,
     tabIndex,
@@ -2091,7 +2092,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       aria-label={tr("account.myLibrary")}
       activeIndex={tabIndex}
     >
-      {([["fav", tr("account.favorites")], ["history", tr("account.watchHistory")]] as const).map(([k, l]) => (
+      {([["fav", tr("account.favorites")], ["history", tr("account.watchHistory")], ["offline", tr("account.offlinePlay")]] as const).map(([k, l]) => (
         <Button aria-pressed={tab === k} key={k} onClick={() => { setTab(k); setManaging(false); setSelectedIds([]); setSelectedFavKeys([]); setLocalQuery(""); }}>{l}</Button>
       ))}
     </SegmentedControl>
@@ -2588,7 +2589,9 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
         )}
 
         <div data-favorite-refresh-region className="mt-3 flex-1" aria-busy={loading || otherFilterHydrating || syncingFavorites}>
-          {favoriteSyncFailed ? (
+          {tab === "offline" ? (
+            <OfflinePanel />
+          ) : favoriteSyncFailed ? (
             <Empty icon={<IStar size={24} />} title={tr("account.favoriteStatusUnknown")}
               sub={accountSync.authError ? tr("account.sessionExpiredSignInAgainTo") : tr("account.accountSyncIncompleteUnableToConfirm")}
               action={accountSync.authError ? tr("account.signInAgain") : tr("common.retry")}
