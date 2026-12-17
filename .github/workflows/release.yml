@@ -260,16 +260,25 @@ jobs:
           VERSION: ${{ needs.preflight.outputs.version }}
         run: |
           set -euo pipefail
-          if [ -z "${KEYSTORE_BASE64:-}" ]; then
-            echo "::error::缺少 ANDROID_KEY_BASE64 secret，无法签名"; exit 1
-          fi
           PREFIX="HGhubX"
           KS="$RUNNER_TEMP/release.keystore"
-          echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
           BT="$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           APKSIGNER="$ANDROID_HOME/build-tools/$BT/apksigner"
           mkdir -p artifacts
           found=0
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            echo "检测到 ANDROID_KEY_BASE64，使用配置的正式发布 keystore 签名"
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
+          else
+            echo "::warning::未配置 ANDROID_KEY_BASE64，自动生成临时自签名 keystore（仅供本 fork 打包，产物不可用于正式发布或覆盖升级）"
+            KEY_ALIAS="${KEY_ALIAS:-hghubx-selfsigned}"
+            STORE_PASSWORD="${STORE_PASSWORD:-$(openssl rand -hex 16 2>/dev/null || printf 'selfsigned%s%s' "$RANDOM" "$RANDOM")}"
+            KEY_PASSWORD="${KEY_PASSWORD:-$STORE_PASSWORD}"
+            keytool -genkeypair -noprompt -v -keystore "$KS" \
+              -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 1095 \
+              -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD" \
+              -dname "CN=HGhubX Self-Signed, OU=CI, O=HGhubX, L=CI, S=CI, C=CN"
+          fi
           for f in $(find src-tauri/gen/android/app/build/outputs/apk -name '*-release*.apk'); do
             abi="$(basename "$(dirname "$(dirname "$f")")")"
             out="artifacts/${PREFIX}_${VERSION}_${abi}.apk"
