@@ -145,6 +145,17 @@ export function sortSourcesWithPinned<T extends { id: string }>(
   return [...pinned, ...rest];
 }
 
+/** Raw members of a group (ignores the text query). Pass "ungrouped" for sources without a group. */
+export function sourcesInGroup<T extends { id: string }>(
+  sources: readonly T[],
+  state: SourceOrganization,
+  groupId: string,
+): T[] {
+  if (groupId === "ungrouped") return sources.filter(source => organizationEntry(state, source.id).groupId === null);
+  if (!state.groups.some(group => group.id === groupId)) return [];
+  return sources.filter(source => organizationEntry(state, source.id).groupId === groupId);
+}
+
 export function filterOrganizedSources(
   sources: readonly InstalledSourceSummary[],
   state: SourceOrganization,

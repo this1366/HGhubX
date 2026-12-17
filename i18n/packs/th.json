@@ -1735,6 +1735,7 @@
     "source.autoCopyFailedRetryBelowOr": "คัดลอกอัตโนมัติไม่สำเร็จ โปรดลองอีกครั้งหรือเลือกข้อความทั้งหมดด้านล่างเพื่อคัดลอกด้วยตนเอง",
     "source.availableSourcesFound": "พบแหล่งวิดีโอที่พร้อมใช้งาน {0} รายการ",
     "source.checkAllSources": "ตรวจสอบแหล่งวิดีโอทั้งหมด",
+    "source.checkThisGroup": "ตรวจสอบกลุ่มนี้",
     "source.checkFailed": "ไม่ผ่านการตรวจสอบ",
     "source.checkStatus": "ตรวจสอบสถานะ",
     "source.checkedPassedNotPassed": "ตรวจสอบแล้ว {0}/{1} · ผ่าน {2} · ไม่ผ่าน {3}",

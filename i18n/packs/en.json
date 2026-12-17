@@ -1858,6 +1858,7 @@
     "source.browserVerifyTitle": "Security check",
     "source.browserVerifyWaiting": "Waiting for site verification…",
     "source.checkAllSources": "Check all sources",
+    "source.checkThisGroup": "Check this group",
     "source.checkFailed": "Check failed",
     "source.checkStatus": "Check Status",
     "source.checkedPassedNotPassed": "Checked {0}/{1} · Passed {2} · Not passed {3}",

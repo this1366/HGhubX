@@ -1858,6 +1858,7 @@
     "source.browserVerifyTitle": "安全驗證",
     "source.browserVerifyWaiting": "正在等待站點驗證完成…",
     "source.checkAllSources": "一鍵檢測",
+    "source.checkThisGroup": "檢測該分組",
     "source.checkFailed": "檢測未通過",
     "source.checkStatus": "檢測狀態",
     "source.checkedPassedNotPassed": "已檢測 {0}/{1} · 通過 {2} · 未通過 {3}",
