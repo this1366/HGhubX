@@ -67,6 +67,7 @@ import {
 } from "../shared/model/mobileSearchDock";
 import { isNativePipActive, subscribeNativePip } from "../features/playback/nativePip";
 import { isVideoInWebPip, subscribeWebPip } from "../features/playback/webPip";
+import { ensureOfflineDownloadKeepAlive } from "../features/offline/downloadKeepAlive";
 import AppUpdateDot from "../shared/ui/AppUpdateDot";
 import { useAppUpdate, useAppUpdateDialog, useAppUpdatePromptVisible } from "../shared/model/appUpdater";
 import { formatUserError } from "../shared/api/errorFormat";
@@ -2987,6 +2988,11 @@ const App = memo(function App() {
       document.removeEventListener("visibilitychange", syncPageHidden);
       delete root.dataset.pageHidden;
     };
+  }, []);
+
+  useEffect(() => {
+    // 应用级常驻：在下载队列活跃期间拉起 Android 前台服务保活（非 Android 静默 no-op）。
+    ensureOfflineDownloadKeepAlive();
   }, []);
 
   useEffect(() => {
