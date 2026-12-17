@@ -14,6 +14,7 @@ import { nextQuickRate } from "../playback/playbackRates";
 import type { FeedMeta } from "./useFeedActions";
 import type { FeedPanel } from "./useFeedViewport";
 import { PlaybackSettingsPanel } from "./PlaybackSettingsPanel";
+import { DownloadControl } from "../offline/DownloadControl";
 import { PanelSwipeArea } from "./PanelSwipeArea";
 import { DuoSeatedDeck, type SeatedTab } from "./DuoSeatedDeck";
 import { ScrubTimePill, type ScrubPreviewStore } from "./scrubPreviewStore";
@@ -387,6 +388,11 @@ export function FeedPlayerShellChrome({
                 ) : (
                   <span className="mobile-fs-ep-pill">{tr("feed.epWithValue", curEp, episodes.length)}</span>
                 )
+              )}
+              {kind === "video" && curId > 0 && activeSource?.id && (
+                <DownloadControl vid={curId} ep={curEp} kind={kind} sourceId={activeSource.id}
+                  title={meta.title || ""} cover={meta.cover || ""}
+                  preferredQualityId={activeQuality?.id ?? null} notify={toast} />
               )}
             </div>
             {topTools}
