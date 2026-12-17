@@ -1,7 +1,7 @@
 import { invoke, type Channel } from "@tauri-apps/api/core";
 import { tracePlayback } from "../diagnostics/playbackDiagnostics";
 import type {
-  AccountHistoryPage, AccountIdentity, AccountSnapshot, CommentPage, Detail, HotSearchVideo, HotTagItem, Paged, PlayInfo, Post, PostCategory, RankItem, SourceCategory, SourcePlaybackCapabilities, TagGroup, TopicCard, TopicDetail, User, UserDirectory, UserProfile, VideoCard,
+  AccountHistoryPage, AccountIdentity, AccountSnapshot, AggregateSearchSourceResult, CommentPage, Detail, HotSearchVideo, HotTagItem, Paged, PlayInfo, Post, PostCategory, RankItem, SourceCategory, SourcePlaybackCapabilities, TagGroup, TopicCard, TopicDetail, User, UserDirectory, UserProfile, VideoCard,
 } from "./types";
 import type {
   LanConnectResult,
@@ -146,6 +146,7 @@ export const logLine = (msg: string): Promise<void> => {
 const READ_ONLY = new Set([
   "api_me", "api_account_history", "api_feed", "api_original_videos", "api_category", "api_categories", "api_rank", "api_search",
   "api_posts", "api_post", "api_post_comments", "api_video", "api_play", "api_comments",
+  "api_aggregate_search_source",
   "api_topics", "api_topic", "api_tags", "api_hot_tags", "api_tag_videos", "api_search_hot",
   "api_post_playback", "api_post_categories", "api_post_category", "api_post_tag", "api_related", "api_following", "api_user", "api_user_stats", "api_user_videos", "api_popular_authors",
 ]);
@@ -380,6 +381,12 @@ export const api = {
       "api_search", { q, page, size, kind: "post" },
     ),
   searchHot: () => call<{ items: HotSearchVideo[] }>("api_search_hot"),
+  /**
+   * 全源聚合：对单个已安装源做只读 `search`。前端按 `capabilities.search` 过滤后并发调用本方法，
+   * 谁先返回先渲染；返回条目已注入 `source_id`/`source_name`。该源不支持搜索时返回 `unsupported: true`。
+   */
+  aggregateSearchSource: (sourceId: string, q: string, page = 1, size = 6) =>
+    call<AggregateSearchSourceResult>("api_aggregate_search_source", { sourceId, q, page, size }),
   posts: (page = 1, size = 20, sort?: string) =>
     call<Paged<Post>>("api_posts", { page, size, sort: sort ?? null }),
   post: (id: number) => call<Post & { content?: string; video_url?: string }>("api_post", { id }),

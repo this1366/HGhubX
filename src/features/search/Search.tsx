@@ -18,6 +18,7 @@ import { useRankings, type RankKind } from "./useRankings";
 import { SearchTags } from "./SearchTags";
 import { SearchAuthors } from "../authors/SearchAuthors";
 import { SearchHistory } from "./SearchHistory";
+import { AggregateResults } from "./AggregateSearch";
 import { useTabSwipe } from "../../shared/ui/hooks/useTabSwipe";
 import { IBack, IChevR, IClose, IFireF, IPlayF, IRefresh, ISearch, ITrophy } from "../../shared/ui/icons";
 import { tr, N_ } from "../../shared/i18n";
@@ -41,13 +42,14 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
     <MediaCard itemId={post.id} title={post.title} cover={post.cover} coverFallbacks={post.cover_fallbacks} coverRole="post" subtitle={tr("common.views", fmt(post.hot))} onOpenId={handleOpenPost} />
   ), [handleOpenPost]);
   const { searchHist, addSearch, removeSearch, clearSearchHist } = useSearchHistory();
-  const { lineEpoch, capabilities, activeSource, sourceStateStatus } = useSourceState();
+  const { lineEpoch, capabilities, activeSource, sourceStateStatus, sourceState } = useSourceState();
   const { accountScope, accountGeneration } = useAccountScope();
   const { preferences } = useContentPreferences();
   const filtering = !preferences.paused && (preferences.blockedTags.length > 0 || preferences.hideUntagged);
   const [q, setQ] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [tab, setTab] = useState<"video" | "post">("video");
+  const [mode, setMode] = useState<"current" | "all">("current");
   const [scrolled, setScrolled] = useState(false);
   const results = useSearchResults();
   const { result, request, loading, error: err } = results;
@@ -185,7 +187,11 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
   };
   resetSearchRef.current = resetSearch;
 
+  const searchingAll = mode === "all" && q.trim().length > 0;
   const querying = submitted.length > 0;
+  const searchableSourceCount = !sourceState || sourceState === "unsupported"
+    ? 0
+    : sourceState.sources.filter((s) => s.capabilities.search).length;
   const tabSwipe = useTabSwipe<HTMLDivElement>({
     rootRef: scrollRef,
     tabIndex: querying && capabilities.posts && tab === "post" ? 1 : 0,
@@ -297,10 +303,18 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
             </Button>
           )}
         </div>
+        {searchableSourceCount >= 2 && (
+          <SegmentedControl className="mt-3 is-compact" aria-label={tr("aggregate.scopeAria")} activeIndex={mode === "current" ? 0 : 1}>
+            <Button aria-pressed={mode === "current"} onClick={() => setMode("current")}>{tr("aggregate.scopeCurrent")}</Button>
+            <Button aria-pressed={mode === "all"} onClick={() => setMode("all")}>{tr("aggregate.scopeAll")}</Button>
+          </SegmentedControl>
+        )}
       </div>
 
       <div ref={scrollRef} {...tabSwipe} style={{ touchAction: "pan-y" }} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)} className={`flex-1 scroll-y pt-2 ${isMobile ? "pb-24" : "pb-8"}`}>
-        {!querying ? (
+        {searchingAll ? (
+          <AggregateResults keyword={q} active={active} wide={wide} />
+        ) : !querying ? (
           <>
             {capabilities.catalog.rankings && (
               <Surface role="region" aria-label={tr("search.trendingSearches")} className="mt-1 rounded-(--r-md) bg-s2 p-3.5 a-rise">
