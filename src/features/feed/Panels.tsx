@@ -10,6 +10,7 @@ import { isEpisodeFinished } from "../../shared/model/favoriteProgress";
 import { commentText } from "./commentText";
 import type { Comment, CommentPage, Episode } from "../../shared/api/types";
 import { useAccount, useHistory, useNavigationActions, usePreferences, useSourceState, useToast } from "../../shared/model/store";
+import { downloadEpisodes } from "../offline/batch";
 import { copyText } from "../../shared/lib/clipboard";
 import { Avatar, Empty } from "../../shared/ui/ui";
 import { ScrollEdgeButtons } from "../../shared/ui/ScrollEdgeButtons";
@@ -20,12 +21,37 @@ import { tr } from "../../shared/i18n";
 const EPISODE_CHUNK_SIZE = 50;
 
 /* ================= 选集 ================= */
-export function EpisodesPanel({ videoId, seasonPicker, episodes, current, onPick, onClose, bare = false }: {
+export function EpisodesPanel({ videoId, seasonPicker, episodes, current, onPick, onClose, bare = false, download }: {
   seasonPicker?: Parameters<typeof SeasonBar>[0];
   videoId: number; episodes: Episode[]; current: number; onPick: (ep: number) => void; onClose: () => void;
   /** 嵌在双栏抽屉里时，隐藏自带的标题栏 */
   bare?: boolean;
+  /** 提供后显示“下载全部”（批量离线缓存）。 */
+  download?: { sourceId: string; title?: string; cover?: string; qualityId?: string | null };
 }) {
+  const toast = useToast();
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchProg, setBatchProg] = useState("");
+  const onBatch = useCallback(async () => {
+    if (!download?.sourceId || batchBusy) return;
+    setBatchBusy(true);
+    const eps = episodes.map((e) => e.ep_num);
+    try {
+      const r = await downloadEpisodes({
+        sourceId: download.sourceId,
+        vid: videoId,
+        eps,
+        title: download.title || "",
+        cover: download.cover || "",
+        qualityId: download.qualityId ?? null,
+        onTick: (done, total) => setBatchProg(tr("offline.batching", done, total)),
+      });
+      toast(tr("offline.batchDone", r.queued), r.queued > 0 ? "ok" : "info");
+    } finally {
+      setBatchProg("");
+      setBatchBusy(false);
+    }
+  }, [download, batchBusy, episodes, videoId, toast]);
   const [asc, setAsc] = useState(true);
   const history = useHistory();
   const gridRef = useRef<HTMLDivElement>(null);
@@ -124,6 +150,18 @@ export function EpisodesPanel({ videoId, seasonPicker, episodes, current, onPick
           <Button onClick={() => setAsc((v) => !v)} className="ml-auto ios-filter-pill min-h-[44px] px-3.5 text-[12px] text-on/90 pressable">{asc ? tr("feed.descending") : tr("feed.ascending")}</Button>
           <Button onClick={onClose} aria-label={tr("common.close")} className="ios-icon-button">
             <IClose size={15} />
+          </Button>
+        </div>
+      )}
+      {download?.sourceId && episodes.length > 0 && (
+        <div className="shrink-0 flex items-center gap-2 px-4 pb-2">
+          <Button
+            disabled={batchBusy}
+            onClick={onBatch}
+            className="ios-filter-pill min-h-[40px] px-3.5 text-[12px] text-primary pressable"
+            style={{ opacity: batchBusy ? 0.6 : 1 }}
+          >
+            {batchBusy ? batchProg : tr("offline.downloadAll")}
           </Button>
         </div>
       )}
