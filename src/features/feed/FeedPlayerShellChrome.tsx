@@ -404,7 +404,7 @@ export function FeedPlayerShellChrome({
                   <span className="mobile-fs-ep-pill">{tr("feed.epWithValue", curEp, episodes.length)}</span>
                 )
               )}
-              {kind === "video" && curId > 0 && activeSource?.id && (
+              {kind === "video" && curId > 0 && activeSource?.id && !isHidden("download") && (
                 <DownloadControl vid={curId} ep={curEp} kind={kind} sourceId={activeSource.id}
                   title={meta.title || ""} cover={meta.cover || ""}
                   preferredQualityId={activeQuality?.id ?? null} notify={toast} />

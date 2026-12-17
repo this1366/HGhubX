@@ -244,7 +244,7 @@ const FeedItemChrome = memo(function FeedItemChrome({
               <span className="text-[12px] text-white/95 hg-ov-shadow-strong tabular-nums">{fmt(meta.comment)}</span>
             </Button>
           )}
-          {kind === "video" && !playbackDisabled && activeSource?.id && (
+          {kind === "video" && !playbackDisabled && activeSource?.id && !isHidden("download") && (
             <DownloadControl variant="rail" vid={videoId} ep={curEp} kind={kind}
               sourceId={activeSource.id} title={meta.title || title} cover={meta.cover || ""}
               preferredQualityId={null} />
