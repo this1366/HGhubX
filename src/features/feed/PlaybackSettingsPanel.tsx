@@ -54,6 +54,8 @@ export type PlaybackSettingsPanelProps = {
   onToggleSwipe?: () => void;
   canEpisodes?: boolean;
   onOpenEpisodes?: () => void;
+  onDownload?: () => void;
+  downloadBusy?: boolean;
   canLines?: boolean;
   onOpenLines?: () => void;
   onReplay?: () => void;
@@ -73,6 +75,7 @@ export function PlaybackSettingsPanel({
   canComments = false, onOpenComments,
   canSwipeEpisode = false, swipeEp = false, onToggleSwipe,
   canEpisodes = false, onOpenEpisodes,
+  onDownload, downloadBusy = false,
   canLines = false, onOpenLines,
   onReplay, fs = false, fullscreenHidden = false, onToggleFullscreen,
   onOpenHandoff, onClose,
@@ -130,6 +133,22 @@ export function PlaybackSettingsPanel({
       label: tr("common.comments"),
       icon: <IComment size={18} />,
       onClick: onOpenComments,
+    });
+  }
+  if (onDownload) {
+    tiles.push({
+      id: "download",
+      label: tr("offline.download"),
+      icon: (
+        <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 3v11" />
+          <path d="m7 10 5 5 5-5" />
+          <path d="M5 21h14" />
+        </svg>
+      ),
+      disabled: downloadBusy,
+      busy: downloadBusy,
+      onClick: onDownload,
     });
   }
   if (canSwipeEpisode && onToggleSwipe) {

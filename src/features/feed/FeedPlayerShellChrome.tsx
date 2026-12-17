@@ -16,6 +16,7 @@ import type { FeedPanel } from "./useFeedViewport";
 import { PlaybackSettingsPanel } from "./PlaybackSettingsPanel";
 import { DownloadControl } from "../offline/DownloadControl";
 import { useOfflinePrecache } from "../offline/precache";
+import { queueOneEpisode } from "../offline/batch";
 import { PanelSwipeArea } from "./PanelSwipeArea";
 import { DuoSeatedDeck, type SeatedTab } from "./DuoSeatedDeck";
 import { ScrubTimePill, type ScrubPreviewStore } from "./scrubPreviewStore";
@@ -176,6 +177,24 @@ export function FeedPlayerShellChrome({
     cover: meta.cover || "",
     qualityId: activeQuality?.id ?? null,
   });
+  const [dlBusy, setDlBusy] = useState(false);
+  const handleDownload = useCallback(async () => {
+    if (!activeSource?.id || curId <= 0 || dlBusy) return;
+    setDlBusy(true);
+    const r = await queueOneEpisode({
+      sourceId: activeSource.id,
+      vid: curId,
+      ep: curEp,
+      title: meta.title || "",
+      cover: meta.cover || "",
+      qualityId: activeQuality?.id ?? null,
+    });
+    setDlBusy(false);
+    if (r === "ok") toast(tr("offline.queued"), "ok");
+    else if (r === "nostream") toast(tr("offline.noStream"), "info");
+    else if (r === "novideo") toast(tr("offline.needVideo"), "info");
+    else toast(tr("offline.failed"), "info");
+  }, [activeSource, curId, curEp, meta.title, meta.cover, activeQuality, dlBusy, toast]);
   const quickLines = useQuickLines({
     enabled: active && (isDesktop || fs),
     capabilitiesLines: capabilities.lines,
@@ -657,6 +676,8 @@ export function FeedPlayerShellChrome({
               onToggleSwipe={() => { const next = !swipeEp; setSwipeEp(next); toast(next ? tr("feed.verticalSwipeForEpisodesOn") : tr("feed.verticalSwipeForEpisodesOff"), "info", "playback-hint"); }}
               canEpisodes={kind === "video" && capabilities.detail.episodes}
               onOpenEpisodes={() => setPanel("episodes")}
+              onDownload={kind === "video" && activeSource?.id ? handleDownload : undefined}
+              downloadBusy={dlBusy}
               canLines={capabilities.lines}
               onOpenLines={() => { setPanel(null); openLinePicker(); }}
               onReplay={() => {

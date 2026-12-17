@@ -1,9 +1,9 @@
 // 离线下载入口：取当前剧集真实流地址 → 加入离线下载队列。支持全屏胶囊(chip)与竖屏侧栏(rail)两种形态。
 import { useCallback, useState } from "react";
-import { api } from "../../shared/api/api";
+import { Button } from "../../shared/ui/ios/controls";
 import { tr } from "../../shared/i18n";
 import { showToast, type Toast } from "../../shared/model/store";
-import { buildStreamSpec, enqueueOffline } from "./api";
+import { queueOneEpisode } from "./batch";
 
 type Props = {
   vid: number;
@@ -33,35 +33,18 @@ export function DownloadControl({ vid, ep, kind, sourceId, title, cover, preferr
   const say = notify ?? ((msg: string, icon?: Toast["icon"]) => showToast(msg, icon));
 
   const onClick = useCallback(async () => {
-    if (kind !== "video" || vid <= 0 || !sourceId) {
+    if (kind !== "video") {
       say(tr("offline.needVideo"), "info");
       return;
     }
     if (busy) return;
     setBusy(true);
-    try {
-      const info = await api.play(vid, ep);
-      const built = buildStreamSpec(info, preferredQualityId);
-      if (!built) {
-        say(tr("offline.noStream"), "info");
-        return;
-      }
-      await enqueueOffline({
-        id: "",
-        source_id: sourceId,
-        vid: String(vid),
-        ep,
-        title: title || "",
-        cover: cover || "",
-        quality_label: built.qualityLabel,
-        stream: built.stream,
-      });
-      say(tr("offline.queued"), "ok");
-    } catch (e) {
-      say(String((e as Error)?.message ?? e), "info");
-    } finally {
-      setBusy(false);
-    }
+    const r = await queueOneEpisode({ sourceId, vid, ep, title, cover, qualityId: preferredQualityId ?? null });
+    setBusy(false);
+    if (r === "ok") say(tr("offline.queued"), "ok");
+    else if (r === "nostream") say(tr("offline.noStream"), "info");
+    else if (r === "novideo") say(tr("offline.needVideo"), "info");
+    else say(tr("offline.failed"), "info");
   }, [kind, vid, ep, sourceId, title, cover, preferredQualityId, busy, say]);
 
   if (variant === "rail") {
@@ -84,10 +67,10 @@ export function DownloadControl({ vid, ep, kind, sourceId, title, cover, preferr
   );
 }
 
-// 竖屏右侧操作栏样式（与点赞/收藏/评论项一致的竖排 icon+文字）。
+// 竖屏右侧操作栏样式（与点赞/收藏/评论项一致：需用 Button 才带 .ios-button 拿到 pointer-events:auto）。
 function ButtonLikeRail({ busy, onClick }: { busy: boolean; onClick: () => void }) {
   return (
-    <button
+    <Button
       type="button"
       onClick={onClick}
       disabled={busy}
@@ -98,6 +81,6 @@ function ButtonLikeRail({ busy, onClick }: { busy: boolean; onClick: () => void 
     >
       <span className="hg-ink hg-ov-shadow"><DownloadIcon size={26} /></span>
       <span className="text-[12px] text-white/95 hg-ov-shadow-strong">{tr("offline.download")}</span>
-    </button>
+    </Button>
   );
 }
