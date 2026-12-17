@@ -16,6 +16,13 @@ const ICONS: Record<PlaybackButton, ReactNode> = {
   like: <IHeart size={16} />,
   favorite: <IStar size={16} />,
   comments: <IComment size={16} />,
+  download: (
+    <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3v11" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M5 21h14" />
+    </svg>
+  ),
   settings: <IMore size={16} />,
   mute: <IVolMute size={16} />,
   episodePicker: <IList size={16} />,
