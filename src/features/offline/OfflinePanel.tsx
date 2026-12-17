@@ -26,17 +26,15 @@ export function OfflinePanel() {
   return (
     <>
       <div className="mt-2.5 shrink-0 flex flex-wrap items-center gap-2" role="group" aria-label={tr("offline.filter")}>
-        {(
-          [
-            ["all", "offline.all"],
-            ["downloading", "offline.downloading"],
-            ["done", "offline.done"],
-          ] as const
-        ).map(([k, l]) => (
-          <Button key={k} aria-pressed={filter === k} onClick={() => setFilter(k)} className="ios-filter-pill gap-1.5">
-            {tr(l)}
-          </Button>
-        ))}
+        <Button aria-pressed={filter === "all"} onClick={() => setFilter("all")} className="ios-filter-pill gap-1.5">
+          {tr("offline.all")}
+        </Button>
+        <Button aria-pressed={filter === "downloading"} onClick={() => setFilter("downloading")} className="ios-filter-pill gap-1.5">
+          {tr("offline.downloading")}
+        </Button>
+        <Button aria-pressed={filter === "done"} onClick={() => setFilter("done")} className="ios-filter-pill gap-1.5">
+          {tr("offline.done")}
+        </Button>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <span className="text-[12px] text-mut tabular-nums">{tr("offline.stats", stats.done, stats.usedMb)}</span>
           {stats.done > 0 && (
