@@ -1,14 +1,15 @@
 //! 离线下载：任务注册表与持久化（JSON 落 app_data_dir/offline）。
 
 use super::model::{JobInfo, JobStatus};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 static JOBS: Mutex<Vec<JobInfo>> = Mutex::new(Vec::new());
-static CANCELED: Mutex<HashSet<String>> = Mutex::new(HashSet::new());
+static CANCELED: std::sync::LazyLock<std::sync::Mutex<HashSet<String>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(HashSet::new()));
 static ID_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn index_path() -> PathBuf {

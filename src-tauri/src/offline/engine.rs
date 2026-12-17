@@ -143,11 +143,12 @@ async fn download_mp4(
         .await
         .map_err(|e| format!("mp4 fetch: {e}"))?;
     check_cancel(&job.id)?;
-    tokio::task::spawn_blocking(move || std::fs::write(target, &bytes))
+    let written = bytes.len() as u64;
+    tokio::task::spawn_blocking(move || std::fs::write(&target, &bytes).map_err(|e| e.to_string()))
         .await
-        .map_err(|e| format!("mp4 write: {e}"))??;
-    job.downloaded_bytes = bytes.len() as u64;
-    job.total_bytes = job.downloaded_bytes;
+        .map_err(|e| format!("mp4 join: {e}"))??;
+    job.downloaded_bytes = written;
+    job.total_bytes = written;
     job.progress = 100;
     store::upsert(job.clone());
     emit_progress(app, job);
