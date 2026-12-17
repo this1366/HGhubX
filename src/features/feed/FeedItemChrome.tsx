@@ -20,6 +20,7 @@ import "../../styles/video-details.css";
 import { N_, tr } from "../../shared/i18n";
 import { classifyPlaybackAccessRestriction, playbackErrorTitleKey } from "../../shared/api/errorFormat";
 import { hasPlaybackCapability, isDemoOfflineSource } from "../../shared/lib/demoSource";
+import { DownloadControl } from "../offline/DownloadControl";
 import { ErrorRecoveryActions } from "../../shared/ui/ErrorRecoveryActions";
 import { LanHandoffIcon } from "../settings/lan/lanIcons";
 
@@ -78,6 +79,7 @@ type Props = {
   effectiveLength: number;
   bottomInset: number;
   curEp: number;
+  videoId?: number;
   duration: number;
   meta: FeedMeta;
   post?: Post;
@@ -135,6 +137,7 @@ type Props = {
 const FeedItemChrome = memo(function FeedItemChrome({
   isActive, pageActive = true, isDesktop, fs, clean, controlsLocked, idle, rotated, mode, kind, title, index, effectiveLength, bottomInset,
   curEp, duration, meta, post, desktopScrubbing = false,
+  videoId = 0,
   landscapeVideo, capsuleOn, zoom, setZoom,
   liked, collected, likePending, collectPending, heartBurst, likeCount, collectCount,
   paused, onTogglePlay, waiting, err, scrubbing: isScrubbing, scrubPreview, scrub = null, barPct = null, barRef, playbackClock,
@@ -255,6 +258,11 @@ const FeedItemChrome = memo(function FeedItemChrome({
               <IComment size={27} className="hg-ink hg-ov-shadow" />
               <span className="text-[12px] text-white/95 hg-ov-shadow-strong tabular-nums">{fmt(meta.comment)}</span>
             </Button>
+          )}
+          {kind === "video" && !playbackDisabled && activeSource?.id && (
+            <DownloadControl variant="rail" vid={videoId} ep={curEp} kind={kind}
+              sourceId={activeSource.id} title={meta.title || title} cover={meta.cover || ""}
+              preferredQualityId={null} />
           )}
           <Button onClick={() => setPanel("more")} className="mobile-action-more flex flex-col items-center gap-1 pressable" aria-label={tr("feed.morePlaybackSettings")}>
             <IMore size={26} className="hg-ink hg-ov-shadow" />
