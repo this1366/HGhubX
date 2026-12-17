@@ -141,15 +141,16 @@ fn ensure_app_root(app: &AppHandle) -> Result<PathBuf, String> {
 #[tauri::command]
 pub async fn offline_enqueue(app: AppHandle, request: EnqueueRequest) -> Result<JobInfo, String> {
     ensure_app_root(&app)?;
-    let id = sanitize_id(if request.id.trim().is_empty() {
-        &store::gen_id(
+    let raw_id = if request.id.trim().is_empty() {
+        store::gen_id(
             &sanitize_id(&request.source_id),
             &sanitize_id(&request.vid),
             request.ep,
         )
     } else {
-        &request.id
-    });
+        request.id.clone()
+    };
+    let id = sanitize_id(&raw_id);
 
     // 同 id 已完成则直接返回，不重复下载。
     if let Some(existing) = store::snapshot(&id) {

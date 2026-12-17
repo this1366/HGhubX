@@ -66,7 +66,7 @@ pub struct JobInfo {
     /// 本地清单的离线服务文件名（HLS: playlist.m3u8；MP4: episode.mp4），相对任务目录。
     pub local_file: Option<String>,
     /// 任务目录（绝对路径，仅后端记录用）。
-    #[serde(skip_serializing_if = "PathBuf::is_empty", default)]
+    #[serde(default)]
     pub dir: PathBuf,
 }
 
