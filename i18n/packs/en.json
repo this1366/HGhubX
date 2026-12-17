@@ -2439,6 +2439,20 @@
     "update.versionInfoCopied": "Version info copied",
     "update.view": "View",
     "update.viewNow": "View Now",
-    "update.willVerifyAutomaticallyAfterDownload": "Will verify automatically after download"
+    "update.willVerifyAutomaticallyAfterDownload": "Will verify automatically after download",
+    "account.offlinePlay": "Offline",
+    "offline.filter": "Filter",
+    "offline.all": "All",
+    "offline.downloading": "Downloading",
+    "offline.done": "Done",
+    "offline.clearDone": "Clear completed",
+    "offline.stats": "{0} done · {1} MB used",
+    "offline.episodeLabel": "Ep {0}",
+    "offline.play": "Play",
+    "offline.delete": "Delete",
+    "offline.cancel": "Cancel",
+    "offline.failed": "Download failed",
+    "offline.canceled": "Canceled",
+    "offline.empty": "No offline content"
   }
 }

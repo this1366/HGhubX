@@ -2439,6 +2439,20 @@
     "update.versionInfoCopied": "版本信息已复制",
     "update.view": "查看",
     "update.viewNow": "立即查看",
-    "update.willVerifyAutomaticallyAfterDownload": "下载完成后将自动校验"
+    "update.willVerifyAutomaticallyAfterDownload": "下载完成后将自动校验",
+    "account.offlinePlay": "离线播放",
+    "offline.filter": "筛选",
+    "offline.all": "全部",
+    "offline.downloading": "下载中",
+    "offline.done": "已完成",
+    "offline.clearDone": "清空已完成",
+    "offline.stats": "已完成 {0} 集 · 已用 {1} MB",
+    "offline.episodeLabel": "第{0}集",
+    "offline.play": "播放",
+    "offline.delete": "删除",
+    "offline.cancel": "取消",
+    "offline.failed": "下载失败",
+    "offline.canceled": "已取消",
+    "offline.empty": "暂无离线内容"
   }
 }
