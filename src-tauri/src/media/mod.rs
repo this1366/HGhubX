@@ -82,6 +82,10 @@ pub async fn handle(path: &str, query: &str, origin: &str, range: Option<&str>) 
 }
 
 pub(crate) async fn handle_body(path: &str, query: &str, origin: &str, range: Option<&str>) -> Response<MediaBody> {
+    // 离线条目：从 app_data_dir/offline 直接读本地文件（支持 Range），不触发网络。飞行模式可播。
+    if path == "/off" {
+        return crate::offline::serve(query, range).await;
+    }
     let (target, preheat, skip_init, stop_prefetch) = crate::media_range::parse_route_query(query);
     if target.is_empty() {
         return respond_body(400, "text/plain", MediaBody::Static(b"missing u"), "no-store");

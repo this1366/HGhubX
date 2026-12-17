@@ -43,6 +43,7 @@ mod net;
 mod net_diag;
 mod net_pool;
 mod network_policy;
+mod offline;
 #[cfg(target_env = "ohos")]
 mod ohos_haptic;
 #[cfg(target_env = "ohos")]
@@ -843,6 +844,7 @@ pub fn run() {
                 playback_log::bind(&dir);
                 source::bind(&dir);
                 i18n_packs::bind(&dir);
+                offline::bind(&dir);
                 let state: tauri::State<Api> = app.state();
                 state.session.bind_with_lazy_migration(dir, || {
                     (
@@ -1190,6 +1192,13 @@ pub fn run() {
             i18n_packs::commands::i18n_list_installed,
             i18n_packs::commands::i18n_read_pack,
             i18n_packs::commands::i18n_remove_pack,
+            offline::offline_enqueue,
+            offline::offline_list,
+            offline::offline_retry,
+            offline::offline_cancel,
+            offline::offline_delete,
+            offline::offline_clear_completed,
+            offline::offline_stats,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
