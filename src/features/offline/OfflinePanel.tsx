@@ -3,6 +3,8 @@ import { useMemo, useState } from "react";
 import { LOCAL } from "../../shared/api/api";
 import { tr } from "../../shared/i18n";
 import { Button } from "../../shared/ui/ios/controls";
+import { Toggle } from "../../shared/ui/ui";
+import { usePrecacheSetting, updatePrecache } from "./precache";
 import { useOfflineDownloads } from "./useOfflineDownloads";
 import { OfflinePlayer } from "./OfflinePlayer";
 import type { OfflineJob } from "./api";
@@ -12,6 +14,7 @@ const img = (u: string) => (u ? `${LOCAL}/img?u=${encodeURIComponent(u)}` : "");
 
 export function OfflinePanel() {
   const { jobs, stats, cancel, remove, clear } = useOfflineDownloads();
+  const pc = usePrecacheSetting();
   const [filter, setFilter] = useState<"all" | "downloading" | "done">("all");
   const [playing, setPlaying] = useState<OfflineJob | null>(null);
 
@@ -43,6 +46,19 @@ export function OfflinePanel() {
             </Button>
           )}
         </div>
+      </div>
+
+      <div className="mt-2.5 shrink-0 flex flex-wrap items-center gap-2">
+        <Toggle on={pc.enabled} onChange={(v: boolean) => updatePrecache(v, pc.count)} label={tr("offline.precacheSetting")} />
+        {pc.enabled && (
+          <div className="flex items-center gap-1 ml-auto" role="group" aria-label={tr("offline.precacheCount")}>
+            {[1, 2, 3, 5].map((n) => (
+              <Button key={n} aria-pressed={pc.count === n} onClick={() => updatePrecache(pc.enabled, n)} className="ios-filter-pill min-h-9 px-2.5 text-[12px] tabular-nums">
+                {tr("offline.precacheN", n)}
+              </Button>
+            ))}
+          </div>
+        )}
       </div>
 
       {shown.length === 0 ? (

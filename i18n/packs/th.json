@@ -2244,6 +2244,13 @@
     "offline.cancel": "ยกเลิก",
     "offline.failed": "ดาวน์โหลดล้มเหลว",
     "offline.canceled": "ยกเลิกแล้ว",
-    "offline.empty": "ยังไม่มีเนื้อหานอกไลน์"
+    "offline.empty": "ยังไม่มีเนื้อหานอกไลน์",
+    "offline.downloadAll": "ดาวน์โหลดทั้งหมด",
+    "offline.batching": "กำลังดาวน์โหลด {0}/{1}",
+    "offline.batchDone": "เพิ่ม {0} ตอนเข้าคิวแล้ว",
+    "offline.precacheSetting": "แคกล่วงหน้า N ตอนถัดไป",
+    "offline.precacheCount": "จำนวนตอน",
+    "offline.precacheN": "{0}",
+    "offline.precacheQueued": "แคกล่วงหน้า {0} ตอนแล้ว"
   }
 }

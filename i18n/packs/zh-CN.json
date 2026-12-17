@@ -2453,6 +2453,13 @@
     "offline.cancel": "取消",
     "offline.failed": "下载失败",
     "offline.canceled": "已取消",
-    "offline.empty": "暂无离线内容"
+    "offline.empty": "暂无离线内容",
+    "offline.downloadAll": "下载全部",
+    "offline.batching": "批量下载中 {0}/{1}",
+    "offline.batchDone": "已加入 {0} 集离线下载",
+    "offline.precacheSetting": "预缓存下一 N 集",
+    "offline.precacheCount": "预缓存集数",
+    "offline.precacheN": "{0} 集",
+    "offline.precacheQueued": "已预缓存 {0} 集"
   }
 }

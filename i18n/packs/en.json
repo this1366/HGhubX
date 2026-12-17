@@ -2453,6 +2453,13 @@
     "offline.cancel": "Cancel",
     "offline.failed": "Download failed",
     "offline.canceled": "Canceled",
-    "offline.empty": "No offline content"
+    "offline.empty": "No offline content",
+    "offline.downloadAll": "Download all",
+    "offline.batching": "Batching {0}/{1}",
+    "offline.batchDone": "Queued {0} episode(s)",
+    "offline.precacheSetting": "Precache next N episodes",
+    "offline.precacheCount": "Precache count",
+    "offline.precacheN": "{0}",
+    "offline.precacheQueued": "Precached {0} episode(s)"
   }
 }

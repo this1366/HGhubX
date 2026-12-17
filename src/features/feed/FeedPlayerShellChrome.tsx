@@ -15,6 +15,7 @@ import type { FeedMeta } from "./useFeedActions";
 import type { FeedPanel } from "./useFeedViewport";
 import { PlaybackSettingsPanel } from "./PlaybackSettingsPanel";
 import { DownloadControl } from "../offline/DownloadControl";
+import { useOfflinePrecache } from "../offline/precache";
 import { PanelSwipeArea } from "./PanelSwipeArea";
 import { DuoSeatedDeck, type SeatedTab } from "./DuoSeatedDeck";
 import { ScrubTimePill, type ScrubPreviewStore } from "./scrubPreviewStore";
@@ -161,6 +162,20 @@ export function FeedPlayerShellChrome({
   const qualityMode = rawQualityMode ?? qualityPlan?.mode;
   const qualityPillLabel = rawQualityPillLabel ?? qualityPlan?.pillLabel;
   const sourceRev = activeSource ? `${activeSource.id}@${activeSource.version}@${activeSource.installedAt}` : "";
+  const epDownload = activeSource?.id
+    ? { sourceId: activeSource.id, title: meta.title || "", cover: meta.cover || "", qualityId: activeQuality?.id ?? null }
+    : undefined;
+  useOfflinePrecache({
+    active,
+    kind,
+    curId,
+    curEp,
+    episodes,
+    sourceId: activeSource?.id,
+    title: meta.title || "",
+    cover: meta.cover || "",
+    qualityId: activeQuality?.id ?? null,
+  });
   const quickLines = useQuickLines({
     enabled: active && (isDesktop || fs),
     capabilitiesLines: capabilities.lines,
@@ -546,7 +561,7 @@ export function FeedPlayerShellChrome({
                 <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                   <Suspense fallback={<PanelFallback />}>
                     {panel === "detail" ? detailBody() : panel === "episodes" && kind === "video" && capabilities.detail.episodes ? (
-                      <EpisodesPanel bare videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} onClose={() => setPanel(null)} />
+                      <EpisodesPanel bare videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} download={epDownload} onClose={() => setPanel(null)} />
                     ) : panel === "comments" && capabilities.detail.comments ? (
                       <CommentsPanel bare videoId={curId} ep={curEp} total={meta.comment} kind={kind} onClose={() => setPanel(null)} />
                     ) : panel === "article" && canArticle ? (
@@ -585,7 +600,7 @@ export function FeedPlayerShellChrome({
                       <Suspense fallback={<PanelFallback />}>
                         {visibleDockPanel === "detail" ? detailBody()
                           : visibleDockPanel === "episodes" && capabilities.detail.episodes ? (
-                            <EpisodesPanel bare videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} onClose={() => setPanel(null)} />
+                            <EpisodesPanel bare videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} download={epDownload} onClose={() => setPanel(null)} />
                           ) : visibleDockPanel === "comments" && capabilities.detail.comments ? (
                             <CommentsPanel videoId={curId} ep={curEp} total={meta.comment} kind={kind} onClose={() => setPanel(null)} />
                           ) : visibleDockPanel === "article" ? (
@@ -617,7 +632,7 @@ export function FeedPlayerShellChrome({
               onRequestConsumed={clearPanel}
               onTabChange={setSeatedTab}
               renderDetail={() => detailBody()}
-              renderEpisodes={() => <EpisodesPanel bare videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} onClose={clearPanel} />}
+              renderEpisodes={() => <EpisodesPanel bare videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} download={epDownload} onClose={clearPanel} />}
               renderComments={() => <CommentsPanel bare videoId={curId} ep={curEp} total={meta.comment} kind={kind} onClose={clearPanel} />}
               renderArticle={() => <ArticlePanel bare title={meta.title} html={articleHtml} cover={meta.cover} hot={post?.hot} onClose={clearPanel} />}
             />
@@ -704,7 +719,7 @@ export function FeedPlayerShellChrome({
                   <PanelSwipeArea panel={panel} onChange={setPanel} rotated={rotated} allowPullDownClose={!useSideDrawer}>
                     <Suspense fallback={<PanelFallback />}>
                       {panel === "episodes" ? (
-                        <EpisodesPanel bare videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} onClose={() => setPanel(null)} />
+                        <EpisodesPanel bare videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} download={epDownload} onClose={() => setPanel(null)} />
                       ) : detailBody()}
                     </Suspense>
                   </PanelSwipeArea>
