@@ -257,27 +257,23 @@ jobs:
         run: |
           set -euo pipefail
           PREFIX="HGhubX"
-          KS="$RUNNER_TEMP/release.keystore"
+          KS="/tmp/temp.keystore"
           BT="$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           APKSIGNER="$ANDROID_HOME/build-tools/$BT/apksigner"
           mkdir -p artifacts
           found=0
-          KS_PFX="andr0idSign2026"
-          KEY_ALIAS="hghubx-ci"
-          KEY_PASSWORD="***}"
-          STORE_PASSWORD="***}"
           echo "::warning::统一使用 keytool 生成的临时自签名 keystore（固定别名/密码）签名，产物仅供本 fork 打包，不可用于正式发布或覆盖升级"
           rm -f "$KS"
-          keytool -genkeypair -noprompt -v -storetype JKS -keystore "$KS" \
-            -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 1095 \
-            -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD" \
-            -dname "CN=HGhubX Self-Signed, OU=CI, O=HGhubX, L=CI, S=CI, C=CN"
+          keytool -genkeypair -v -keystore /tmp/temp.keystore -storetype PKCS12 \
+            -alias tempkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass 123456 -keypass 123456 \
+            -dname "CN=Android, OU=Dev, O=Dev, L=City, S=State, C=CN"
           for f in $(find src-tauri/gen/android/app/build/outputs/apk -name '*-release*.apk'); do
             abi="$(basename "$(dirname "$(dirname "$f")")")"
             out="artifacts/${PREFIX}_${VERSION}_${abi}.apk"
             "$APKSIGNER" sign \
-              --ks "$KS" --ks-key-alias "$KEY_ALIAS" \
-              --ks-pass "pass:$STORE_PASSWORD" --key-pass "pass:$KEY_PASSWORD" \
+              --ks /tmp/temp.keystore --ks-key-alias tempkey \
+              --ks-pass pass:123456 --key-pass pass:123456 \
               --v4-signing-enabled false \
               --out "$out" "$f"
             "$APKSIGNER" verify --print-certs "$out" | head -3
