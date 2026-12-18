@@ -2449,7 +2449,7 @@ const WEBDAV_LATEST_NAME: &str = "HGhubX-Android-latest.json";
 struct WebDavSyncGuard;
 impl Drop for WebDavSyncGuard {
     fn drop(&mut self) {
-        WEBDAV_SYNC_BUSY.store(false, std::sync::atomic::Ordering::AcqRel);
+        WEBDAV_SYNC_BUSY.store(false, std::sync::atomic::Ordering::Release);
     }
 }
 
