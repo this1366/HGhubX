@@ -2796,59 +2796,79 @@ pub async fn webdav_restore(app: tauri::AppHandle, cfg: crate::webdav::WebDavCon
     let prefs = doc.get("prefs").cloned().unwrap_or_else(|| json!({}));
     timings.push(format!("parse:{}ms", t_parse.elapsed().as_millis()));
 
-    // 3) 应用源文件（一次性批量导入：并行 init + install_many + 单次副作用广播，避免逐条落盘/重复同步拖慢）
+    // 3) 应用源文件（恢复信任：并发解码+校验+签名后单次批量落盘，不跑逐条 QuickJS init，事件与副作用统一收口为一次，压低 sources_import 耗时）
     let t_srcimp = Instant::now();
     let mut source_imported = 0usize;
     let mut source_failed = 0usize;
     if let Some(list) = doc.get("sources").and_then(|v| v.as_array()) {
         let store = store_arc();
         let allow_untrusted = store.allow_untrusted();
-        let mut pkgs: Vec<Arc<SourcePackage>> = Vec::new();
-        for item in list {
-            let code = item.get("code").and_then(|v| v.as_str()).unwrap_or("");
-            if code.is_empty() {
-                source_failed += 1;
-                continue;
-            }
-            // 解码保留原有校验（validate/verify）；单条解码失败不阻断其余。
-            let raw = match resolve_raw_input(code).await {
-                Ok(r) => r,
-                Err(_) => {
-                    source_failed += 1;
-                    continue;
+        let listed = list.len();
+        let codes: Vec<String> = list.iter()
+            .map(|it| it.get("code").and_then(|v| v.as_str()).unwrap_or("").trim().to_string())
+            .filter(|c| !c.is_empty())
+            .collect();
+        // 空 code 直接计失败。
+        source_failed += listed.saturating_sub(codes.len());
+
+        // 子阶段 1：解码 + validate + verify（CPU/签名，不启沙箱、不发网络）。
+        let t_val = Instant::now();
+        let sem = Arc::new(Semaphore::new(
+            std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(4, 8),
+        ));
+        let mut join = JoinSet::new();
+        for code in codes {
+            let permit = Arc::clone(&sem);
+            join.spawn(async move {
+                let _g = permit.acquire_owned().await.ok();
+                let raw = resolve_raw_input(&code).await.unwrap_or_else(|_| code.clone());
+                tokio::task::spawn_blocking(move || -> Result<(Arc<SourcePackage>, _), String> {
+                    let pkg = Arc::new(decode_package_input(&raw)?);
+                    validate_package(&pkg)?;
+                    let sig = verify_package(&pkg, allow_untrusted)?;
+                    Ok((pkg, sig))
+                }).await.map_err(|e| e.to_string())?
+            });
+        }
+        let mut ready: Vec<(Arc<SourcePackage>, _)> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        while let Some(res) = join.join_next().await {
+            match res {
+                Ok(Ok((pkg, sig))) => {
+                    let id = pkg.manifest.id.trim().to_string();
+                    if !id.is_empty() && seen.insert(id) { ready.push((pkg, sig)); }
                 }
-            };
-            let decoded = tokio::task::spawn_blocking(move || -> Result<Arc<SourcePackage>, String> {
-                let pkg = Arc::new(decode_package_input(&raw)?);
-                validate_package(&pkg)?;
-                verify_package(&pkg, allow_untrusted)?;
-                Ok(pkg)
-            })
-            .await;
-            match decoded {
-                Ok(Ok(pkg)) => pkgs.push(pkg),
                 _ => source_failed += 1,
             }
         }
-        if !pkgs.is_empty() {
-            // activate_first=false：保留后续前端自动选源兜底（ensureActiveSource）。
-            let total = pkgs.len();
-            match import_arc_packages(&app, pkgs, false, 60).await {
-                Ok(SourceResolveResult::BundleImported { imported, failed, .. }) => {
-                    source_imported += imported.len();
-                    source_failed += failed.len();
-                }
-                Ok(SourceResolveResult::Imported { .. }) => {
-                    source_imported += total;
-                }
-                Ok(_) => {
-                    source_imported += total;
-                }
-                Err(_) => {
-                    source_failed += total;
+        timings.push(format!("src_validate:{}ms", t_val.elapsed().as_millis()));
+
+        // 子阶段 2：单次批量落盘（install_many 内部并行写 + 一次持久化）。
+        let t_write = Instant::now();
+        let mut imported_ids: Vec<String> = Vec::new();
+        if !ready.is_empty() {
+            let install_store = store.clone();
+            let batch = tokio::task::spawn_blocking(move || install_store.install_many(ready, false))
+                .await
+                .map_err(|e| crate::i18n_err::fmt1("error.sourceStoreIoFailed", e))??;
+            for (_id, r) in batch {
+                match r {
+                    Ok(summary) => { source_imported += 1; imported_ids.push(summary.id.clone()); }
+                    Err(_) => source_failed += 1,
                 }
             }
         }
+        timings.push(format!("src_write:{}ms", t_write.elapsed().as_millis()));
+
+        // 子阶段 3：统一通知/副作用一次（逐源清浏览器会话轻量 + 单次 sync_active_source_side_effects）。
+        let t_notify = Instant::now();
+        if !imported_ids.is_empty() {
+            for sid in &imported_ids {
+                super::browser_fetch::clear_for_source(Some(&app), sid);
+            }
+            sync_active_source_side_effects().await;
+        }
+        timings.push(format!("src_notify:{}ms", t_notify.elapsed().as_millis()));
     }
 
     timings.push(format!("sources_import:{}ms", t_srcimp.elapsed().as_millis()));
