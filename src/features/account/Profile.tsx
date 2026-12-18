@@ -1783,7 +1783,6 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       <div className={`ios-page-heading ${isMobile ? "ios-profile-heading" : "flex items-center gap-3"} shrink-0 ${scrolled ? "is-scrolled" : ""}`}>
         {isMobile ? (
           <>
-            <h1 className="ios-page-title text-on shrink-0">{tr("nav.profile")}</h1>
             <ActiveSourcePill className="ios-profile-source-pill" />
             <div className="ios-profile-heading-actions">
               <Button onClick={() => setScanOpen(true)} aria-label={tr("account.scanQr")}
