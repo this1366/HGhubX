@@ -868,6 +868,14 @@ html.theme-light .ios-sort-menu button[aria-checked=true] { color:color-mix(in s
 .ios-settings-layout { display:block; }
 .ios-settings-rail { display:none; }
 .ios-settings-sections { min-width:0; container-type:inline-size; }
+/* Android：仅调整设置页分组视觉顺序，将「外观与通用」移到「存储与诊断」与「更新与关于」之间（DOM 顺序与内部逻辑不变，纯 CSS order） */
+.plat-android .ios-settings-sections { display:flex; flex-direction:column; }
+.plat-android .ios-settings-sections [data-settings-group="playback"] { order:1; }
+.plat-android .ios-settings-sections [data-settings-group="sources"] { order:2; }
+.plat-android .ios-settings-sections [data-settings-group="network"] { order:3; }
+.plat-android .ios-settings-sections [data-settings-group="storage"] { order:4; }
+.plat-android .ios-settings-sections [data-settings-group="general"] { order:5; }
+.plat-android .ios-settings-sections [data-settings-group="about"] { order:6; }
 @container (min-width:760px) {
   .ios-settings-layout.has-rail { display:grid; grid-template-columns:232px minmax(0,1fr); grid-template-columns:clamp(220px,22cqi,256px) minmax(0,1fr); gap:20px; gap:clamp(18px,2cqi,26px); align-items:start; }
   .ios-settings-layout.has-rail>.ios-settings-rail { display:flex; flex-direction:column; gap:4px; position:sticky; top:12px; max-height:calc(100vh - 112px); max-height:calc(100dvh - 112px); overflow-y:auto; overscroll-behavior:contain; padding:6px; border:1px solid var(--ios-edge); border-radius:var(--r-md); background:var(--p-s1); }
