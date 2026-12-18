@@ -41,7 +41,7 @@ export type SyncOutcome = {
   ok: boolean;
   message: string;
   updatedAt: number;
-  detail?: { sourceCount?: number; cookieCount?: number; groupCount?: number; activatedSource?: string; timings?: string[]; failed?: { name: string; status: number }[] };
+  detail?: { sourceCount?: number; cookieCount?: number; groupCount?: number; activatedSource?: string; timings?: string[]; cooldown?: boolean; failed?: { name: string; status: number }[] };
 };
 
 // 互斥锁：防止连点并发触发多次上传/恢复。
@@ -388,13 +388,25 @@ function stripHistoryKey(raw: string): string {
 
 /** 上传：捕获本地 prefs 三键 → 调用 Rust 打包源+Cookie → PUT。成功后记录最近同步时间。
  *  syncHistory=false 时（自动同步且关了“同步观看历史”）剔除 sourceLibrary 桶与 derived 的历史字段，不上传历史。 */
+// 上传冷却与去重：记录最近一次成功上传时间，冷却窗口内跳过重复上传，抑制手动/自动/事件回流连发。
+let lastUploadOkAt = 0;
+const UPLOAD_COOLDOWN_MS = 12_000; // 自动同步上传冷却窗口
+const MANUAL_DEDUP_MS = 3_000;     // 手动“立即上传”连发去重窗口
+
 export async function uploadNow(input: {
   baseUrl: string;
   remoteDir: string;
   allowInvalidCerts: boolean;
   syncHistory?: boolean;
+  manual?: boolean;
 }): Promise<SyncOutcome> {
   if (!acquire()) return { ok: false, message: "webdav.busy", updatedAt: 0 };
+  const nowTs = Date.now();
+  const cooldownMs = input.manual ? MANUAL_DEDUP_MS : UPLOAD_COOLDOWN_MS;
+  if (lastUploadOkAt > 0 && nowTs - lastUploadOkAt < cooldownMs) {
+    release();
+    return { ok: true, message: "webdav.cooldown", updatedAt: lastUploadOkAt, detail: { cooldown: true } };
+  }
   const withHistory = input.syncHistory !== false;
   try {
     if (!secureAvailable()) return { ok: false, message: "webdav.secureUnavailable", updatedAt: 0 };
@@ -431,6 +443,7 @@ export async function uploadNow(input: {
     logWebdavTimings(uTimings);
     const failedItems = (res.items || []).filter((i) => !i.ok).map((i) => ({ name: i.name, status: i.status }));
     if (res.ok) {
+      lastUploadOkAt = Date.now();
       writePublicConfig({ lastSyncAt: res.updatedAt, lastResult: "ok" });
       return {
         ok: true,

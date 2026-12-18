@@ -99,7 +99,7 @@ export default function WebDavSyncSettings() {
   const doUpload = async () => {
     setBusy("upload");
     try {
-      const r = await uploadNow({ ...scope, syncHistory: true });
+      const r = await uploadNow({ ...scope, syncHistory: true, manual: true });
       refreshStatus();
       const catLabel = (n: string) =>
         n === "favorites" ? tr("webdav.catFavorites")
@@ -110,7 +110,9 @@ export default function WebDavSyncSettings() {
         : n;
       const failed = r.detail?.failed ?? [];
       const label = r.ok
-        ? tr("webdav.uploadDone") + (r.detail?.sourceCount != null ? ` · ${r.detail.sourceCount}` : "")
+        ? r.message === "webdav.cooldown"
+          ? tr("webdav.cooldown")
+          : tr("webdav.uploadDone") + (r.detail?.sourceCount != null ? ` · ${r.detail.sourceCount}` : "")
         : r.message === "webdav.busy"
           ? tr("webdav.busy")
           : r.message === "webdav.noUrl"

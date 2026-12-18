@@ -2465,6 +2465,7 @@
     "webdav.authFail": "账号或密码错误",
     "webdav.connFail": "无法连接服务器",
     "webdav.busy": "正在同步，请稍候…",
+    "webdav.cooldown": "刚刚已同步，稍后再试",
     "webdav.noUrl": "请先填写服务器地址",
     "webdav.secureUnavailable": "当前设备不支持安全存储，仅 Android 端可用"
   }

@@ -2465,6 +2465,7 @@
     "webdav.authFail": "Invalid username or password",
     "webdav.connFail": "Cannot connect to server",
     "webdav.busy": "Sync in progress, please wait…",
+    "webdav.cooldown": "Just synced, retry shortly",
     "webdav.noUrl": "Please enter the server URL first",
     "webdav.secureUnavailable": "Secure storage is unavailable on this device; Android only"
   }

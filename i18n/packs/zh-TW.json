@@ -2465,6 +2465,7 @@
     "webdav.authFail": "帳號或密碼錯誤",
     "webdav.connFail": "無法連線伺服器",
     "webdav.busy": "正在同步，請稍候…",
+    "webdav.cooldown": "剛剛已同步，稍後再試",
     "webdav.noUrl": "請先填寫伺服器位址",
     "webdav.secureUnavailable": "目前裝置不支援安全儲存，僅 Android 端可用"
   }
