@@ -14,7 +14,9 @@ import { applySourceCatalogChange, extractSourceChangedSnapshot, mergeSourceCata
 import { STORAGE_KEYS } from "../../shared/storage/storage";
 import {
   EMPTY_ORGANIZATION, filterOrganizedSources, organizationEntry, readSourceOrganization, sourceDisplayName,
+  SourceOrganizationInputError, updateSourceOrganization, type SourceOrganizationUpdate,
 } from "./sourceOrganization";
+import { SourceOrganizationFields } from "./SourceOrganizationPanel";
 import { readSourceChecks, sourceCheckFor, useSourceChecks, type SourceCheckSnapshot } from "./useSourceChecks";
 
 function IShield({ size = 15 }: { size?: number }) {
@@ -23,6 +25,16 @@ function IShield({ size = 15 }: { size?: number }) {
       strokeWidth={1.85} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M12 3 5 6v6c0 4.5 3 7.8 7 9 4-1.2 7-4.5 7-9V6l-7-3Z" />
       <path d="m9.5 12.2 1.8 1.8 3.5-3.8" />
+    </svg>
+  );
+}
+
+function IEdit({ size = 15 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth={1.85} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
     </svg>
   );
 }
@@ -53,6 +65,8 @@ export default function SourceQuickSwitcher({ open, onClose, onManage }: {
   const activationRef = useRef(false);
   // 复用「设置 → 播放 → 视频源」的测速实现（api.sourceTest + 持久化 + 快照格式化），不另起一套测速逻辑
   const speed = useSourceChecks(open);
+  // 「编辑备注名与分组」覆盖层目标（仅 Android 活跃源行）；复用 SourceOrganizationFields
+  const [orgEdit, setOrgEdit] = useState<{ id: string; name: string } | null>(null);
 
   const load = useCallback(async (showError: boolean) => {
     const seq = ++loadSeqRef.current;
@@ -80,6 +94,16 @@ export default function SourceQuickSwitcher({ open, onClose, onManage }: {
     void load(true);
   }, [load]);
 
+  // 与「设置 → 视频源」同一持久化口径：updateSourceOrganization 写盘并派发 hg:source-org-changed（本组件已有监听会同步 organization）
+  const commitOrganization = (update: SourceOrganizationUpdate): string => {
+    try {
+      setOrganization(updateSourceOrganization(update));
+      return "";
+    } catch (e) {
+      return e instanceof SourceOrganizationInputError ? e.message : tr("source.couldNotSaveVideoSourcePreferences");
+    }
+  };
+
   useEffect(() => {
     if (!open) {
       loadSeqRef.current += 1;
@@ -89,6 +113,7 @@ export default function SourceQuickSwitcher({ open, onClose, onManage }: {
       setFocusedId("");
       setQuery("");
       setGroupFilter("all");
+      setOrgEdit(null);
       return;
     }
     const refreshOrg = () => {
@@ -202,7 +227,7 @@ export default function SourceQuickSwitcher({ open, onClose, onManage }: {
   };
 
   const content = (
-    <div data-sheet-body="" data-source-quick-switcher className={`flex flex-col min-h-0 ${isMobile ? "max-h-full" : "max-h-[82dvh]"}`}>
+    <div data-sheet-body="" data-source-quick-switcher className={`relative flex flex-col min-h-0 ${isMobile ? "max-h-full" : "max-h-[82dvh]"}`}>
       <DialogHeader
         title={tr("common.switchSource")}
         onClose={handleClose}
@@ -375,9 +400,10 @@ export default function SourceQuickSwitcher({ open, onClose, onManage }: {
                   </Button>
                 );
                 const showSpeed = isAndroid && src.active;
+                const showEdit = isAndroid && src.active;
                 const speedRunning = speed.checkingIds.has(src.id);
                 const speedResult = speed.resultFor(src);
-                if (!showSiteAccessShortcut && !showSpeed) return rowButton;
+                if (!showSiteAccessShortcut && !showSpeed && !showEdit) return rowButton;
                 return (
                   <div key={src.id} className="flex items-stretch gap-1.5">
                     {rowButton}
@@ -418,6 +444,20 @@ export default function SourceQuickSwitcher({ open, onClose, onManage }: {
                         {!isMobile && <span>{tr("source.cookieManagerButton")}</span>}
                       </Button>
                     )}
+                    {showEdit && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={!!busyId}
+                        aria-label={tr("source.editNoteAndGroup")}
+                        title={tr("source.editNoteAndGroup")}
+                        onClick={() => setOrgEdit({ id: src.id, name: src.name })}
+                        className="shrink-0 min-h-12 px-3 rounded-(--r-md) bg-s2 text-mut hover:text-on inline-flex items-center justify-center gap-1.5 text-[12px] font-medium pressable"
+                      >
+                        <IEdit size={15} />
+                        {!isMobile && <span>{tr("source.editNoteAndGroup")}</span>}
+                      </Button>
+                    )}
                   </div>
                 );
               })}
@@ -438,6 +478,25 @@ export default function SourceQuickSwitcher({ open, onClose, onManage }: {
           <span>{tr("common.manageSources")}</span>
         </Button>
       </div>
+
+      {orgEdit && (
+        <div className="absolute inset-0 z-20 flex min-h-0 flex-col bg-canvas">
+          <DialogHeader
+            title={tr("source.editNoteAndGroup")}
+            onClose={() => setOrgEdit(null)}
+          />
+          <div className="scroll-y min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-4">
+            <SourceOrganizationFields
+              key={orgEdit.id}
+              sourceId={orgEdit.id}
+              sourceName={orgEdit.name}
+              organization={organization}
+              commit={commitOrganization}
+              onDone={() => setOrgEdit(null)}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 
