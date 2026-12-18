@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type CSSProperties } from "react";
 import { IChevR, IClock } from "../../shared/ui/icons";
 import { Button, Input } from "../../shared/ui/ios/controls";
-import { DialogHeader, Sheet } from "../../shared/ui/ui";
+import { Sheet } from "../../shared/ui/ui";
 import { tr } from "../../shared/i18n";
 import { usePreferences } from "../../shared/model/store";
 
@@ -93,22 +93,22 @@ export default function SkipIntroOutroSetting() {
 
       {open && (
         <Sheet open={open} onClose={() => setOpen(false)} label={tr("settings.skipIntroOutro")}>
-          <DialogHeader
-            title={tr("settings.skipIntroOutro")}
-            onClose={() => setOpen(false)}
-            actions={
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => {
-                  setDraftIntro(0);
-                  setDraftOutro(0);
-                }}
-              >
-                {tr("settings.reset")}
-              </Button>
-            }
-          />
+          <div
+            className="flex items-center justify-between gap-3 p-4"
+            style={{ borderBottom: "1px solid var(--ios-edge)" }}
+          >
+            <h2 className="m-0 text-[18px] font-bold leading-[1.35] text-on">{tr("settings.skipIntroOutro")}</h2>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setDraftIntro(0);
+                setDraftOutro(0);
+              }}
+            >
+              {tr("settings.reset")}
+            </Button>
+          </div>
           <div className="flex flex-col gap-5 p-4">
             <SkipSliderRow
               id={introId}
@@ -127,7 +127,7 @@ export default function SkipIntroOutroSetting() {
             <Button variant="secondary" onClick={() => setOpen(false)} className="flex-1">
               {tr("common.cancel")}
             </Button>
-            <Button onClick={handleSave} className="flex-1">
+            <Button variant="secondary" onClick={handleSave} className="flex-1">
               {tr("common.save")}
             </Button>
           </div>
