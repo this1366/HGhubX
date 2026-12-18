@@ -1620,6 +1620,7 @@
     "settings.exportFullLogsToDownloadsAnd": "Export full logs to Downloads and reveal in folder",
     "settings.exporting": "Exporting…",
     "settings.fadeTransparency": "Fade Transparency",
+    "settings.transparencyValue": "Opacity {0}%",
     "settings.failedToExportLog": "Failed to export log",
     "settings.failedToPauseAutoLineSelection": "Failed to pause auto line selection, please retry",
     "settings.failedToReadLineTapTo": "Failed to read line; tap to reselect",

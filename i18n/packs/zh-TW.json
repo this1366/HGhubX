@@ -1620,6 +1620,7 @@
     "settings.exportFullLogsToDownloadsAnd": "匯出完整日誌到下載目錄並開啟位置",
     "settings.exporting": "正在匯出…",
     "settings.fadeTransparency": "淡化透明度",
+    "settings.transparencyValue": "透明度 {0}%",
     "settings.failedToExportLog": "匯出日誌失敗",
     "settings.failedToPauseAutoLineSelection": "自動選線暫停失敗，請重試",
     "settings.failedToReadLineTapTo": "線路讀取失敗，點選重新選擇",

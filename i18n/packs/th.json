@@ -1518,6 +1518,7 @@
     "settings.exportFullLogsToDownloadsAnd": "ส่งออกบันทึกฉบับเต็มไปยังโฟลเดอร์ดาวน์โหลดและเปิดตำแหน่งไฟล์",
     "settings.exporting": "กำลังส่งออก…",
     "settings.fadeTransparency": "ความโปร่งใสของปุ่มควบคุมเมื่อจางลง",
+    "settings.transparencyValue": "ความโปร่งใส {0}%",
     "settings.failedToExportLog": "ส่งออกบันทึกไม่สำเร็จ",
     "settings.failedToPauseAutoLineSelection": "หยุดการเลือกเส้นทางอัตโนมัติไม่สำเร็จ โปรดลองอีกครั้ง",
     "settings.failedToReadLineTapTo": "อ่านเส้นทางไม่สำเร็จ แตะเพื่อเลือกใหม่",

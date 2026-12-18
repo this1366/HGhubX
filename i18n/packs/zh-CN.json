@@ -1620,6 +1620,7 @@
     "settings.exportFullLogsToDownloadsAnd": "导出完整日志到下载目录并打开位置",
     "settings.exporting": "正在导出…",
     "settings.fadeTransparency": "淡化透明度",
+    "settings.transparencyValue": "透明度 {0}%",
     "settings.failedToExportLog": "导出日志失败",
     "settings.failedToPauseAutoLineSelection": "自动选线暂停失败，请重试",
     "settings.failedToReadLineTapTo": "线路读取失败，点击重新选择",
