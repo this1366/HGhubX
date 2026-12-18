@@ -24,6 +24,8 @@ import { LocalSearchInput } from "../../shared/ui/LocalSearchInput";
 import { ScrollEdgeButtons } from "../../shared/ui/ScrollEdgeButtons";
 import AppUpdateDot from "../../shared/ui/AppUpdateDot";
 import { MediaCard, VirtualMediaGrid } from "../../shared/ui/cards";
+import type { CornerBadge } from "../../shared/ui/cards";
+import { computeGlobalLibrary, type GlobalEntry } from "./globalLibrary";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { CollectionLink, CollectionLinks } from "../../shared/ui/CollectionLink";
 import { ICheck, IChevR, IClock, IHeart, ILogout, IPlayF, IRefresh, IScan, ISearch, ISettingsF, IStar, IUser, IFilter } from "../../shared/ui/icons";
@@ -74,10 +76,10 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     user, setLoginOpen, logout, favs, favSet, postFavs, favEpCounts,
     seedFavoriteEpisodes, ackFavoriteEpisodes, setCollected,
     clearHistory, removeHistory, accountSync, syncAccount, accountGeneration,
-    accountScope,
+    accountScope, exportSourceLibraries,
   } = useAccount();
   const { push, setTab: setAppTab } = useNavigationActions();
-  const { lineEpoch, capabilities, accountFeatures, activeSource, sourceStateStatus } = useSourceState();
+  const { lineEpoch, capabilities, accountFeatures, activeSource, sourceStateStatus, sourceState, refreshSourceState } = useSourceState();
   const toast = useToast();
   const history = useHistory(active);
   const snapshotSourceId = activeSource?.id ?? null;
@@ -638,6 +640,42 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   }, [capabilities.posts, favKind]);
 
   const showingPosts = capabilities.posts && tab === "fav" && favKind === "post";
+  /* 跨源全局汇总：读所有源桶 + 各自详情快照，主列表只渲染当前源，其余源在下方汇总区展示。 */
+  const installedSources = useMemo(
+    () => (sourceState && sourceState !== "unsupported" ? sourceState.sources : []),
+    [sourceState],
+  );
+  const globalLib = useMemo(() => {
+    if (!sourceReady) return null;
+    try {
+      return computeGlobalLibrary({
+        buckets: exportSourceLibraries(),
+        sources: installedSources,
+        activeSourceId: activeSource?.id ?? null,
+        userId: user?.id ?? null,
+      });
+    } catch {
+      return null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sourceReady, exportSourceLibraries, installedSources, activeSource?.id, user?.id, accountGeneration(), accountScope, favs, postFavs, history]);
+  const globalFavDisplay = (globalLib?.favTotal ?? favs.length) + (globalLib?.postFavTotal ?? postFavs.length);
+  const globalHistoryDisplay = globalLib?.historyTotal ?? history.length;
+  const openingGlobalRef = useRef(false);
+  const openGlobalEntry = useCallback(async (entry: GlobalEntry) => {
+    if (openingGlobalRef.current) return;
+    openingGlobalRef.current = true;
+    try {
+      if (entry.sourceId && entry.sourceId !== activeSource?.id) {
+        await api.sourceActivate(entry.sourceId).catch(() => {});
+        refreshSourceState();
+      }
+      if (entry.kind === "post") push({ kind: "post", id: entry.id });
+      else push({ kind: "feed", videoIds: [entry.id], index: 0, title: entry.sourceName });
+    } finally {
+      openingGlobalRef.current = false;
+    }
+  }, [activeSource?.id, refreshSourceState, push]);
   const refreshFavorites = tab === "fav" && !showingPosts;
   const selectionMode = managing || selectedIds.length > 0;
 
@@ -1469,11 +1507,32 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   }, [toggleSelection]);
   const renderPostCard = useCallback((p: Post) => {
     const reason = blockReason(p.tags);
+    const srcBadge: CornerBadge[] = activeSource?.name ? [{ label: activeSource.name, tone: "new" }] : [];
     return <MediaCard itemId={p.id} blockedReason={reason} title={p.title} cover={p.cover} coverFallbacks={p.cover_fallbacks} coverRole="post"
       subtitle={p.tags?.slice(0, 2).join(" · ") || tr("common.views", fmt(p.hot))}
+      cornerBadges={srcBadge.length ? srcBadge : undefined}
       selectionMode={selectionMode} selected={selectedSet.has(p.id)} onLongPressId={beginSelection}
       onOpenId={handleOpenPostCard} />;
-  }, [blockReason, selectionMode, selectedSet, beginSelection, handleOpenPostCard]);
+  }, [blockReason, selectionMode, selectedSet, beginSelection, handleOpenPostCard, activeSource?.name]);
+
+  const renderGlobalCard = useCallback((entry: GlobalEntry) => {
+    const badges: CornerBadge[] = [{ label: entry.sourceName, tone: "new" }];
+    if (entry.kind === "post") {
+      const p = entry.post;
+      if (!p) return null;
+      return <MediaCard title={p.title} cover={p.cover} coverFallbacks={p.cover_fallbacks} coverRole="post"
+        subtitle={p.tags?.slice(0, 2).join(" · ")} cornerBadges={badges}
+        onOpen={() => void openGlobalEntry(entry)} />;
+    }
+    const d = entry.detail;
+    if (!d) return null;
+    const latest = detailEpisodeCount(d);
+    return <MediaCard title={d.title} cover={d.cover} coverFallbacks={d.cover_fallbacks} score={d.score}
+      subtitle={d.tags?.slice(0, 2).join(" · ")}
+      progress={entry.kind === "history" ? formatWatchProgress(entry.row, latest, d.is_finished) : undefined}
+      cornerBadges={badges}
+      onOpen={() => void openGlobalEntry(entry)} />;
+  }, [openGlobalEntry]);
 
   const renderVideoCard = useCallback((c: Detail) => {
     const progress = historyById.get(c.id);
@@ -1485,13 +1544,16 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     const cardBadge = tab === "fav" && favFilter === "watching"
       ? tr("account.unwatchedEps", unwatchedLeft)
       : c.is_finished ? tr("account.allEps", episodeTotal) : tr("account.updatedToEp", episodeTotal);
+    const srcBadge: CornerBadge[] = [];
+    if (activeSource?.name) srcBadge.push({ label: activeSource.name, tone: "new" });
+    if (cardBadge) srcBadge.push({ label: cardBadge, tone: tab === "fav" && favFilter === "watching" ? "update" : "new" });
     return <MediaCard itemId={c.id} blockedReason={reason} title={c.title} cover={c.cover} coverFallbacks={c.cover_fallbacks} score={c.score}
-      badge={cardBadge} badgeTone={tab === "fav" && favFilter === "watching" ? "update" : "default"}
+      cornerBadges={srcBadge.length ? srcBadge : undefined}
       subtitle={tagLine}
       progress={formatWatchProgress(progress, latestCount, c.is_finished)}
       selectionMode={selectionMode} selected={selectedSet.has(c.id)} onLongPressId={beginSelection}
       onOpenId={handleOpenVideoCard} />;
-  }, [historyById, blockReason, tab, favFilter, selectionMode, selectedSet, beginSelection, handleOpenVideoCard]);
+  }, [historyById, blockReason, tab, favFilter, selectionMode, selectedSet, beginSelection, handleOpenVideoCard, activeSource?.name]);
 
   const handleProfileScroll = useCallback((e: UIEvent<HTMLDivElement>) => {
     const next = e.currentTarget.scrollTop > 4;
@@ -1801,7 +1863,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
               <h1 className="ios-page-title text-on">{tr("nav.profile")}</h1>
               {compactDesktop && !user && (
                 <span className="text-[13px] font-medium text-mut tabular-nums truncate">
-                  {tr("common.favorites")} {favs.length + postFavs.length} · {tr("account.watched")} {history.length}
+                  {tr("common.favorites")} {globalFavDisplay} · {tr("account.watched")} {globalHistoryDisplay}
                 </span>
               )}
             </div>
@@ -1930,8 +1992,8 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
                   <div className="text-[16px] font-bold text-on">{tr("account.notSignedIn")}</div>
                   <div className="text-[12px] text-mut mt-0.5 leading-relaxed">{tr("account.signInToViewAccountFavorites")}</div>
                   <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1.5 text-[12px] text-mut tabular-nums">
-                    <span className="whitespace-nowrap">{tr("common.favorites")}{" "}<b className="text-on">{favs.length + postFavs.length}</b></span>
-                    <span className="whitespace-nowrap">{tr("account.watched")}{" "}<b className="text-on">{history.length}</b></span>
+                    <span className="whitespace-nowrap">{tr("common.favorites")}{" "}<b className="text-on">{globalFavDisplay}</b></span>
+                    <span className="whitespace-nowrap">{tr("account.watched")}{" "}<b className="text-on">{globalHistoryDisplay}</b></span>
                   </div>
                 </div>
               </div>
@@ -1945,8 +2007,8 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
                 <div className="text-[16px] font-bold text-on">{tr("account.localLibrary")}</div>
                 <div className="text-[12px] text-mut mt-0.5">{tr("account.currentSourceSupportsLocalFavoritesAnd")}</div>
                 <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1.5 text-[12px] text-mut">
-                  <span className="whitespace-nowrap">{tr("common.favorites")}{" "}<b className="text-on">{favs.length + postFavs.length}</b></span>
-                  <span className="whitespace-nowrap">{tr("account.watched")}{" "}<b className="text-on">{history.length}</b></span>
+                  <span className="whitespace-nowrap">{tr("common.favorites")}{" "}<b className="text-on">{globalFavDisplay}</b></span>
+                  <span className="whitespace-nowrap">{tr("account.watched")}{" "}<b className="text-on">{globalHistoryDisplay}</b></span>
                 </div>
               </div>
             </Surface>
@@ -2146,6 +2208,24 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
                 : capabilities.catalog.categories ? () => setAppTab("category")
                 : undefined} />
           )}
+          {(() => {
+            const items = showingPosts
+              ? (globalLib?.postFavOthers.filter((e) => !!e.post) ?? [])
+              : tab === "history"
+                ? (globalLib?.historyOthers.filter((e) => !!e.detail) ?? [])
+                : (globalLib?.favOthers.filter((e) => !!e.detail) ?? []);
+            if (!items.length) return null;
+            return (
+              <div className="mt-5">
+                <div className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-mut">
+                  {tab === "history" ? <IClock size={14} /> : <IStar size={14} />}
+                  <span>{tr("account.otherSourcesTitle")}</span>
+                  <span className="tabular-nums opacity-70">{items.length}</span>
+                </div>
+                <VirtualMediaGrid items={items} wide={wide} scopeKey={`profile-global:${tab}:${favKind}:${items.length}`} getKey={(e: GlobalEntry) => e.key} renderItem={renderGlobalCard} />
+              </div>
+            );
+          })()}
           {cardsCount > 0 && (filterFailedIds.length > 0 || failed.length > 0) && <div role="status" className="mt-3 flex flex-wrap items-center gap-2 text-[13px] text-mut">
             <span>{filterFailedIds.length > 0
               ? favFilter === "all"
