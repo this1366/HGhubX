@@ -450,6 +450,8 @@ html:not([data-ios-duo-bar-edge]) .plat-ios .ios-tab-active .ios-page>.scroll-y 
 .ios-settings-slider { flex:0 0 100%; min-width:0; padding-top:10px; border-top:1px solid var(--ios-edge); }
 .ios-settings-slider-heading { display:flex; justify-content:space-between; align-items:baseline; gap:8px; color:var(--p-on); font-size:14px; }
 .ios-settings-slider-heading>span { flex:none; color:var(--p-mut); font-size:13px; font-weight:650; font-variant-numeric:tabular-nums; }
+/* 跳过片头片尾弹窗：秒数紧跟标签右侧（左对齐紧凑排版），不复用默认靠右 space-between；仅作用于本弹窗 heading */
+.ios-settings-slider-heading.ios-settings-slider-heading-inline { justify-content:flex-start; gap:9px; }
 .ios-settings-range.ios-range {
   display:block; width:100%; min-width:0; min-height:44px; height:44px; padding:0;
   border:0; border-radius:var(--control-radius); background:transparent; cursor:pointer;

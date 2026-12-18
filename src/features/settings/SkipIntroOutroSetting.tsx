@@ -27,9 +27,9 @@ function SkipSliderRow({
   const pct = value <= MIN ? 0 : Math.round(((value - MIN) * 100) / (MAX - MIN));
   return (
     <div className="ios-settings-slider">
-      <div className="ios-settings-slider-heading">
+      <div className="ios-settings-slider-heading ios-settings-slider-heading-inline">
         <label htmlFor={id}>{label}</label>
-        <span aria-hidden="true">{value <= MIN ? tr("common.disabled") : `${value}s`}</span>
+        <span aria-hidden="true">{`${value}s`}</span>
       </div>
       <Input
         id={id}
