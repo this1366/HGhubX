@@ -27,7 +27,7 @@ declare global {
 function readLevel(): HapticLevel {
   const saved = readStorage(STORAGE_KEYS.haptic);
   if (saved === "off" || saved === "light" || saved === "medium" || saved === "strong") return saved;
-  return "medium";
+  return "off";
 }
 
 let currentLevel: HapticLevel = readLevel();
