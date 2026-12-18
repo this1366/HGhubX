@@ -1011,6 +1011,7 @@ pub fn run() {
             categories::api_categories,
             api::feed::api_rank,
             api::feed::api_search,
+            api::aggregate::api_aggregate_search_source,
             api::feed::api_search_hot,
             api::platform::cache_stats,
             api::platform::cache_clear,

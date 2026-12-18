@@ -2062,6 +2062,60 @@ pub(crate) async fn invoke_active_with_fallback(
     .await
 }
 
+/// 全源聚合只读搜索：对指定已安装源执行 `search`，返回注入 `source_id`/`source_name` 的条目。
+///
+/// 复用与 `source_test` 相同的 `invoke_source_for_check` 通道（固定超时、无 session、无交互、
+/// 不读取激活源状态），因此**不会改变当前激活源、不触碰会话与线路**。该源未声明 `capabilities.search`
+/// 时直接返回空条目（`unsupported: true`），由前端标记为「该源不支持」，不抛错、不引入新的后端语义键。
+pub(crate) async fn aggregate_search_source(
+    source_id: &str,
+    q: String,
+    page: u32,
+    size: u32,
+) -> Result<Value, String> {
+    let store = store_arc();
+    let pkg = {
+        let read_store = store.clone();
+        let read_id = source_id.to_string();
+        tokio::task::spawn_blocking(move || read_store.get_package(&read_id))
+            .await
+            .map_err(|e| crate::i18n_err::fmt1("error.sourceStoreIoFailed", e))?
+            .ok_or_else(|| crate::i18n_err::key("error.sourceNotFound"))?
+    };
+    let name = pkg.manifest.name.clone();
+    if !pkg.manifest.capabilities.search {
+        return Ok(json!({
+            "sourceId": source_id,
+            "sourceName": name,
+            "items": [],
+            "unsupported": true,
+        }));
+    }
+    let input = json!({ "q": q, "page": page.max(1), "size": size.clamp(1, 100), "kind": "video" });
+    let raw = invoke_source_for_check(store, pkg, "search", input).await?;
+    let mut items = raw
+        .get("items")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for item in items.iter_mut() {
+        if let Some(obj) = item.as_object_mut() {
+            obj.insert("source_id".into(), json!(source_id));
+            obj.insert("source_name".into(), json!(name.clone()));
+        }
+    }
+    // 非激活源浏览器模式取页可能残留隐藏 WebView，按 source_test 同款回收，避免泄漏渲染进程。
+    if active_source_id_opt().as_deref() != Some(source_id) {
+        super::browser_fetch::clear_if_touched(None, source_id);
+    }
+    Ok(json!({
+        "sourceId": source_id,
+        "sourceName": name,
+        "items": items,
+        "pagination": raw.get("pagination").cloned().unwrap_or(Value::Null),
+    }))
+}
+
 const MAX_PLAY_QUALITIES: usize = 16;
 const MAX_QUALITY_ID_LEN: usize = 48;
 const MAX_QUALITY_LABEL_CHARS: usize = 32;

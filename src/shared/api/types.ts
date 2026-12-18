@@ -27,6 +27,19 @@ export type VideoCard = {
 export type Pagination = { page: number; pages: number; size: number; total: number };
 export type Paged<T> = { items: T[]; pagination: Pagination };
 
+/** 聚合模式下带来源标注的视频卡片：在 VideoCard 基础上由宿主注入 `source_id`/`source_name`。 */
+export type AggregateVideoCard = VideoCard & { source_id: string; source_name: string };
+
+/** `api_aggregate_search_source` 单源返回结构。 */
+export type AggregateSearchSourceResult = {
+  sourceId: string;
+  sourceName: string;
+  items: AggregateVideoCard[];
+  pagination?: Pagination | null;
+  /** 该源未声明 `capabilities.search` 时为 true（前端标记为不支持，不计入失败）。 */
+  unsupported?: boolean;
+};
+
 export type Episode = { ep_num: number; title: string; duration: number; status: number };
 
 export type Detail = {

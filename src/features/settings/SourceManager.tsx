@@ -23,7 +23,7 @@ import { SourceGroupsPanel, SourceOrganizationFields } from "./SourceOrganizatio
 import { SourceSiteAccessPanel } from "./SourceSiteAccessPanel";
 import { SourceSelect } from "../../shared/ui/SourceSelect";
 import {
-  assignSourcesToGroup, EMPTY_ORGANIZATION, filterOrganizedSources, isSourceCheckFailed, organizationEntry,
+  assignSourcesToGroup, EMPTY_ORGANIZATION, filterOrganizedSources, isSourceCheckFailed, organizationEntry, sourcesInGroup,
   readSourceOrganization, sourceDisplayName, SourceOrganizationInputError, updateOrganizationEntry, updateSourceOrganization,
   type SourceOrganizationUpdate,
 } from "./sourceOrganization";
@@ -367,6 +367,9 @@ export default function SourceManager({
   const selectedGroup = activeFilter.startsWith("group-")
     ? organization.groups.find(group => group.id === activeFilter) ?? null
     : null;
+  // 按分组检测入口：当前筛选为某个分组或未分组时，计算该组内的视频源集合
+  const isGroupScoped = activeFilter === "ungrouped" || !!selectedGroup;
+  const groupScope = isGroupScoped ? sourcesInGroup(installed, organization, activeFilter) : [];
 
   const assignImportedToGroup = (ids: readonly string[], targetGroupId: string | null) => {
     if (!targetGroupId || !ids.length) return;
@@ -1168,10 +1171,18 @@ export default function SourceManager({
                 ? <Button variant="secondary" className={SOURCE_ACTION} disabled={checks.batch.phase === "stopping"} onClick={checks.stop}>
                     {tr("source.stopChecks")}
                   </Button>
-                : <Button variant="secondary" className={SOURCE_ACTION} disabled={sourceActionsBusy || !!subscription}
-                    onClick={() => void checks.start(installed, installed, true)}>
-                    {tr("source.checkAllSources")}
-                  </Button>)}
+                : <>
+                    {isGroupScoped && groupScope.length > 0 && (
+                      <Button variant="secondary" className={SOURCE_ACTION} disabled={sourceActionsBusy || !!subscription}
+                        onClick={() => void checks.start(groupScope, installed, true)}>
+                        {tr("source.checkThisGroup")}
+                      </Button>
+                    )}
+                    <Button variant="secondary" className={SOURCE_ACTION} disabled={sourceActionsBusy || !!subscription}
+                      onClick={() => void checks.start(installed, installed, true)}>
+                      {tr("source.checkAllSources")}
+                    </Button>
+                </>)}
               {installed.length >= 2 && (
                 <Button variant="secondary" disabled={sourceActionsBusy} onClick={() => (managing ? exitManaging() : setManaging(true))}
                   className={SOURCE_ACTION}>
