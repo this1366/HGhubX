@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useToast, useAccount, useSourceState } from "../../shared/model/store";
 import { tr } from "../../shared/i18n";
 import { Button, Input } from "../../shared/ui/ios/controls";
-import { IGlobe, IEye, IEyeOff } from "../../shared/ui/icons";
+import { IGlobe, IEye, IEyeOff, IChevR } from "../../shared/ui/icons";
 import {
   buildConfig,
   readPublicConfig,
@@ -34,6 +34,16 @@ export default function WebDavSyncSettings() {
   const [busy, setBusy] = useState<"" | "save" | "test" | "upload" | "restore">("");
   const [lastSyncAt, setLastSyncAt] = useState(cfg0.lastSyncAt);
   const [lastResult, setLastResult] = useState(cfg0.lastResult);
+  // WebDAV 区块折叠/展开：默认折叠，选择持久化（不影响草稿与同步状态）。
+  const EXPAND_KEY = "hghubx_w…ded";
+  const [expanded, setExpanded] = useState(() => {
+    try { return localStorage.getItem(EXPAND_KEY) === "1"; } catch { return false; }
+  });
+  const toggleExpanded = () => setExpanded((v) => {
+    const n = !v;
+    try { localStorage.setItem(EXPAND_KEY, n ? "1" : "0"); } catch { /* ignore */ }
+    return n;
+  });
 
   const secureOk = secureAvailable();
   const disabled = busy !== "" || !secureOk;
@@ -163,15 +173,35 @@ export default function WebDavSyncSettings() {
 
   return (
     <div className="ios-settings-column webdav-sync-panel" style={{ gap: 8, padding: "4px 0" }}>
-      <div className="ios-settings-row items-center" style={{ cursor: "default" }}>
+      <div
+        className="ios-settings-row items-center"
+        role="button"
+        tabIndex={0}
+        aria-expanded={expanded}
+        onClick={toggleExpanded}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleExpanded(); } }}
+        style={{ cursor: "pointer" }}
+      >
         <span className="ios-setting-icon" aria-hidden="true">
           <IGlobe size={16} />
         </span>
         <div className="flex-1 min-w-0">
           <div className="text-[14px] text-on">{tr("webdav.title")}</div>
-          <div className="text-[12px] text-mut">{tr("webdav.desc")}</div>
+          <div className="text-[12px] text-mut truncate">
+            {baseUrl.trim() ? `${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)}` : tr("webdav.desc")}
+          </div>
         </div>
+        <span
+          aria-hidden="true"
+          className="text-mut"
+          style={{ display: "inline-flex", flexShrink: 0, transition: "transform 240ms ease", transform: expanded ? "rotate(90deg)" : "rotate(0deg)" }}
+        >
+          <IChevR size={18} />
+        </span>
       </div>
+
+      <div style={{ display: "grid", gridTemplateRows: expanded ? "1fr" : "0fr", transition: "grid-template-rows 280ms ease" }}>
+        <div style={{ minHeight: 0, overflow: "hidden" }}>
 
       {!secureOk && (
         <div className="ios-settings-row" style={{ cursor: "default" }}>
@@ -340,6 +370,8 @@ export default function WebDavSyncSettings() {
 
         {/* 最近同步：紧贴按钮区下方，左对齐统一间距 */}
         <div className="text-[12px] text-mut" style={{ marginTop: 2, textAlign: "left" }}>{statusText}</div>
+      </div>
+        </div>
       </div>
     </div>
   );
