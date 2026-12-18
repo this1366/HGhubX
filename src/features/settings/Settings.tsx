@@ -811,11 +811,13 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                 }))}
               />
             </div>
-            <div className="ios-settings-subhead">
-              <IGlobe size={14} aria-hidden="true" />
-              <span>{tr("settings.language.title")}</span>
-            </div>
-            <LanguageSettings open={isGroupVisible("general")} />
+            {!isMobile && (
+              <div className="ios-settings-subhead">
+                <IGlobe size={14} aria-hidden="true" />
+                <span>{tr("settings.language.title")}</span>
+              </div>
+            )}
+            <LanguageSettings collapsible={isMobile} open={isGroupVisible("general")} />
           </>)}
 
           {section("playback", playbackSummary, () => <>

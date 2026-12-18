@@ -558,3 +558,17 @@ html.theme-dynamic .hg-lang-bar-fill {
     transition: none;
   }
 }
+
+/* ===== Android：语言栏可折叠（默认收起；含当前语言摘要；移除「内置语言」分组标签） ===== */
+.hg-lang-section.hg-lang-collapsible { padding: 0; gap: 0; }
+.hg-lang-collapsible > .hg-lang-recovery { margin: 12px 18px 0; }
+.ios-lang-toggle.ios-button { border-radius: 0; }
+.hg-lang-collapsible .ios-lang-toggle .ios-settings-chevron { flex: none; margin-inline-start: auto; transition: transform .18s var(--motion-glide); }
+.hg-lang-collapsible .ios-lang-toggle[aria-expanded="true"] .ios-settings-chevron { transform: rotate(90deg); }
+.hg-lang-collapsible .ios-lang-panel { min-height: 0; padding: 4px 18px 16px; }
+.hg-lang-collapsible .ios-lang-panel[hidden] { display: none; }
+.hg-lang-collapsible .ios-lang-panel:not([hidden]) { animation: settings-panel-in .16s var(--motion-glide); }
+@media (prefers-reduced-motion: reduce) {
+  .hg-lang-collapsible .ios-lang-panel:not([hidden]) { animation: none; }
+  .hg-lang-collapsible .ios-lang-toggle .ios-settings-chevron { transition: none; }
+}
