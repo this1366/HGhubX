@@ -902,10 +902,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               </div>
               <PlaybackControlSettings />
             </>}
-            <div className="ios-settings-subhead">
-              <IFilter size={14} aria-hidden="true" />
-              <span>{tr("settings.group.content")}</span>
-            </div>
             {wideDesktop ? (
               <ContentPreferencesSettings />
             ) : (
