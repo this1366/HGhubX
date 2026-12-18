@@ -16,7 +16,7 @@ import {
 import { restoreNow, uploadNow } from "./webdavSync";
 import { ensureAutoSyncStarted } from "./webdavAutoSync";
 
-export default function WebDavSyncSettings() {
+export default function WebDavSyncSettings({ defaultExpanded }: { defaultExpanded?: boolean } = {}) {
   const toast = useToast();
   // 复用实时 store 的多源收藏合并（与 LAN 同步同一通路），用于恢复后刷新“我的”。
   const { mergePeerLibraries, mergePeerLibrary } = useAccount();
@@ -37,6 +37,7 @@ export default function WebDavSyncSettings() {
   // WebDAV 区块折叠/展开：默认折叠，选择持久化（不影响草稿与同步状态）。
   const EXPAND_KEY = "hghubx_w…ded";
   const [expanded, setExpanded] = useState(() => {
+    if (typeof defaultExpanded === "boolean") return defaultExpanded;
     try { return localStorage.getItem(EXPAND_KEY) === "1"; } catch { return false; }
   });
   const toggleExpanded = () => setExpanded((v) => {

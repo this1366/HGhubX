@@ -10,7 +10,7 @@ import { useSourceOrganization } from "../../shared/model/useSourceOrganization"
 import { Button, Surface, TextArea } from "../../shared/ui/ios/controls";
 import ProjectFeedbackButton from "../../shared/ui/ProjectFeedbackButton";
 import AppUpdateDot from "../../shared/ui/AppUpdateDot";
-import { ILink, IScan, ISettings, Logo } from "../../shared/ui/icons";
+import { ILink, IScan, ISettings, IGlobe, Logo } from "../../shared/ui/icons";
 import { formatI18nList, formatNamedError, N_, tr } from "../../shared/i18n";
 import { pasteText } from "../../shared/lib/clipboard";
 import { buildDemoOfflinePackageJson } from "../../shared/lib/demoSource";
@@ -22,6 +22,7 @@ const DIRECT_PASTE_IMPORT_BYTES = 64 * 1024;
 const SubscriptionPicker = lazy(() => import("../../features/settings/SubscriptionPicker"));
 const TvQrSyncModal = lazy(() => import("../../features/settings/TvQrSyncModal"));
 const LanInterconnect = lazy(() => import("../../features/settings/LanInterconnect"));
+const WebDavSyncSettings = lazy(() => import("../../features/sync/WebDavSyncSettings"));
 
 export default function SourceOnboarding({
   state,
@@ -41,6 +42,7 @@ export default function SourceOnboarding({
   const [errorNetwork, setErrorNetwork] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const [lanOpen, setLanOpen] = useState(false);
+  const [webdavOpen, setWebdavOpen] = useState(false);
   const [lanTarget, setLanTarget] = useState<string | null>(null);
   const [subscription, setSubscription] = useState<SubscriptionPreview | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -257,10 +259,19 @@ export default function SourceOnboarding({
                     {tr("lan.quickReceive")}
                   </Button>
                   {isMobile && <Button variant="secondary" onClick={() => setScanOpen(true)} className="hg-onboarding-action rounded-(--r-ctl) text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 pressable"><IScan size={14} /> {tr("source.scan")}</Button>}
-                  <Button variant={isMobile ? "secondary" : undefined} onClick={pasteClipboard} className={isMobile ? "hg-onboarding-action rounded-(--r-ctl) text-[12.5px] font-medium inline-flex items-center justify-center pressable" : "hg-onboarding-action h-8 min-h-0 px-3 rounded-(--r-ctl) bg-s3 text-[12px] text-on inline-flex items-center justify-center pressable"}>{tr("source.paste")}</Button>
+                  {isAndroid ? (
+                    <Button variant={isMobile ? "secondary" : undefined} onClick={() => setWebdavOpen((v) => !v)} aria-expanded={webdavOpen} className={isMobile ? "hg-onboarding-action rounded-(--r-ctl) text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 pressable" : "hg-onboarding-action h-8 min-h-0 px-3 rounded-(--r-ctl) bg-s3 text-[12px] text-on inline-flex items-center justify-center gap-1.5 pressable"}><IGlobe size={14} /> {tr("webdav.title")}</Button>
+                  ) : (
+                    <Button variant={isMobile ? "secondary" : undefined} onClick={pasteClipboard} className={isMobile ? "hg-onboarding-action rounded-(--r-ctl) text-[12.5px] font-medium inline-flex items-center justify-center pressable" : "hg-onboarding-action h-8 min-h-0 px-3 rounded-(--r-ctl) bg-s3 text-[12px] text-on inline-flex items-center justify-center pressable"}>{tr("source.paste")}</Button>
+                  )}
                   <Button variant={isMobile ? "secondary" : undefined} disabled={busy} onClick={() => fileRef.current?.click()} className={isMobile ? "hg-onboarding-action rounded-(--r-ctl) text-[12.5px] font-medium inline-flex items-center justify-center pressable" : "hg-onboarding-action h-8 min-h-0 px-3 rounded-(--r-ctl) bg-s3 text-[12px] text-on inline-flex items-center justify-center pressable"}>{tr("source.file")}</Button>
                   <input ref={fileRef} type="file" accept=".json,.hgsrc,.txt" className="hidden" onChange={(e) => void onFilePick(e.target.files?.[0])} />
                 </div>
+                {isAndroid && webdavOpen && (
+                  <Suspense fallback={null}>
+                    <WebDavSyncSettings defaultExpanded />
+                  </Suspense>
+                )}
                 <TextArea
                   aria-label={tr("common.importSource")}
                   placeholder={tr("source.importPlaceholder")}

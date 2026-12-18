@@ -19,7 +19,6 @@ import { initAutoLine, setAutoLineSupported } from "../shared/network/autoLine";
 
 const DesktopWindowBar = lazy(() => import("./shell/DesktopWindowBar").then((module) => ({ default: module.DesktopWindowBar })));
 const ResizeHandles = lazy(() => import("./shell/ResizeHandles"));
-const QuickLanguageBar = lazy(() => import("../shared/ui/QuickLanguageBar"));
 const Settings = lazy(() => import("../features/settings/Settings"));
 const SourceOnboarding = lazy(() => import("./startup/SourceOnboarding"));
 const SourceImportPrompt = lazy(() => import("./SourceImportPrompt"));
@@ -205,11 +204,6 @@ function PreSourceShell({
                 />
               </Suspense>
             </div>
-            {!(settingsOpen || updateDialogOpen || hasPendingImport) && (
-              <Suspense fallback={null}>
-                <QuickLanguageBar surface="launch" docked />
-              </Suspense>
-            )}
           </div>
         )}
         {settingsOpen && (
