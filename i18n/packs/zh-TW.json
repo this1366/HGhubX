@@ -2458,7 +2458,7 @@
     "webdav.catSources": "影片來源",
     "webdav.catCookies": "Cookie",
     "webdav.catGroups": "電視源分組",
-    "webdav.restoreNow": "立即還原 / 合併",
+    "webdav.restoreNow": "立即還原",
     "webdav.restoring": "還原中…",
     "webdav.restoreDone": "已還原並合併",
     "webdav.restoreFail": "還原失敗",

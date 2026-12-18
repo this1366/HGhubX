@@ -360,7 +360,7 @@ export default function WebDavSyncSettings() {
           <Button variant="secondary" disabled={disabled} onClick={() => void test()} className="min-h-11 px-3" style={{ width: "100%" }}>
             {busy === "test" ? tr("webdav.testing") : tr("webdav.testConnection")}
           </Button>
-          <Button variant="primary" disabled={disabled} onClick={() => void doUpload()} className="min-h-11 px-3" style={{ width: "100%" }}>
+          <Button variant="secondary" disabled={disabled} onClick={() => void doUpload()} className="min-h-11 px-3" style={{ width: "100%" }}>
             {busy === "upload" ? tr("webdav.uploading") : tr("webdav.uploadNow")}
           </Button>
           <Button variant="secondary" disabled={disabled} onClick={() => void doRestore()} className="min-h-11 px-3" style={{ width: "100%" }}>

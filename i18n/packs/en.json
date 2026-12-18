@@ -2458,7 +2458,7 @@
     "webdav.catSources": "Sources",
     "webdav.catCookies": "Cookies",
     "webdav.catGroups": "Source groups",
-    "webdav.restoreNow": "Restore / merge",
+    "webdav.restoreNow": "Restore",
     "webdav.restoring": "Restoring…",
     "webdav.restoreDone": "Restored and merged",
     "webdav.restoreFail": "Restore failed",
