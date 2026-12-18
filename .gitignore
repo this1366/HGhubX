@@ -35,3 +35,6 @@ docs/API.md
 
 # Agent instructions: AGENTS.md is tracked. Keep machine-local variants out.
 AGENTS.local.md
+
+# 本地 Android 构建产物目录
+.android-target/
