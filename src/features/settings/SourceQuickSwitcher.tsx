@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { api, hasBrowsableSourceOrigin, isMobile, type SourceStateSnapshot } from "../../shared/api/api";
+import { api, hasBrowsableSourceOrigin, isAndroid, isMobile, type SourceStateSnapshot } from "../../shared/api/api";
 import { tracePlayback } from "../../shared/diagnostics/playbackDiagnostics";
 import { openSiteAccess } from "../../shared/model/quickOverlays";
 import { useSourceState, useToast } from "../../shared/model/store";
@@ -7,7 +7,7 @@ import { Button, Surface } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
 import { LocalSearchInput } from "../../shared/ui/LocalSearchInput";
 import { DialogHeader, Modal, Sheet } from "../../shared/ui/ui";
-import { ICheck, ILink, IPin } from "../../shared/ui/icons";
+import { ICheck, ILink, IPin, IRefresh } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { isDemoOfflineSource } from "../../shared/lib/demoSource";
 import { applySourceCatalogChange, extractSourceChangedSnapshot, mergeSourceCatalogSnapshot, notifySourceChanged, SOURCE_CATALOG_CHANGED_EVENT } from "../../shared/lib/sourceEvents";
@@ -15,7 +15,7 @@ import { STORAGE_KEYS } from "../../shared/storage/storage";
 import {
   EMPTY_ORGANIZATION, filterOrganizedSources, organizationEntry, readSourceOrganization, sourceDisplayName,
 } from "./sourceOrganization";
-import { readSourceChecks, sourceCheckFor, type SourceCheckSnapshot } from "./useSourceChecks";
+import { readSourceChecks, sourceCheckFor, useSourceChecks, type SourceCheckSnapshot } from "./useSourceChecks";
 
 function IShield({ size = 15 }: { size?: number }) {
   return (
@@ -51,6 +51,8 @@ export default function SourceQuickSwitcher({ open, onClose, onManage }: {
   openRef.current = open;
   const loadSeqRef = useRef(0);
   const activationRef = useRef(false);
+  // 复用「设置 → 播放 → 视频源」的测速实现（api.sourceTest + 持久化 + 快照格式化），不另起一套测速逻辑
+  const speed = useSourceChecks(open);
 
   const load = useCallback(async (showError: boolean) => {
     const seq = ++loadSeqRef.current;
@@ -372,22 +374,50 @@ export default function SourceQuickSwitcher({ open, onClose, onManage }: {
                     </div>
                   </Button>
                 );
-                if (!showSiteAccessShortcut) return rowButton;
+                const showSpeed = isAndroid && src.active;
+                const speedRunning = speed.checkingIds.has(src.id);
+                const speedResult = speed.resultFor(src);
+                if (!showSiteAccessShortcut && !showSpeed) return rowButton;
                 return (
                   <div key={src.id} className="flex items-stretch gap-1.5">
                     {rowButton}
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={!!busyId}
-                      aria-label={tr("source.siteAccess")}
-                      title={tr("source.siteAccess")}
-                      onClick={() => openSiteAccess(src.id)}
-                      className="shrink-0 min-h-12 px-3 rounded-(--r-md) bg-s2 text-mut hover:text-on inline-flex items-center justify-center gap-1.5 text-[12px] font-medium pressable"
-                    >
-                      <IShield size={15} />
-                      {!isMobile && <span>{tr("source.cookieManagerButton")}</span>}
-                    </Button>
+                    {showSpeed && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={!!busyId || speed.busy}
+                        aria-label={tr("source.test")}
+                        title={tr("source.test")}
+                        aria-busy={speedRunning || undefined}
+                        onClick={() => void speed.start([src], installed, false)}
+                        className="shrink-0 min-h-12 px-2.5 rounded-(--r-md) bg-s2 text-mut hover:text-on inline-flex items-center justify-center gap-1 text-[12px] font-medium pressable"
+                      >
+                        {speedRunning ? (
+                          <IRefresh size={15} className="animate-spin" aria-hidden="true" />
+                        ) : (
+                          <ILink size={15} aria-hidden="true" />
+                        )}
+                        {speedResult && !speedRunning && (
+                          <span className={`font-mono text-[10px] ${speedResult.result === "passed" ? "text-mint" : "text-danger"}`}>
+                            {speedResult.ms}ms
+                          </span>
+                        )}
+                      </Button>
+                    )}
+                    {showSiteAccessShortcut && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={!!busyId}
+                        aria-label={tr("source.siteAccess")}
+                        title={tr("source.siteAccess")}
+                        onClick={() => openSiteAccess(src.id)}
+                        className="shrink-0 min-h-12 px-3 rounded-(--r-md) bg-s2 text-mut hover:text-on inline-flex items-center justify-center gap-1.5 text-[12px] font-medium pressable"
+                      >
+                        <IShield size={15} />
+                        {!isMobile && <span>{tr("source.cookieManagerButton")}</span>}
+                      </Button>
+                    )}
                   </div>
                 );
               })}
