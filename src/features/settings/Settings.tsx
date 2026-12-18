@@ -819,6 +819,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
           </>)}
 
           {section("playback", playbackSummary, () => <>
+            <SkipIntroOutroSetting />
             <div className="ios-settings-row">
               <span className="ios-setting-icon"><IVolMute size={16} /></span>
               <div className="flex-1 min-w-0">
@@ -876,7 +877,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               </div>
               <Toggle desktop on={balanceVolume} onChange={setBalanceVolume} label={tr("settings.balanceVolume")} />
             </div>}
-            <SkipIntroOutroSetting />
             <div className="ios-settings-row">
               <span className="ios-setting-icon" aria-hidden="true"><IFilter size={16} /></span>
               <div className="flex-1 min-w-0">
