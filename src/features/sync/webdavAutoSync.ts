@@ -21,9 +21,20 @@ const timers = new Map<Kind, ReturnType<typeof setTimeout>>();
 let started = false;
 // 互斥锁忙时统一延后，避免多品类各自堆积。
 let pendingBusy = false;
+// 恢复/合并刚写完本地时的抑制窗口：防止同轮事件立即触发冗余回流上传。
+let suppressUntil = 0;
+
+/** 抑制后台自动同步一段时间（默认 12s）并清空待上传定时器；用于 WebDAV 恢复完成后避免回流上传。 */
+export function suppressAutoSync(ms = 12_000): void {
+  suppressUntil = Date.now() + ms;
+  for (const t of timers.values()) clearTimeout(t);
+  timers.clear();
+  pendingBusy = false;
+}
 
 async function runAutoUpload(reason: Kind): Promise<void> {
   if (pendingBusy) return; // 已有重试在途
+  if (Date.now() < suppressUntil) return; // 抑制窗口内不上传
   const cfg = readPublicConfig();
   if (!cfg.autoSync || !cfg.baseUrl.trim()) return;
   const r = await uploadNow({
@@ -43,6 +54,7 @@ async function runAutoUpload(reason: Kind): Promise<void> {
 }
 
 function schedule(kind: Kind): void {
+  if (Date.now() < suppressUntil) return; // 抑制窗口内不排期
   const prev = timers.get(kind);
   if (prev) clearTimeout(prev);
   const t = setTimeout(() => {
@@ -73,4 +85,6 @@ export function ensureAutoSyncStarted(): void {
   window.addEventListener("hg:profile-reset", () => schedule("favorites"));
   document.addEventListener("visibilitychange", onVisibility);
   window.addEventListener("pagehide", onBackground);
+  // 手动恢复/合并完成→抑制同轮自动上传（恢复写入不算用户新改动）。
+  window.addEventListener("hg:webdav-restored", () => suppressAutoSync());
 }

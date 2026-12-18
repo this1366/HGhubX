@@ -2740,7 +2740,7 @@ pub struct WebDavRestoreResult {
 
 /// 立即恢复：取回最新备份 → 在 Rust 内应用源 + Cookie（非破坏式合并）→ 返回 prefs 交前端合并。
 #[tauri::command]
-pub async fn webdav_restore(cfg: crate::webdav::WebDavConfig) -> Result<WebDavRestoreResult, String> {
+pub async fn webdav_restore(app: tauri::AppHandle, cfg: crate::webdav::WebDavConfig) -> Result<WebDavRestoreResult, String> {
     let _guard = acquire_webdav_lock()?;
     let total0 = Instant::now();
     let mut timings: Vec<String> = Vec::new();
@@ -2796,20 +2796,57 @@ pub async fn webdav_restore(cfg: crate::webdav::WebDavConfig) -> Result<WebDavRe
     let prefs = doc.get("prefs").cloned().unwrap_or_else(|| json!({}));
     timings.push(format!("parse:{}ms", t_parse.elapsed().as_millis()));
 
-    // 3) 应用源文件（逐条 import，单条失败不阻断其余 → 非破坏）
+    // 3) 应用源文件（一次性批量导入：并行 init + install_many + 单次副作用广播，避免逐条落盘/重复同步拖慢）
     let t_srcimp = Instant::now();
     let mut source_imported = 0usize;
     let mut source_failed = 0usize;
     if let Some(list) = doc.get("sources").and_then(|v| v.as_array()) {
+        let store = store_arc();
+        let allow_untrusted = store.allow_untrusted();
+        let mut pkgs: Vec<Arc<SourcePackage>> = Vec::new();
         for item in list {
             let code = item.get("code").and_then(|v| v.as_str()).unwrap_or("");
             if code.is_empty() {
                 source_failed += 1;
                 continue;
             }
-            match source_import(code.to_string(), Some(false)).await {
-                Ok(_) => source_imported += 1,
-                Err(_) => source_failed += 1,
+            // 解码保留原有校验（validate/verify）；单条解码失败不阻断其余。
+            let raw = match resolve_raw_input(code).await {
+                Ok(r) => r,
+                Err(_) => {
+                    source_failed += 1;
+                    continue;
+                }
+            };
+            let decoded = tokio::task::spawn_blocking(move || -> Result<Arc<SourcePackage>, String> {
+                let pkg = Arc::new(decode_package_input(&raw)?);
+                validate_package(&pkg)?;
+                verify_package(&pkg, allow_untrusted)?;
+                Ok(pkg)
+            })
+            .await;
+            match decoded {
+                Ok(Ok(pkg)) => pkgs.push(pkg),
+                _ => source_failed += 1,
+            }
+        }
+        if !pkgs.is_empty() {
+            // activate_first=false：保留后续前端自动选源兜底（ensureActiveSource）。
+            let total = pkgs.len();
+            match import_arc_packages(&app, pkgs, false, 60).await {
+                Ok(SourceResolveResult::BundleImported { imported, failed, .. }) => {
+                    source_imported += imported.len();
+                    source_failed += failed.len();
+                }
+                Ok(SourceResolveResult::Imported { .. }) => {
+                    source_imported += total;
+                }
+                Ok(_) => {
+                    source_imported += total;
+                }
+                Err(_) => {
+                    source_failed += total;
+                }
             }
         }
     }

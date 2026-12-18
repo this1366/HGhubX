@@ -583,6 +583,8 @@ export async function restoreNow(input: {
     }
 
     logWebdavTimings(timings);
+    // 恢复写入本地完成→抑制同轮后台自动上传，避免无用户改动立即回流 upload。
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("hg:webdav-restored"));
     return {
       ok: true,
       message: "webdav.restoreDone",
