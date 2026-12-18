@@ -25,6 +25,7 @@ import {
 } from "../i18n";
 import { formatPackSize } from "../i18n/packs";
 import { registerOverlayBack } from "../lib/back";
+import { isAndroid } from "../api/api";
 import { getFullscreenElement, onFullscreenChange } from "../lib/fullscreen";
 import {
   readLocaleBarDismissed,
@@ -165,6 +166,8 @@ export default function QuickLanguageBar({
   const isAgreement = surface === "agreement" || surface === "tv-agreement";
   const isTvSurface = tv || surface === "tv-agreement" || surface === "tv-launch";
   const canDismiss = !isAgreement;
+  // Android 引导页（launch）底部：仅隐藏当前语言显示文字，保留地球按钮与弹层切换。
+  const hideLaunchLangText = isAndroid && surface === "launch";
   const hidden = suppressed || (!isAgreement && (dismissed || docFullscreen));
 
   useEffect(() => {
@@ -379,8 +382,8 @@ export default function QuickLanguageBar({
           }}
         >
           <IGlobe size={16} className="qlb-globe" />
-          <span className="qlb-label">{isTvSurface ? activeNative : activeEnglish}</span>
-          {!isTvSurface && activeNativeDistinct && <span className="qlb-native-tag">{activeNativeDistinct}</span>}
+          {!hideLaunchLangText && <span className="qlb-label">{isTvSurface ? activeNative : activeEnglish}</span>}
+          {!hideLaunchLangText && !isTvSurface && activeNativeDistinct && <span className="qlb-native-tag">{activeNativeDistinct}</span>}
           {showPillCoverage && <span className="qlb-badge qlb-badge-cov">{activeCoverage}%</span>}
           {showRestoreCue && <span className="qlb-restore-dot" aria-hidden="true" />}
           <IChevronUp size={15} className={open ? "qlb-chevron is-open" : "qlb-chevron"} />
