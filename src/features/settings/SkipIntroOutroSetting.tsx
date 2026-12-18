@@ -1,137 +1,138 @@
-import { useEffect, useState } from "react";
-import { isMobile } from "../../shared/api/api";
-import { IClock } from "../../shared/ui/icons";
-import { Button, Input, SegmentedControl } from "../../shared/ui/ios/controls";
-import { usePreferences } from "../../shared/model/store";
+import { useEffect, useId, useState, type CSSProperties } from "react";
+import { IChevR, IClock } from "../../shared/ui/icons";
+import { Button, Input } from "../../shared/ui/ios/controls";
+import { DialogHeader, Sheet } from "../../shared/ui/ui";
 import { tr } from "../../shared/i18n";
+import { usePreferences } from "../../shared/model/store";
 
-const PRESETS = [0, 30, 60, 90, 120] as const;
+const MIN = 0;
+const MAX = 180;
+const STEP = 5;
 
-function clamp(raw: number): number {
-  return Number.isFinite(raw) && raw > 0 ? Math.min(600, Math.round(raw)) : 0;
+function clampSecs(raw: number): number {
+  return Number.isFinite(raw) ? Math.max(MIN, Math.min(MAX, Math.round(raw))) : 0;
 }
 
-function SkipSecondsRow({
-  title,
-  subtitle,
+function SkipSliderRow({
+  id,
+  label,
   value,
-  decreaseLabel,
-  increaseLabel,
   onChange,
 }: {
-  title: string;
-  subtitle: string;
+  id: string;
+  label: string;
   value: number;
-  decreaseLabel: string;
-  increaseLabel: string;
   onChange: (secs: number) => void;
 }) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => { setDraft(String(value)); }, [value]);
-
-  const commit = (raw: string) => {
-    const trimmed = raw.trim();
-    if (!trimmed) {
-      onChange(0);
-      setDraft("0");
-      return;
-    }
-    const parsed = clamp(Number(trimmed));
-    onChange(parsed);
-    setDraft(String(parsed));
-  };
-
+  const pct = value <= MIN ? 0 : Math.round(((value - MIN) * 100) / (MAX - MIN));
   return (
-    <div className="ios-settings-row ios-skip-seconds-row">
-      <span className="ios-setting-icon" aria-hidden="true"><IClock size={16} /></span>
-      <div className="min-w-0">
-        <div className="text-[14px] text-on">{title}</div>
-        <div className="text-[12px] text-mut">{subtitle}</div>
+    <div className="ios-settings-slider">
+      <div className="ios-settings-slider-heading">
+        <label htmlFor={id}>{label}</label>
+        <span aria-hidden="true">{value <= MIN ? tr("common.disabled") : `${value}s`}</span>
       </div>
-      <div className="ios-skip-seconds-editor">
-        <Button
-          variant="secondary"
-          type="button"
-          aria-label={decreaseLabel}
-          disabled={value <= 0}
-          onClick={() => onChange(clamp(value - 5))}
-          className="ios-skip-seconds-step"
-        >
-          -5
-        </Button>
-        <div className="ios-skip-seconds-entry">
-          <Input
-            type="text"
-            inputMode="numeric"
-            aria-label={title}
-            value={draft}
-            onChange={(e) => {
-              const digits = e.target.value.replace(/[^\d]/g, "").slice(0, 3);
-              setDraft(digits);
-              if (digits) onChange(clamp(Number(digits)));
-            }}
-            onBlur={() => commit(draft)}
-            onKeyDown={(e) => { if (e.key === "Enter") commit(draft); }}
-            className="skip-secs-input"
-          />
-          <span className="ios-skip-seconds-unit">{tr("settings.s2")}</span>
-        </div>
-        <Button
-          variant="secondary"
-          type="button"
-          aria-label={increaseLabel}
-          disabled={value >= 600}
-          onClick={() => onChange(clamp(value + 5))}
-          className="ios-skip-seconds-step"
-        >
-          +5
-        </Button>
-      </div>
-      <SegmentedControl
-        className={`ios-skip-seconds-presets${isMobile ? "" : " is-compact"}`}
-        aria-label={tr("settings.presets", title)}
-        activeIndex={PRESETS.indexOf(value as typeof PRESETS[number])}
-      >
-        {PRESETS.map((secs) => (
-          <Button
-            key={secs}
-            type="button"
-            aria-pressed={value === secs}
-            onClick={() => onChange(secs)}
-          >
-            {secs === 0 ? tr("common.off") : tr("settings.s", secs)}
-          </Button>
-        ))}
-      </SegmentedControl>
+      <Input
+        id={id}
+        type="range"
+        min={MIN}
+        max={MAX}
+        step={STEP}
+        value={clampSecs(value)}
+        aria-valuetext={value <= MIN ? tr("common.disabled") : tr("settings.introOutroValueS", value)}
+        onChange={(event) => onChange(clampSecs(event.currentTarget.valueAsNumber))}
+        className="ios-settings-range"
+        style={{ "--settings-range-fill": `${pct}%` } as CSSProperties}
+      />
     </div>
   );
 }
 
-/** Settings-only custom intro/outro skip controls. */
+/** Merged intro/outro skip entry: tap to open a slider sheet; storage fields unchanged. */
 export default function SkipIntroOutroSetting() {
   const { skipIntroSecs, setSkipIntroSecs, skipOutroSecs, setSkipOutroSecs } = usePreferences();
+  const [open, setOpen] = useState(false);
+  const [draftIntro, setDraftIntro] = useState(skipIntroSecs);
+  const [draftOutro, setDraftOutro] = useState(skipOutroSecs);
+  const introId = useId();
+  const outroId = useId();
+
+  useEffect(() => {
+    if (open) {
+      setDraftIntro(skipIntroSecs);
+      setDraftOutro(skipOutroSecs);
+    }
+  }, [open, skipIntroSecs, skipOutroSecs]);
+
+  const handleSave = () => {
+    setSkipIntroSecs(draftIntro);
+    setSkipOutroSecs(draftOutro);
+    setOpen(false);
+  };
+
+  const parts = [
+    skipIntroSecs > 0 && tr("settings.introS", skipIntroSecs),
+    skipOutroSecs > 0 && tr("settings.outroS", skipOutroSecs),
+  ].filter(Boolean);
+  const subtitle = parts.length > 0 ? parts.join(" · ") : tr("common.disabled");
+
   return (
     <>
-      <SkipSecondsRow
-        title={tr("settings.skipIntro")}
-        subtitle={skipIntroSecs > 0
-          ? tr("settings.autoSkipTheFirstSNot", skipIntroSecs)
-          : tr("settings.autoSkipIntroOnStart0s")}
-        value={skipIntroSecs}
-        decreaseLabel={tr("settings.decreaseIntroSkipBy5Seconds")}
-        increaseLabel={tr("settings.increaseIntroSkipBy5Seconds")}
-        onChange={setSkipIntroSecs}
-      />
-      <SkipSecondsRow
-        title={tr("settings.skipOutro")}
-        subtitle={skipOutroSecs > 0
-          ? tr("settings.advanceToNextEpisodeSBefore", skipOutroSecs)
-          : tr("settings.autoAdvanceNearEpisodeEnd0s")}
-        value={skipOutroSecs}
-        decreaseLabel={tr("settings.decreaseOutroSkipBy5Seconds")}
-        increaseLabel={tr("settings.increaseOutroSkipBy5Seconds")}
-        onChange={setSkipOutroSecs}
-      />
+      <Button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-haspopup="dialog"
+        className="ios-settings-row text-left pressable"
+      >
+        <span className="ios-setting-icon" aria-hidden="true"><IClock size={16} /></span>
+        <div className="flex-1 min-w-0">
+          <div className="text-[14px] text-on">{tr("settings.skipIntroOutro")}</div>
+          <div className="text-[12px] text-mut">{subtitle}</div>
+        </div>
+        <IChevR size={15} className="text-mut" />
+      </Button>
+
+      {open && (
+        <Sheet open={open} onClose={() => setOpen(false)} label={tr("settings.skipIntroOutro")}>
+          <DialogHeader
+            title={tr("settings.skipIntroOutro")}
+            onClose={() => setOpen(false)}
+            actions={
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setDraftIntro(0);
+                  setDraftOutro(0);
+                }}
+              >
+                {tr("settings.reset")}
+              </Button>
+            }
+          />
+          <div className="flex flex-col gap-5 p-4">
+            <SkipSliderRow
+              id={introId}
+              label={tr("settings.skipIntro")}
+              value={draftIntro}
+              onChange={setDraftIntro}
+            />
+            <SkipSliderRow
+              id={outroId}
+              label={tr("settings.skipOutro")}
+              value={draftOutro}
+              onChange={setDraftOutro}
+            />
+          </div>
+          <div className="flex gap-3 p-4">
+            <Button variant="secondary" onClick={() => setOpen(false)} className="flex-1">
+              {tr("common.cancel")}
+            </Button>
+            <Button onClick={handleSave} className="flex-1">
+              {tr("common.save")}
+            </Button>
+          </div>
+        </Sheet>
+      )}
     </>
   );
 }
