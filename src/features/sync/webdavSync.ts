@@ -476,6 +476,9 @@ export async function restoreNow(input: {
   remoteDir: string;
   allowInvalidCerts: boolean;
   applyFavorites?: (buckets: Record<string, PeerLibraryMergeInput>) => void;
+  // 将“当前活跃源”的合并桶灌回实时 store（走未限定 target 的活跃分支），
+  // 触发 persist→render+发布外部历史快照，使“我的”免重启立即刷新。
+  applyActive?: (b: PeerLibraryMergeInput) => void;
 }): Promise<SyncOutcome> {
   if (!acquire()) return { ok: false, message: "webdav.busy", updatedAt: 0 };
   try {
@@ -495,16 +498,7 @@ export async function restoreNow(input: {
       /* ignore backup write error */
     }
 
-    // 先按各源 ID 将收藏/历史注入实时 store（修复“我的”显示 0，且保留其它源收藏），再写盘全量合并。
-    if (input.applyFavorites) {
-      try {
-        const buckets = buildFavoriteBuckets(incomingKeys[STORAGE_KEYS.sourceLibrary]);
-        if (Object.keys(buckets).length > 0) input.applyFavorites(buckets);
-      } catch {
-        /* store 刷新失败不阻断落盘（磁盘仍有全量备份） */
-      }
-    }
-
+    // 先写盘全量合并，再统一把合并后的桶灌回实时 store（避免合并前注入导致活跃源未回填）。
     try {
       for (const [k, incomingRaw] of Object.entries(incomingKeys)) {
         if (!SYNCED_KEYS.includes(k)) continue;
@@ -534,6 +528,23 @@ export async function restoreNow(input: {
     const activatedSource = (await ensureActiveSource(favoriteHistorySourceIds())) ?? undefined;
 
     writePublicConfig({ lastSyncAt: res.updatedAt, lastResult: "ok" });
+
+    // 恢复落盘完成→立即刷新内存：先从磁盘合并后的 sourceLibrary 重建各源桶（同步全部内存桶），
+    // 再把当前活跃源的桶经未限定 target 的 mergePeerLibrary 灌回 s.data（render+发布历史快照）。
+    if (input.applyFavorites || input.applyActive) {
+      try {
+        const mergedBuckets = buildFavoriteBuckets(localStorage.getItem(STORAGE_KEYS.sourceLibrary) ?? undefined);
+        if (input.applyFavorites && Object.keys(mergedBuckets).length > 0) input.applyFavorites(mergedBuckets);
+        if (input.applyActive) {
+          const snap = await api.sourceState();
+          const activeId = snap.activeSourceId;
+          const ab = activeId ? mergedBuckets[activeId] : undefined;
+          if (ab) input.applyActive(ab);
+        }
+      } catch {
+        /* 刷新失败不阻断（磁盘已合并，下次切源/重启仍会读到） */
+      }
+    }
     // 读取合并后分组数，供结果提示体现分组项状态。
     let groupCount: number | undefined;
     try {

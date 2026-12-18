@@ -19,7 +19,7 @@ import { ensureAutoSyncStarted } from "./webdavAutoSync";
 export default function WebDavSyncSettings() {
   const toast = useToast();
   // 复用实时 store 的多源收藏合并（与 LAN 同步同一通路），用于恢复后刷新“我的”。
-  const { mergePeerLibraries } = useAccount();
+  const { mergePeerLibraries, mergePeerLibrary } = useAccount();
   const { sourceState, refreshSourceState } = useSourceState();
   const cfg0 = readPublicConfig();
   const cred0 = secureLoadCredentials();
@@ -126,6 +126,14 @@ export default function WebDavSyncSettings() {
             mergePeerLibraries(buckets, installedIds, undefined);
           } catch {
             /* 刷新失败不阻断（磁盘已写入全量合并） */
+          }
+        },
+        applyActive: (b) => {
+          try {
+            // 未限定 target → mergePeerLibrary 活跃分支 → persist(render+发布历史快照)，免重启刷新“我的”。
+            mergePeerLibrary(b);
+          } catch {
+            /* 同上 */
           }
         },
       });
