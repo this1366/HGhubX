@@ -2437,6 +2437,7 @@
     "webdav.username": "Username",
     "webdav.password": "Password / app password",
     "webdav.showPassword": "Show password",
+    "webdav.showAccount": "Show account",
     "webdav.allowInvalidCerts": "Allow untrusted certificates (self-signed / LAN)",
     "webdav.syncHistory": "Sync watch history",
     "webdav.lastSync": "Last sync",

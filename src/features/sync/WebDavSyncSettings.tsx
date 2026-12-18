@@ -28,6 +28,7 @@ export default function WebDavSyncSettings() {
   const [username, setUsername] = useState(cred0.username);
   const [password, setPassword] = useState(cred0.password);
   const [showPw, setShowPw] = useState(false);
+  const [showAcc, setShowAcc] = useState(false);
   const [allowInvalid, setAllowInvalid] = useState(cfg0.allowInvalidCerts);
   const [syncHistory, setSyncHistory] = useState(cfg0.syncHistory !== false);
   const [busy, setBusy] = useState<"" | "save" | "test" | "upload" | "restore">("");
@@ -181,7 +182,6 @@ export default function WebDavSyncSettings() {
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
-            placeholder="https://nas.example.com/dav"
             value={baseUrl}
             disabled={disabled}
             style={{ width: "100%", boxSizing: "border-box" }}
@@ -206,20 +206,47 @@ export default function WebDavSyncSettings() {
           />
         </div>
 
-        {/* 账号 */}
+        {/* 账号：复用密码同款右侧眼睛图标，默认遮罩，点击切换明文 */}
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <label className="text-[12px] text-mut">{tr("webdav.username")}</label>
-          <Input
-            aria-label={tr("webdav.username")}
-            type="text"
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            value={username}
-            disabled={disabled}
-            style={{ width: "100%", boxSizing: "border-box" }}
-            onChange={(e) => setUsername(e.target.value)}
-          />
+          <div style={{ position: "relative", width: "100%" }}>
+            <Input
+              aria-label={tr("webdav.username")}
+              type={showAcc ? "text" : "password"}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={username}
+              disabled={disabled}
+              style={{ width: "100%", boxSizing: "border-box", paddingRight: 48 }}
+              onChange={(e) => setUsername(e.target.value)}
+            />
+            <button
+              type="button"
+              aria-label={tr("webdav.showAccount")}
+              onClick={() => setShowAcc((v) => !v)}
+              disabled={disabled}
+              style={{
+                position: "absolute",
+                right: 6,
+                top: "50%",
+                transform: "translateY(-50%)",
+                width: 36,
+                height: 36,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: 0,
+                border: "none",
+                background: "transparent",
+                boxShadow: "none",
+                color: "var(--p-primary)",
+                cursor: "pointer",
+              }}
+            >
+              {showAcc ? <IEyeOff size={18} /> : <IEye size={18} />}
+            </button>
+          </div>
         </div>
 
         {/* 密码：眼睛图标内嵌到输入框右侧（trailingIcon） */}
