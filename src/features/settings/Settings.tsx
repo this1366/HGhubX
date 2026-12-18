@@ -819,6 +819,16 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
           </>)}
 
           {section("playback", playbackSummary, () => <>
+            {!wideDesktop && (
+              <Button onClick={() => setSourceOpen(true)} className="ios-settings-row text-left pressable">
+                <span className="ios-setting-icon"><ILink size={16} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[14px] text-on">{tr("nav.sources")}</div>
+                  <div className="text-[12px] text-mut truncate">{sourceHint || tr("common.notSet")}</div>
+                </div>
+                <IChevR size={15} className="text-mut" />
+              </Button>
+            )}
             <SkipIntroOutroSetting />
             <div className="ios-settings-row">
               <span className="ios-setting-icon"><IVolMute size={16} /></span>
@@ -916,7 +926,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
             )}
           </>)}
 
-          {section("sources", sourceSummary, () => (wideDesktop ? (
+          {(wideDesktop || capabilities.lines) && section("sources", sourceSummary, () => (wideDesktop ? (
             (sourcesGroupVisited || sourcesVisible) ? (
               <Suspense fallback={<div className="flex justify-center py-8"><Loader className="w-6 h-6" /></div>}>
                 <SourceManager
@@ -933,14 +943,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               </Suspense>
             ) : null
           ) : <>
-            <Button onClick={() => setSourceOpen(true)} className="ios-settings-row text-left pressable">
-              <span className="ios-setting-icon"><ILink size={16} /></span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[14px] text-on">{tr("nav.sources")}</div>
-                <div className="text-[12px] text-mut truncate">{sourceHint || tr("common.notSet")}</div>
-              </div>
-              <IChevR size={15} className="text-mut" />
-            </Button>
             {capabilities.lines && (
               <Button onClick={() => setLineOpen(true)} className="ios-settings-row text-left pressable">
                 <span className="ios-setting-icon"><IBoltF size={16} /></span>

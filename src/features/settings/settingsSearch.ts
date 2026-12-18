@@ -178,6 +178,7 @@ function groupHaystack(group: SettingGroup, env: SettingsSearchEnv, summary?: st
   if (group === "playback") {
     if (env.isMobile) {
       parts.push(
+        tr(N_("nav.sources")),
         tr(N_("settings.oledBurnInProtection")),
         "OLED",
         tr(N_("settings.group.controls")),
