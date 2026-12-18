@@ -278,8 +278,8 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
     <div className="ios-page absolute inset-0 bg-bg flex flex-col">
       <div className={`ios-page-heading shrink-0 ${scrolled ? "is-scrolled" : ""}`}>
         <div className="flex items-center justify-between gap-3">
-          <h1 className="ios-page-title">{tr("common.search")}</h1>
-          {isMobile && <ActiveSourcePill />}
+          {!isMobile && <h1 className="ios-page-title">{tr("common.search")}</h1>}
+          {isMobile && <ActiveSourcePill className="ios-profile-source-pill" />}
         </div>
         {/* 搜索栏 */}
         <div className="mt-3.5 flex items-center gap-2.5">
