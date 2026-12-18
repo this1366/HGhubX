@@ -45,10 +45,12 @@ export default function PlaybackControlSettings({ forceOpen = false }: { forceOp
   };
 
   return <div className="playback-control-settings">
-    <Button type="button" className="ios-settings-subhead ios-playback-controls-toggle" aria-expanded={expanded} onClick={() => setOpen(value => !value)}>
-      <ISettings size={14} aria-hidden="true" />
-      <span>{tr("settings.group.controls")}</span>
-      <IChevR size={15} aria-hidden="true" className="ios-settings-chevron" />
+    <Button type="button" className="ios-settings-row ios-playback-controls-toggle text-left pressable" aria-expanded={expanded} onClick={() => setOpen(value => !value)}>
+      <span className="ios-setting-icon" aria-hidden="true"><ISettings size={16} /></span>
+      <div className="flex-1 min-w-0">
+        <div className="text-[14px] text-on">{tr("settings.group.controls")}</div>
+      </div>
+      <IChevR size={15} aria-hidden="true" className="text-mut ios-settings-chevron" />
     </Button>
     <div className="playback-control-panel" hidden={!expanded}>
     <div className="playback-control-heading space-y-0.5">

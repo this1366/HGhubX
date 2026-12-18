@@ -830,6 +830,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               </Button>
             )}
             <SkipIntroOutroSetting />
+            {isMobile && <PlaybackControlSettings forceOpen={matchesPlaybackControlSearch(normalizedSearch)} />}
             <div className="ios-settings-row">
               <span className="ios-setting-icon"><IVolMute size={16} /></span>
               <div className="flex-1 min-w-0">
@@ -905,7 +906,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               </div>
             )}
             <IdleControlsSetting />
-            {isMobile && <PlaybackControlSettings forceOpen={matchesPlaybackControlSearch(normalizedSearch)} />}
             {wideDesktop ? (
               <ContentPreferencesSettings />
             ) : (
