@@ -1,6 +1,6 @@
 import { lazy, Suspense, useId, useRef, useState } from "react";
 import {
-  api, isMobile,
+  api, isMobile, isAndroid,
   type SourceStateSnapshot, type SubscriptionPreview, type SubscriptionSiteInput,
 } from "../../shared/api/api";
 import { formatSourceImportError, formatUserError } from "../../shared/api/errorFormat";
@@ -224,7 +224,7 @@ export default function SourceOnboarding({
       </div>
 
       <div className={`hg-onboarding-body flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col items-center ${isMobile ? "is-mobile" : ""}`}>
-        <div className="hg-onboarding-inner w-full my-auto shrink-0">
+        <div className="hg-onboarding-inner w-full my-auto shrink-0" style={isAndroid ? { gap: "10px" } : undefined}>
           <div className="hg-onboarding-hero">
             <div className="hg-onboarding-hero-icon rounded-(--r-md) bg-s2 flex items-center justify-center text-primary shrink-0">
               <ILink size={22} />
@@ -300,6 +300,7 @@ export default function SourceOnboarding({
             )}
           </Surface>
 
+          {!isAndroid && (
           <Surface className="rounded-(--r-lg) bg-s2 p-3.5 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-[13px] font-medium text-on">{tr("source.tryOfflineDemoSource")}</div>
@@ -313,11 +314,14 @@ export default function SourceOnboarding({
               {tr("source.tryDemo")}
             </Button>
           </Surface>
+          )}
 
+          {!isAndroid && (
           <Surface className="rounded-(--r-lg) bg-s2 p-2 space-y-2">
             <ProjectFeedbackButton channel="issues" />
             <ProjectFeedbackButton channel="telegram" className="px-2.5" />
           </Surface>
+          )}
 
           {state.sources.length > 0 && (
             <Surface className="rounded-(--r-lg) bg-s2 p-3.5 space-y-2">
