@@ -973,7 +973,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               <span className="ios-setting-icon"><ILockF size={15} /></span>
               <div className="flex-1 min-w-0">
                 <div className="text-[14px] text-on">{tr("settings.strictSecurityMode")}</div>
-                <div className="text-[12px] text-mut">
+                <div className="text-[12px] text-mut ios-strict-security-subtitle">
                   {strictSecurityReady && !strictSecurity
                     ? tr("settings.compatibilityModeIsActiveYouCan")
                     : tr("settings.addsProtectionForExternalContentAnd")}

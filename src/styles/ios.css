@@ -906,6 +906,8 @@ html.theme-light .ios-sort-menu button[aria-checked=true] { color:color-mix(in s
 .ios-settings-fields>div:not(.content-preferences-settings):not(.ios-settings-subhead),.ios-settings-fields>button { min-height:66px; }
 .ios-settings-subhead { display:flex; align-items:center; gap:8px; padding:14px 18px 8px; font-size:12.5px; font-weight:700; color:var(--p-mut); background:color-mix(in srgb,var(--p-s2) 60%,transparent); }
 .ios-settings-row { display:flex; align-items:center; gap:12px; width:100%; padding:14px 18px; }
+/* 预留严格安全模式副标题 2 行高度：避免 strictSecurityReady 异步翻转导致文本变短、卡片高度跳变，推动下方局域网互联行 */
+.ios-strict-security-subtitle { line-height:1.45; min-height:2.9em; }
 .ios-settings-row.ios-button,
 .ios-setting-group>button.ios-button { border-radius:0; }
 .ios-settings-row.ios-button:focus-visible,
