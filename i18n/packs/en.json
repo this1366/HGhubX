@@ -2430,7 +2430,7 @@
     "update.view": "View",
     "update.viewNow": "View Now",
     "update.willVerifyAutomaticallyAfterDownload": "Will verify automatically after download",
-    "webdav.title": "Cloud Sync (WebDAV)",
+    "webdav.title": "WebDAV",
     "webdav.desc": "Manually back up favorites, history, sources and site credentials to your WebDAV, then restore and merge.",
     "webdav.serverUrl": "Server URL",
     "webdav.remoteDir": "Remote folder",

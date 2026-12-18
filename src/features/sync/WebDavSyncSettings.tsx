@@ -131,85 +131,129 @@ export default function WebDavSyncSettings() {
         </div>
       )}
 
-      <div style={{ padding: "2px 12px" }}>
-        <label className="text-[12px] text-mut">{tr("webdav.serverUrl")}</label>
-        <Input
-          aria-label={tr("webdav.serverUrl")}
-          type="text"
-          inputMode="url"
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          placeholder="https://nas.example.com/dav"
-          value={baseUrl}
-          disabled={disabled}
-          onChange={(e) => setBaseUrl(e.target.value)}
-        />
-        <label className="text-[12px] text-mut" style={{ marginTop: 10, display: "block" }}>{tr("webdav.remoteDir")}</label>
-        <Input
-          aria-label={tr("webdav.remoteDir")}
-          type="text"
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          placeholder="HGhubX"
-          value={remoteDir}
-          disabled={disabled}
-          onChange={(e) => setRemoteDir(e.target.value)}
-        />
-        <label className="text-[12px] text-mut" style={{ marginTop: 10, display: "block" }}>{tr("webdav.username")}</label>
-        <Input
-          aria-label={tr("webdav.username")}
-          type="text"
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          value={username}
-          disabled={disabled}
-          onChange={(e) => setUsername(e.target.value)}
-        />
-        <label className="text-[12px] text-mut" style={{ marginTop: 10, display: "block" }}>{tr("webdav.password")}</label>
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      <div style={{ padding: "2px 12px", display: "flex", flexDirection: "column", gap: 10 }}>
+        {/* 服务器地址：标签置上，输入框撑满宽度 */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <label className="text-[12px] text-mut">{tr("webdav.serverUrl")}</label>
           <Input
-            aria-label={tr("webdav.password")}
-            type={showPw ? "text" : "password"}
-            autoComplete="new-password"
-            value={password}
+            aria-label={tr("webdav.serverUrl")}
+            type="text"
+            inputMode="url"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="https://nas.example.com/dav"
+            value={baseUrl}
             disabled={disabled}
-            style={{ flex: 1, minWidth: 0 }}
-            onChange={(e) => setPassword(e.target.value)}
+            style={{ width: "100%", boxSizing: "border-box" }}
+            onChange={(e) => setBaseUrl(e.target.value)}
           />
-          <Button type="button" aria-label={tr("webdav.showPassword")} onClick={() => setShowPw((v) => !v)} disabled={disabled}>
-            {showPw ? <IEyeOff size={18} /> : <IEye size={18} />}
-          </Button>
         </div>
 
-        <label className="ios-settings-row" style={{ marginTop: 12, display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+        {/* 远端目录 */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <label className="text-[12px] text-mut">{tr("webdav.remoteDir")}</label>
+          <Input
+            aria-label={tr("webdav.remoteDir")}
+            type="text"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder="HGhubX"
+            value={remoteDir}
+            disabled={disabled}
+            style={{ width: "100%", boxSizing: "border-box" }}
+            onChange={(e) => setRemoteDir(e.target.value)}
+          />
+        </div>
+
+        {/* 账号 */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <label className="text-[12px] text-mut">{tr("webdav.username")}</label>
+          <Input
+            aria-label={tr("webdav.username")}
+            type="text"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={username}
+            disabled={disabled}
+            style={{ width: "100%", boxSizing: "border-box" }}
+            onChange={(e) => setUsername(e.target.value)}
+          />
+        </div>
+
+        {/* 密码：眼睛图标内嵌到输入框右侧（trailingIcon） */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <label className="text-[12px] text-mut">{tr("webdav.password")}</label>
+          <div style={{ position: "relative", width: "100%" }}>
+            <Input
+              aria-label={tr("webdav.password")}
+              type={showPw ? "text" : "password"}
+              autoComplete="new-password"
+              value={password}
+              disabled={disabled}
+              style={{ width: "100%", boxSizing: "border-box", paddingRight: 48 }}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            <button
+              type="button"
+              aria-label={tr("webdav.showPassword")}
+              onClick={() => setShowPw((v) => !v)}
+              disabled={disabled}
+              style={{
+                position: "absolute",
+                right: 6,
+                top: "50%",
+                transform: "translateY(-50%)",
+                width: 36,
+                height: 36,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: 0,
+                border: "none",
+                background: "transparent",
+                boxShadow: "none",
+                color: "var(--p-primary)",
+                cursor: "pointer",
+              }}
+            >
+              {showPw ? <IEyeOff size={18} /> : <IEye size={18} />}
+            </button>
+          </div>
+        </div>
+
+        {/* 证书开关：对齐 M3 主色（非默认亮蓝） */}
+        <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
           <input
             type="checkbox"
             checked={allowInvalid}
             disabled={disabled}
             onChange={(e) => setAllowInvalid(e.target.checked)}
+            style={{ width: 18, height: 18, accentColor: "var(--p-primary)" }}
           />
           <span className="text-[13px] text-on">{tr("webdav.allowInvalidCerts")}</span>
         </label>
 
-        <div className="text-[12px] text-mut" style={{ marginTop: 10 }}>{statusText}</div>
-
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
-          <Button variant="secondary" disabled={disabled} onClick={save} className="min-h-11 px-3">
+        {/* 按钮：2×2 等宽网格（第一行 保存/测试，第二行 上传[主色]/恢复） */}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <Button variant="secondary" disabled={disabled} onClick={save} className="min-h-11 px-3" style={{ width: "100%" }}>
             {busy === "save" ? tr("common.saving") : tr("webdav.save")}
           </Button>
-          <Button variant="secondary" disabled={disabled} onClick={() => void test()} className="min-h-11 px-3">
+          <Button variant="secondary" disabled={disabled} onClick={() => void test()} className="min-h-11 px-3" style={{ width: "100%" }}>
             {busy === "test" ? tr("webdav.testing") : tr("webdav.testConnection")}
           </Button>
-          <Button variant="primary" disabled={disabled} onClick={() => void doUpload()} className="min-h-11 px-3">
+          <Button variant="primary" disabled={disabled} onClick={() => void doUpload()} className="min-h-11 px-3" style={{ width: "100%" }}>
             {busy === "upload" ? tr("webdav.uploading") : tr("webdav.uploadNow")}
           </Button>
-          <Button variant="secondary" disabled={disabled} onClick={() => void doRestore()} className="min-h-11 px-3">
+          <Button variant="secondary" disabled={disabled} onClick={() => void doRestore()} className="min-h-11 px-3" style={{ width: "100%" }}>
             {busy === "restore" ? tr("webdav.restoring") : tr("webdav.restoreNow")}
           </Button>
         </div>
+
+        {/* 最近同步：紧贴按钮区下方，左对齐统一间距 */}
+        <div className="text-[12px] text-mut" style={{ marginTop: 2, textAlign: "left" }}>{statusText}</div>
       </div>
     </div>
   );

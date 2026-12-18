@@ -2430,7 +2430,7 @@
     "update.view": "查看",
     "update.viewNow": "立即查看",
     "update.willVerifyAutomaticallyAfterDownload": "下载完成后将自动校验",
-    "webdav.title": "网盘同步（WebDAV）",
+    "webdav.title": "WebDAV",
     "webdav.desc": "手动将收藏、历史、视频源与站点验证信息备份到你的 WebDAV，并可恢复合并。",
     "webdav.serverUrl": "服务器地址",
     "webdav.remoteDir": "远端目录",

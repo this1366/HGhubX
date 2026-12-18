@@ -65,12 +65,12 @@ export function readPublicConfig(): WebDavPublicConfig {
     return {
       baseUrl: typeof p.baseUrl === "string" ? p.baseUrl : "",
       remoteDir: typeof p.remoteDir === "string" ? p.remoteDir : "HGhubX",
-      allowInvalidCerts: !!p.allowInvalidCerts,
+      allowInvalidCerts: typeof p.allowInvalidCerts === "boolean" ? p.allowInvalidCerts : true,
       lastSyncAt: typeof p.lastSyncAt === "number" ? p.lastSyncAt : 0,
       lastResult: typeof p.lastResult === "string" ? p.lastResult : "",
     };
   } catch {
-    return { baseUrl: "", remoteDir: "HGhubX", allowInvalidCerts: false, lastSyncAt: 0, lastResult: "" };
+    return { baseUrl: "", remoteDir: "HGhubX", allowInvalidCerts: true, lastSyncAt: 0, lastResult: "" };
   }
 }
 
