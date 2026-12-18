@@ -38,6 +38,7 @@ mod net;
 mod net_diag;
 mod net_pool;
 mod network_policy;
+mod webdav;
 #[cfg(target_env = "ohos")]
 mod ohos_haptic;
 #[cfg(target_env = "ohos")]
@@ -1057,6 +1058,10 @@ pub fn run() {
             source::commands::source_cookie_status,
             source::commands::source_cookie_list_all,
             source::commands::source_import_cookies,
+            source::commands::webdav_test,
+            source::commands::webdav_list,
+            source::commands::webdav_upload,
+            source::commands::webdav_restore,
             source::commands::source_clear_cookies,
             source::commands::source_clear_all_cookies,
             source::commands::source_verify_site,

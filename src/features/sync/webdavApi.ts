@@ -1,0 +1,165 @@
+// WebDAV 同步的 API 与凭据存取层（仅 Android 调用；类型/逻辑本地自包含，不改共享逻辑）。
+import { invoke } from "@tauri-apps/api/core";
+
+export type WebDavConfig = {
+  baseUrl: string;
+  username: string;
+  password: string;
+  remoteDir: string;
+  timeoutMs?: number;
+  allowInvalidCerts?: boolean;
+};
+
+export type WebDavTestResult = { ok: boolean; status: number; message: string };
+
+export type WebDavRemoteEntry = {
+  href: string;
+  name: string;
+  isDir: boolean;
+  size: number;
+  modified: string;
+  etag: string;
+};
+
+export type WebDavUploadResult = {
+  ok: boolean;
+  updatedAt: number;
+  fileName: string;
+  sourceCount: number;
+  cookieCount: number;
+  bytes: number;
+};
+
+export type WebDavRestoreResult = {
+  ok: boolean;
+  updatedAt: number;
+  prefs: WebDavPrefsBlob;
+  sourceImported: number;
+  sourceFailed: number;
+  cookieApplied: number;
+  cookieFailed: number;
+};
+
+export type WebDavPrefsBlob = {
+  schemaVersion: number;
+  capturedAt: number;
+  keys: Record<string, string>;
+};
+
+// ---- 非敏感配置存 localStorage；账号/密码存 Android Keystore ----
+const CFG_KEY = "hghubx_webdav_cfg_v1";
+const SECRET_NS = "webdav";
+
+export type WebDavPublicConfig = {
+  baseUrl: string;
+  remoteDir: string;
+  allowInvalidCerts: boolean;
+  lastSyncAt: number;
+  lastResult: string;
+};
+
+export function readPublicConfig(): WebDavPublicConfig {
+  try {
+    const raw = localStorage.getItem(CFG_KEY);
+    const p = raw ? (JSON.parse(raw) as Partial<WebDavPublicConfig>) : {};
+    return {
+      baseUrl: typeof p.baseUrl === "string" ? p.baseUrl : "",
+      remoteDir: typeof p.remoteDir === "string" ? p.remoteDir : "HGhubX",
+      allowInvalidCerts: !!p.allowInvalidCerts,
+      lastSyncAt: typeof p.lastSyncAt === "number" ? p.lastSyncAt : 0,
+      lastResult: typeof p.lastResult === "string" ? p.lastResult : "",
+    };
+  } catch {
+    return { baseUrl: "", remoteDir: "HGhubX", allowInvalidCerts: false, lastSyncAt: 0, lastResult: "" };
+  }
+}
+
+export function writePublicConfig(patch: Partial<WebDavPublicConfig>): WebDavPublicConfig {
+  const next = { ...readPublicConfig(), ...patch };
+  try {
+    localStorage.setItem(CFG_KEY, JSON.stringify(next));
+  } catch {
+    /* ignore quota */
+  }
+  return next;
+}
+
+// ---- Android Keystore 安全桥（patch-android-splash 注入的 __HG_ANDROID__）----
+type SecretBridge = {
+  secretSet?: (ns: string, key: string, value: string) => string;
+  secretGet?: (ns: string, key: string) => string;
+  secretRemove?: (ns: string, key: string) => string;
+};
+const secretBridge = (): SecretBridge | undefined => {
+  if (typeof window === "undefined") return undefined;
+  return (window as unknown as { __HG_ANDROID__?: SecretBridge }).__HG_ANDROID__;
+};
+
+export function secureAvailable(): boolean {
+  const b = secretBridge();
+  return !!b && typeof b.secretSet === "function" && typeof b.secretGet === "function";
+}
+
+/** 保存账号/密码到 Keystore（加密）。返回是否成功；桥不可用时 false（调用方应提示仅 Android 支持）。 */
+export function secureSaveCredentials(username: string, password: string): boolean {
+  const b = secretBridge();
+  if (!b || typeof b.secretSet !== "function") return false;
+  try {
+    const r1 = b.secretSet(SECRET_NS, "u", username);
+    const r2 = b.secretSet(SECRET_NS, "p", password);
+    return r1 === "ok" && r2 === "ok";
+  } catch {
+    return false;
+  }
+}
+
+export function secureLoadCredentials(): { username: string; password: string } {
+  const b = secretBridge();
+  if (!b || typeof b.secretGet !== "function") return { username: "", password: "" };
+  try {
+    return { username: b.secretGet(SECRET_NS, "u") || "", password: b.secretGet(SECRET_NS, "p") || "" };
+  } catch {
+    return { username: "", password: "" };
+  }
+}
+
+export function secureClearCredentials(): void {
+  const b = secretBridge();
+  if (!b || typeof b.secretRemove !== "function") return;
+  try {
+    b.secretRemove(SECRET_NS, "u");
+    b.secretRemove(SECRET_NS, "p");
+  } catch {
+    /* ignore */
+  }
+}
+
+export function buildConfig(
+  patch: { baseUrl: string; remoteDir: string; allowInvalidCerts: boolean },
+): WebDavConfig {
+  const { username, password } = secureLoadCredentials();
+  return {
+    baseUrl: patch.baseUrl.trim(),
+    username,
+    password,
+    remoteDir: patch.remoteDir.trim(),
+    allowInvalidCerts: patch.allowInvalidCerts,
+  };
+}
+
+// ---- Tauri 命令封装 ----
+export function webdavTest(cfg: WebDavConfig): Promise<WebDavTestResult> {
+  return invoke<WebDavTestResult>("webdav_test", { cfg });
+}
+
+export function webdavList(cfg: WebDavConfig): Promise<WebDavRemoteEntry[]> {
+  return invoke<WebDavRemoteEntry[]>("webdav_list", { cfg });
+}
+
+export function webdavUpload(cfg: WebDavConfig, prefs: WebDavPrefsBlob): Promise<WebDavUploadResult> {
+  return invoke<WebDavUploadResult>("webdav_upload", { cfg, prefs });
+}
+
+export function webdavRestore(cfg: WebDavConfig): Promise<WebDavRestoreResult> {
+  return invoke<WebDavRestoreResult>("webdav_restore", { cfg });
+}

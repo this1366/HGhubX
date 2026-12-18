@@ -577,6 +577,15 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import android.content.SharedPreferences
+import android.security.KeyGenParameterSpec
+import android.security.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import androidx.lifecycle.Lifecycle
 import java.io.File
 import java.lang.ref.WeakReference
@@ -1043,6 +1052,81 @@ class MainActivity : TauriActivity() {
 
     @JavascriptInterface
     fun lastUpdateInstallDiag(): String = lastUpdateInstallDiag
+
+    // ===== Android Keystore 安全存储（WebDAV 账号密码等敏感配置，零新增依赖）=====
+    // 用 AndroidKeyStore 内不可导出的 AES-256-GCM 密钥加解密，密文存应用私有 SharedPreferences；
+    // 明文不落普通配置/localStorage。仅 Android 端 AppBridge 暴露给 JS。minSdk>=24 安全（GCM 需 23+）。
+    @Volatile
+    private var secretPrefs: SharedPreferences? = null
+
+    private fun securePrefs(): SharedPreferences =
+      secretPrefs ?: applicationContext
+        .getSharedPreferences("hghubx_secure_v1", Context.MODE_PRIVATE)
+        .also { secretPrefs = it }
+
+    private fun getOrCreateSecretKey(): SecretKey {
+      val ks = KeyStore.getInstance("AndroidKeyStore")
+      ks.load(null)
+      (ks.getKey("hghubx_webdav_key", null) as? SecretKey)?.let { return it }
+      val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+      gen.init(
+        KeyGenParameterSpec.Builder(
+          "hghubx_webdav_key",
+          KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        )
+          .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+          .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+          .setKeySize(256)
+          .build(),
+      )
+      return gen.generateKey()
+    }
+
+    @JavascriptInterface
+    fun secretSet(ns: String, key: String, value: String): String {
+      return try {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+        val iv = cipher.iv
+        val ct = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        val blob = ByteArray(iv.size + ct.size).apply {
+          System.arraycopy(iv, 0, this, 0, iv.size)
+          System.arraycopy(ct, 0, this, iv.size, ct.size)
+        }
+        securePrefs().edit()
+          .putString("$ns.$key", Base64.encodeToString(blob, Base64.NO_WRAP))
+          .apply()
+        "ok"
+      } catch (e: Throwable) {
+        "err:" + e.javaClass.simpleName
+      }
+    }
+
+    @JavascriptInterface
+    fun secretGet(ns: String, key: String): String {
+      return try {
+        val b64 = securePrefs().getString("$ns.$key", null) ?: return ""
+        val blob = Base64.decode(b64, Base64.NO_WRAP)
+        if (blob.size < 12) return ""
+        val iv = blob.copyOfRange(0, 12)
+        val ct = blob.copyOfRange(12, blob.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(128, iv))
+        String(cipher.doFinal(ct), Charsets.UTF_8)
+      } catch (e: Throwable) {
+        ""
+      }
+    }
+
+    @JavascriptInterface
+    fun secretRemove(ns: String, key: String): String {
+      return try {
+        securePrefs().edit().remove("$ns.$key").apply()
+        "ok"
+      } catch (e: Throwable) {
+        "err:" + e.javaClass.simpleName
+      }
+    }
 
     @JavascriptInterface
     fun moveToBackground(): Boolean {

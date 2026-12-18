@@ -1,7 +1,7 @@
 import { Button, SegmentedControl, TextArea } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
 import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, APP_VERSION, hostOf, isMobile, isPictureEnhanceSupported, logLine, platform, type CacheStatsReport } from "../../shared/api/api";
+import { api, APP_VERSION, hostOf, isAndroid, isMobile, isPictureEnhanceSupported, logLine, platform, type CacheStatsReport } from "../../shared/api/api";
 import { formatUserError } from "../../shared/api/errorFormat";
 import { useAccount, useHistory, useNavigationStack, usePreferences, useSourceState, useToast } from "../../shared/model/store";
 import { sourceDisplayName } from "../../shared/model/sourceOrganization";
@@ -47,6 +47,7 @@ import { matchSettingGroups, matchesPlaybackControlSearch, SETTING_GROUP_TITLES,
 
 const LinePicker = lazy(() => import("./LinePicker"));
 const ProxySettings = lazy(() => import("./ProxySettings"));
+const WebDavSyncSettings = lazy(() => import("../sync/WebDavSyncSettings"));
 const SourceManager = lazy(() => import("./SourceManager"));
 const SiteCookieManagerModal = lazy(() => import("./SiteCookieManagerModal"));
 const LanInterconnect = lazy(() => import("./LanInterconnect"));
@@ -1211,6 +1212,11 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
             {playbackLog.path && <SettingsDisclosure title={tr("settings.logStorageLocation")} icon={<IFileText size={16} />}>
               {playbackLog.path}
             </SettingsDisclosure>}
+            {isAndroid && (
+              <Suspense fallback={null}>
+                <WebDavSyncSettings />
+              </Suspense>
+            )}
           </>)}
           {section("about", aboutSummary, () => <>
             <AppUpdateSettings available={appUpdate} />
