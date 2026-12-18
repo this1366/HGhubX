@@ -2,7 +2,7 @@ import { Button, SegmentedControl, Surface } from "../../shared/ui/ios/controls"
 import { Loader } from "../../shared/ui/ios/effects";
 import { lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type UIEvent } from "react";
 import { createPortal } from "react-dom";
-import { api, APP_VERSION, fmt, fmtTime, isMobile, platform } from "../../shared/api/api";
+import { api, fmt, fmtTime, isMobile } from "../../shared/api/api";
 import type { Detail, Post } from "../../shared/api/types";
 import {
   detailEpisodeCount, favoriteWatchState, filterFavoriteVideoIds, formatWatchProgress, resolveResumeTarget,
@@ -2159,7 +2159,6 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
           {hasMore && <div ref={sentinelRef} className="h-4" aria-hidden="true" />}
         </div>
 
-        {isMobile && <div className="shrink-0 text-center text-[12px] text-dim mt-5">{tr("account.hghubxClient", APP_VERSION, platform === "android" ? "Android" : platform === "ios" ? "iOS" : platform === "harmony" ? "HarmonyOS" : platform === "macos" ? "macOS" : platform === "linux" ? "Linux" : "Windows")}</div>}
         </div>
         </div>
       </div>
