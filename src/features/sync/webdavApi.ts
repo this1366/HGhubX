@@ -37,6 +37,7 @@ export type WebDavUploadResult = {
   bytes: number;
   items?: WebDavUploadItem[];
   failed?: string[];
+  timings?: string[];
 };
 
 export type WebDavRestoreResult = {
@@ -47,6 +48,7 @@ export type WebDavRestoreResult = {
   sourceFailed: number;
   cookieApplied: number;
   cookieFailed: number;
+  timings?: string[];
 };
 
 export type WebDavDerivedBlob = {

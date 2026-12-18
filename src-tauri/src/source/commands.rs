@@ -2582,6 +2582,8 @@ pub struct WebDavUploadResult {
     pub items: Vec<WebDavUploadItem>,
     /// 失败分项汇总（空=全部成功）。
     pub failed: Vec<String>,
+    /// 分阶段耗时（毫秒），供前端诊断展示。
+    pub timings: Vec<String>,
 }
 
 /// 立即上传：打包 prefs(透传) + 源文件 + Cookie，PUT 到远端（带时间戳 + latest 双写）。
@@ -2657,38 +2659,57 @@ pub async fn webdav_upload(
     let body = serde_json::to_string(&doc).map_err(|e| format!("webdav:serialize:{e}"))?;
     let bytes = body.len();
 
+    let mut timings: Vec<String> = Vec::new();
+    let total0 = Instant::now();
+    let t_dir = Instant::now();
     crate::webdav::ensure_dir(&cfg).await?;
-    let ts_name = webdav_timestamp_name(updated_at);
-    // 合并文档为权威备份（恢复以此为准）：失败直接返回带状态码的错误。
-    let status = crate::webdav::put(&cfg, &ts_name, body.clone()).await?;
-    // latest 副本（失败不影响主结果，便于无 PROPFIND 时回退取回）。
-    let _ = crate::webdav::put(&cfg, WEBDAV_LATEST_NAME, body).await;
+    timings.push(format!("dir:{}ms", t_dir.elapsed().as_millis()));
 
-    // 分项备份：收藏 / 观看历史 / 视频源 / Cookie 各自独立 PUT，汇总结果（不阻断主备份）。
-    let mut items: Vec<WebDavUploadItem> = Vec::with_capacity(5);
-    items.push(upload_category_item(&cfg, "favorites", json!({
-        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": env!("CARGO_PKG_VERSION"),
-        "updatedAt": updated_at, "platform": "android", "favorites": favorites,
-    })).await);
-    items.push(upload_category_item(&cfg, "history", json!({
-        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": env!("CARGO_PKG_VERSION"),
-        "updatedAt": updated_at, "platform": "android", "history": history,
-    })).await);
-    items.push(upload_category_item(&cfg, "sources", json!({
+    let ts_name = webdav_timestamp_name(updated_at);
+
+    // —— 优先级 1：视频源文件 ——
+    let t_src = Instant::now();
+    let sources_item = upload_category_item(&cfg, "sources", json!({
         "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": env!("CARGO_PKG_VERSION"),
         "updatedAt": updated_at, "platform": "android", "sources": sources_json,
-    })).await);
-    items.push(upload_category_item(&cfg, "cookies", json!({
+    })).await;
+    timings.push(format!("put_sources:{}ms", t_src.elapsed().as_millis()));
+
+    // —— 优先级 2：我的收藏 + 观看历史 ——
+    let t_lib = Instant::now();
+    let favorites_item = upload_category_item(&cfg, "favorites", json!({
         "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": env!("CARGO_PKG_VERSION"),
-        "updatedAt": updated_at, "platform": "android", "cookies": cookies_json,
-    })).await);
-    // 电视源分组（分组定义 + 源→组映射）：复用前端派生，独立分项上传。
-    items.push(upload_category_item(&cfg, "groups", json!({
+        "updatedAt": updated_at, "platform": "android", "favorites": favorites,
+    })).await;
+    let history_item = upload_category_item(&cfg, "history", json!({
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": env!("CARGO_PKG_VERSION"),
+        "updatedAt": updated_at, "platform": "android", "history": history,
+    })).await;
+    timings.push(format!("put_fav_hist:{}ms", t_lib.elapsed().as_millis()));
+
+    // —— 优先级 3：分组 / Cookie / 权威 combined + latest 等其余分片 ——
+    let t_rest = Instant::now();
+    let groups_item = upload_category_item(&cfg, "groups", json!({
         "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": env!("CARGO_PKG_VERSION"),
         "updatedAt": updated_at, "platform": "android", "groups": groups,
-    })).await);
+    })).await;
+    let cookies_item = upload_category_item(&cfg, "cookies", json!({
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": env!("CARGO_PKG_VERSION"),
+        "updatedAt": updated_at, "platform": "android", "cookies": cookies_json,
+    })).await;
+    timings.push(format!("groups_cookies:{}ms", t_rest.elapsed().as_millis()));
+    // 权威合并文档（恢复以此为准）：失败直接返回带状态码错误；latest 副本失败不影响主结果。
+    let t_comb = Instant::now();
+    let status = crate::webdav::put(&cfg, &ts_name, body.clone()).await?;
+    let _ = crate::webdav::put(&cfg, WEBDAV_LATEST_NAME, body).await;
+    timings.push(format!("put_combined_latest:{}ms", t_comb.elapsed().as_millis()));
+
+    // 分项结果按优先级顺序汇总（视频源→收藏/历史→分组/Cookie）。
+    let items: Vec<WebDavUploadItem> =
+        vec![sources_item, favorites_item, history_item, groups_item, cookies_item];
 
     let failed: Vec<String> = items.iter().filter(|i| !i.ok).map(|i| i.name.clone()).collect();
+    timings.push(format!("upload_total:{}ms", total0.elapsed().as_millis()));
 
     Ok(WebDavUploadResult {
         ok: status < 400 && failed.is_empty(),
@@ -2699,6 +2720,7 @@ pub async fn webdav_upload(
         bytes,
         items,
         failed,
+        timings,
     })
 }
 
@@ -2712,14 +2734,19 @@ pub struct WebDavRestoreResult {
     pub source_failed: usize,
     pub cookie_applied: usize,
     pub cookie_failed: usize,
+    /// 分阶段耗时（毫秒）：目录/下载/解析/源导入/Cookie/总计。
+    pub timings: Vec<String>,
 }
 
 /// 立即恢复：取回最新备份 → 在 Rust 内应用源 + Cookie（非破坏式合并）→ 返回 prefs 交前端合并。
 #[tauri::command]
 pub async fn webdav_restore(cfg: crate::webdav::WebDavConfig) -> Result<WebDavRestoreResult, String> {
     let _guard = acquire_webdav_lock()?;
+    let total0 = Instant::now();
+    let mut timings: Vec<String> = Vec::new();
 
     // 1) 定位最新备份：优先 PROPFIND 选最大时间戳名，回退 latest 文件。
+    let t_dir = Instant::now();
     let mut file_name: Option<String> = None;
     if let Ok(entries) = crate::webdav::propfind(&cfg, "").await {
         let mut best: Option<(String, String)> = None;
@@ -2747,6 +2774,9 @@ pub async fn webdav_restore(cfg: crate::webdav::WebDavConfig) -> Result<WebDavRe
         }
         file_name = best.map(|(n, _)| n);
     }
+    timings.push(format!("propfind:{}ms", t_dir.elapsed().as_millis()));
+    // 下载权威备份分片。
+    let t_get = Instant::now();
     let raw = match file_name.as_deref() {
         Some(f) => crate::webdav::get(&cfg, f).await.ok(),
         None => None,
@@ -2757,13 +2787,17 @@ pub async fn webdav_restore(cfg: crate::webdav::WebDavConfig) -> Result<WebDavRe
             .await
             .map_err(|e| if e == "webdav:not_found" { "webdav:no_backup".to_string() } else { e })?,
     };
+    timings.push(format!("download:{}ms", t_get.elapsed().as_millis()));
 
     // 2) 解析文档
+    let t_parse = Instant::now();
     let doc: Value = serde_json::from_str(&raw).map_err(|_| "webdav:bad_doc".to_string())?;
     let updated_at = doc.get("updatedAt").and_then(|v| v.as_u64()).unwrap_or(0);
     let prefs = doc.get("prefs").cloned().unwrap_or_else(|| json!({}));
+    timings.push(format!("parse:{}ms", t_parse.elapsed().as_millis()));
 
     // 3) 应用源文件（逐条 import，单条失败不阻断其余 → 非破坏）
+    let t_srcimp = Instant::now();
     let mut source_imported = 0usize;
     let mut source_failed = 0usize;
     if let Some(list) = doc.get("sources").and_then(|v| v.as_array()) {
@@ -2780,7 +2814,10 @@ pub async fn webdav_restore(cfg: crate::webdav::WebDavConfig) -> Result<WebDavRe
         }
     }
 
+    timings.push(format!("sources_import:{}ms", t_srcimp.elapsed().as_millis()));
+
     // 4) 应用 Cookie（仅在源已存在时；复用 LAN 导入通道）
+    let t_cookie = Instant::now();
     let mut cookie_applied = 0usize;
     let mut cookie_failed = 0usize;
     if let Some(list) = doc.get("cookies").and_then(|v| v.as_array()) {
@@ -2826,6 +2863,8 @@ pub async fn webdav_restore(cfg: crate::webdav::WebDavConfig) -> Result<WebDavRe
         }
     }
 
+    timings.push(format!("cookies_apply:{}ms", t_cookie.elapsed().as_millis()));
+    timings.push(format!("restore_total:{}ms", total0.elapsed().as_millis()));
     Ok(WebDavRestoreResult {
         ok: true,
         updated_at,
@@ -2834,5 +2873,6 @@ pub async fn webdav_restore(cfg: crate::webdav::WebDavConfig) -> Result<WebDavRe
         source_failed,
         cookie_applied,
         cookie_failed,
+        timings,
     })
 }

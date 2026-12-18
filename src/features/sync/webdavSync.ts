@@ -2,7 +2,7 @@
 // 关键原则：严格不改现有本地读写逻辑——只读 localStorage 现成键、写回时按主键+更新时间合并去重，
 // 历史进度取较新且不回退。源文件与 Cookie 的打包/应用在 Rust 侧完成。
 import { STORAGE_KEYS } from "../../shared/storage/storage";
-import { api } from "../../shared/api/api";
+import { api, logLine } from "../../shared/api/api";
 import type { PeerLibraryMergeInput } from "../../shared/model/accountData";
 import {
   buildConfig,
@@ -21,6 +21,16 @@ import {
 const CREDENTIAL_KEY = "hghubx_credential_v1";
 const ROLLBACK_KEY = "hghubx_webdav_rollback_v1";
 
+// 将分阶段耗时输出到诊断日志与控制台（失败静默，不影响同步）。
+function logWebdavTimings(lines: string[]): void {
+  try {
+    for (const l of lines) console.debug("[webdav]", l);
+    if (lines.length) void logLine("[webdav] " + lines.join(" "));
+  } catch {
+    /* ignore */
+  }
+}
+
 const SYNCED_KEYS: string[] = [
   STORAGE_KEYS.sourceLibrary,
   STORAGE_KEYS.sourceOrganization,
@@ -31,7 +41,7 @@ export type SyncOutcome = {
   ok: boolean;
   message: string;
   updatedAt: number;
-  detail?: { sourceCount?: number; cookieCount?: number; groupCount?: number; activatedSource?: string; failed?: { name: string; status: number }[] };
+  detail?: { sourceCount?: number; cookieCount?: number; groupCount?: number; activatedSource?: string; timings?: string[]; failed?: { name: string; status: number }[] };
 };
 
 // 互斥锁：防止连点并发触发多次上传/恢复。
@@ -405,13 +415,20 @@ export async function uploadNow(input: {
     };
 
     const cfg = buildConfig(input);
+    const uTimings: string[] = [];
+    const tTest0 = performance.now();
     const test = await webdavTest(cfg);
+    uTimings.push(`test:${Math.round(performance.now() - tTest0)}ms`);
     if (!test.ok) {
       const msg = test.status === 401 || test.status === 403 ? "webdav.authFail" : "webdav.connFail";
       writePublicConfig({ lastResult: msg });
       return { ok: false, message: msg, updatedAt: 0 };
     }
+    const tUp0 = performance.now();
     const res: WebDavUploadResult = await webdavUpload(cfg, prefs);
+    uTimings.push(`upload_rtt:${Math.round(performance.now() - tUp0)}ms`);
+    if (Array.isArray(res.timings)) uTimings.push(...res.timings);
+    logWebdavTimings(uTimings);
     const failedItems = (res.items || []).filter((i) => !i.ok).map((i) => ({ name: i.name, status: i.status }));
     if (res.ok) {
       writePublicConfig({ lastSyncAt: res.updatedAt, lastResult: "ok" });
@@ -419,7 +436,7 @@ export async function uploadNow(input: {
         ok: true,
         message: "webdav.uploadDone",
         updatedAt: res.updatedAt,
-        detail: { sourceCount: res.sourceCount, cookieCount: res.cookieCount },
+        detail: { sourceCount: res.sourceCount, cookieCount: res.cookieCount, timings: uTimings },
       };
     }
     // 主备份成功但分项失败：透出失败项+状态码；否则视为失败。
@@ -432,7 +449,7 @@ export async function uploadNow(input: {
       ok: false,
       message: failMsg,
       updatedAt: res.updatedAt,
-      detail: { sourceCount: res.sourceCount, cookieCount: res.cookieCount, failed: failedItems },
+      detail: { sourceCount: res.sourceCount, cookieCount: res.cookieCount, timings: uTimings, failed: failedItems },
     };
   } catch (e) {
     const msg = String((e as Error)?.message || e || "webdav.uploadFail");
@@ -486,8 +503,14 @@ export async function restoreNow(input: {
     if (!input.baseUrl.trim()) return { ok: false, message: "webdav.noUrl", updatedAt: 0 };
 
     const cfg = buildConfig(input);
+    const timings: string[] = [];
+    const tRust0 = performance.now();
     const res: WebDavRestoreResult = await webdavRestore(cfg);
+    // Rust 端目录检查/下载/解析/源导入/Cookie 各阶段耗时。
+    timings.push(`fetch:${Math.round(performance.now() - tRust0)}ms`);
+    if (Array.isArray(res.timings)) timings.push(...res.timings);
     const incomingKeys = (res.prefs && typeof res.prefs === "object" && res.prefs.keys) || {};
+    const incoming = incomingKeys as Record<string, unknown>;
 
     // 生成本地临时备份（恢复前）。
     const snapshot: Record<string, string | null> = {};
@@ -498,18 +521,41 @@ export async function restoreNow(input: {
       /* ignore backup write error */
     }
 
-    // 先写盘全量合并，再统一把合并后的桶灌回实时 store（避免合并前注入导致活跃源未回填）。
+    let activatedSource: string | undefined;
+    const tMerge0 = performance.now();
     try {
-      for (const [k, incomingRaw] of Object.entries(incomingKeys)) {
-        if (!SYNCED_KEYS.includes(k)) continue;
-        if (typeof incomingRaw !== "string") continue;
-        const localRaw = localStorage.getItem(k);
-        const merged = mergeKey(k, localRaw, incomingRaw);
-        localStorage.setItem(k, merged);
+      // —— 优先级 2：我的收藏 + 观看历史（视频源已在 Rust 阶段落盘）——
+      const libKey = STORAGE_KEYS.sourceLibrary;
+      const libInc = incoming[libKey];
+      if (typeof libInc === "string") {
+        localStorage.setItem(libKey, mergeKey(libKey, localStorage.getItem(libKey), libInc));
+      }
+      // 自动选源兜底（无活跃源时优先命中收藏/历史源）→ 灌回实时 store 刷新“我的”。
+      const tActive0 = performance.now();
+      activatedSource = (await ensureActiveSource(favoriteHistorySourceIds())) ?? undefined;
+      timings.push(`auto_select:${Math.round(performance.now() - tActive0)}ms`);
+      const tRefresh0 = performance.now();
+      const mergedBuckets = buildFavoriteBuckets(localStorage.getItem(libKey) ?? undefined);
+      if (input.applyFavorites && Object.keys(mergedBuckets).length > 0) input.applyFavorites(mergedBuckets);
+      if (input.applyActive) {
+        const snap = await api.sourceState();
+        const ab = snap.activeSourceId ? mergedBuckets[snap.activeSourceId] : undefined;
+        if (ab) input.applyActive(ab);
+      }
+      timings.push(`refresh:${Math.round(performance.now() - tRefresh0)}ms`);
+
+      // —— 优先级 3：分组 / 凭证等其余分片 ——
+      const tRest0 = performance.now();
+      for (const k of [STORAGE_KEYS.sourceOrganization, CREDENTIAL_KEY] as string[]) {
+        const inc = incoming[k];
+        if (typeof inc !== "string") continue;
+        localStorage.setItem(k, mergeKey(k, localStorage.getItem(k), inc));
       }
       localStorage.removeItem(ROLLBACK_KEY);
       // 分组写入后通知现有分组订阅者刷新（复用 sourceOrganization 已有事件）。
       if (typeof window !== "undefined") window.dispatchEvent(new Event("hg:source-org-changed"));
+      timings.push(`groups:${Math.round(performance.now() - tRest0)}ms`);
+      timings.push(`merge_total:${Math.round(performance.now() - tMerge0)}ms`);
     } catch (e) {
       // 原子回滚：把三键恢复到备份值。
       try {
@@ -524,27 +570,8 @@ export async function restoreNow(input: {
       throw new Error("webdav.rollback:" + String((e as Error)?.message || e));
     }
 
-    // 恢复完成后兜底启用一个源（无活跃源时）：优先匹配收藏/历史命中的已安装源 ID。
-    const activatedSource = (await ensureActiveSource(favoriteHistorySourceIds())) ?? undefined;
-
     writePublicConfig({ lastSyncAt: res.updatedAt, lastResult: "ok" });
 
-    // 恢复落盘完成→立即刷新内存：先从磁盘合并后的 sourceLibrary 重建各源桶（同步全部内存桶），
-    // 再把当前活跃源的桶经未限定 target 的 mergePeerLibrary 灌回 s.data（render+发布历史快照）。
-    if (input.applyFavorites || input.applyActive) {
-      try {
-        const mergedBuckets = buildFavoriteBuckets(localStorage.getItem(STORAGE_KEYS.sourceLibrary) ?? undefined);
-        if (input.applyFavorites && Object.keys(mergedBuckets).length > 0) input.applyFavorites(mergedBuckets);
-        if (input.applyActive) {
-          const snap = await api.sourceState();
-          const activeId = snap.activeSourceId;
-          const ab = activeId ? mergedBuckets[activeId] : undefined;
-          if (ab) input.applyActive(ab);
-        }
-      } catch {
-        /* 刷新失败不阻断（磁盘已合并，下次切源/重启仍会读到） */
-      }
-    }
     // 读取合并后分组数，供结果提示体现分组项状态。
     let groupCount: number | undefined;
     try {
@@ -554,11 +581,13 @@ export async function restoreNow(input: {
     } catch {
       /* ignore */
     }
+
+    logWebdavTimings(timings);
     return {
       ok: true,
       message: "webdav.restoreDone",
       updatedAt: res.updatedAt,
-      detail: { sourceCount: res.sourceImported, cookieCount: res.cookieApplied, groupCount, activatedSource },
+      detail: { sourceCount: res.sourceImported, cookieCount: res.cookieApplied, groupCount, activatedSource, timings },
     };
   } catch (e) {
     const msg = String((e as Error)?.message || e || "webdav.restoreFail");
