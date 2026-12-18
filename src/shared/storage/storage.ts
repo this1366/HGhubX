@@ -271,12 +271,12 @@ export function writeBackgroundPlay(enabled: boolean): void {
   }
 }
 
-/** 读取自动画中画开关（默认开启）；仅显式关闭（"0"）时返回 false，存储不可用时安全回退 true。 */
+/** 读取自动画中画开关（默认关闭）；仅显式开启（"1"）时返回 true，存储不可用时安全回退 false。 */
 export function readAutoPip(): boolean {
   try {
-    return localStorage.getItem(STORAGE_KEYS.autoPip) !== "0";
+    return localStorage.getItem(STORAGE_KEYS.autoPip) === "1";
   } catch {
-    return true;
+    return false;
   }
 }
 

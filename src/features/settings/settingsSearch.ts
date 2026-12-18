@@ -4,9 +4,7 @@ import { PLAYBACK_BUTTONS } from "../../shared/model/playbackControls";
 export const SETTING_GROUP_TITLES = {
   general: N_("settings.group.general"),
   playback: N_("settings.group.playback"),
-  content: N_("settings.group.content"),
   sources: N_("nav.sources"),
-  lan: N_("lan.title"),
   network: N_("settings.group.network"),
   storage: N_("settings.group.storage"),
   about: N_("settings.group.about"),
@@ -17,9 +15,7 @@ export type SettingGroup = keyof typeof SETTING_GROUP_TITLES;
 export const SETTING_GROUPS: readonly SettingGroup[] = [
   "general",
   "playback",
-  "content",
   "sources",
-  "lan",
   "network",
   "storage",
   "about",
@@ -67,11 +63,6 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
       N_("settings.skipOutro"),
       N_("settings.autoHideIdlePlaybackControls"),
       N_("settings.fadeTransparency"),
-    ],
-    raw: ["HEVC"],
-  },
-  content: {
-    localized: [
       N_("settings.group.content"),
       N_("content.contentFiltering"),
       N_("content.hideUntaggedVideos"),
@@ -79,22 +70,12 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
       N_("common.blockedTags"),
       N_("content.blockedTags"),
     ],
+    raw: ["HEVC"],
   },
   sources: {
     localized: [
       N_("nav.sources"),
     ],
-  },
-  lan: {
-    localized: [
-      N_("lan.title"),
-      N_("lan.sendSources"),
-      N_("lan.syncData"),
-      N_("lan.handoffTitle"),
-      N_("lan.qrAndManual"),
-      N_("settings.connectTv"),
-    ],
-    raw: ["TV", "QR", "LAN", "Wi-Fi", "手机同步", "连接 TV", "投屏", "接力"],
   },
   network: {
     localized: [
@@ -107,8 +88,14 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
       N_("common.direct"),
       N_("settings.strictSecurityMode"),
       N_("settings.compatibilityMode"),
+      N_("lan.title"),
+      N_("lan.sendSources"),
+      N_("lan.syncData"),
+      N_("lan.handoffTitle"),
+      N_("lan.qrAndManual"),
+      N_("settings.connectTv"),
     ],
-    raw: ["HTTP", "HTTPS", "SOCKS"],
+    raw: ["HTTP", "HTTPS", "SOCKS", "TV", "QR", "LAN", "Wi-Fi", "手机同步", "连接 TV", "投屏", "接力"],
   },
   storage: {
     localized: [

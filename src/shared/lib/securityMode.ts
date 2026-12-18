@@ -1,5 +1,5 @@
-// 启动前默认严格；有效状态只由 Rust app_boot / security_set 返回值更新。
-let strictSecurity = true;
+// 启动前默认宽松；有效状态只由 Rust app_boot / security_set 返回值更新。
+let strictSecurity = false;
 
 /** 当前是否启用严格安全模式（默认开启）。 */
 export function isStrictSecurity(): boolean {

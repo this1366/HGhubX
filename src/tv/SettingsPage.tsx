@@ -397,7 +397,7 @@ export default memo(function SettingsPage({
     ? (cacheInfo.unlimited || cacheInfo.limitMb === 0
       ? 0
       : (cacheInfo.limitMb ?? Math.round(cacheInfo.limitBytes / (1024 * 1024))))
-    : 128;
+    : 0;
   const logLimitMb = playbackLog.unlimited || playbackLog.limitMb === 0 ? 0 : playbackLog.limitMb;
   const logUnlimited = logLimitMb === 0;
 

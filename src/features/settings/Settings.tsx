@@ -8,7 +8,7 @@ import { sourceDisplayName } from "../../shared/model/sourceOrganization";
 import { useSourceOrganization } from "../../shared/model/useSourceOrganization";
 import { PageCoveredContext } from "../../shared/model/pageVisibility";
 import { clearFavoriteSnapshots } from "../../shared/model/favoriteDetailCache";
-import { ConfirmDialog, DialogHeader, Empty, Modal, Toggle } from "../../shared/ui/ui";
+import { ConfirmDialog, DialogHeader, Empty, Modal, Sheet, Toggle } from "../../shared/ui/ui";
 import { LocalSearchInput } from "../../shared/ui/LocalSearchInput";
 import { ScrollEdgeButtons } from "../../shared/ui/ScrollEdgeButtons";
 import { LanInterconnectIcon } from "./lan/lanIcons";
@@ -151,9 +151,10 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     strictSecurity, strictSecurityReady, securityPending, setStrictSecurity,
   } = usePreferences();
   const { favs } = useAccount();
-  const initialGroup: SettingGroup | undefined = initialSection === "content" ? "content" : undefined;
+  const initialGroup: SettingGroup | undefined = initialSection === "content" ? "playback" : undefined;
   const [openGroups, setOpenGroups] = useState(() => new Set<SettingGroup>(initialGroup ? [initialGroup] : []));
   const [activeGroup, setActiveGroup] = useState<SettingGroup>(initialGroup ?? "general");
+  const [contentOpen, setContentOpen] = useState(initialSection === "content");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchCollapsed, setSearchCollapsed] = useState(() => new Set<SettingGroup>());
   const [containerWide, setContainerWide] = useState(
@@ -194,7 +195,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
   const [sourceOpen, setSourceOpen] = useState(false);
   const [lanOpen, setLanOpen] = useState(false);
   const [sourcesGroupVisited, setSourcesGroupVisited] = useState(false);
-  const [lanGroupVisited, setLanGroupVisited] = useState(false);
   const [networkGroupVisited, setNetworkGroupVisited] = useState(false);
   const sourceMounted = useDelayedUnmount(sourceOpen);
   useEffect(() => {
@@ -249,9 +249,13 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     }
     if (lanOpen) {
       setLanOpen(false);
-      setActiveGroup("lan");
+      setActiveGroup("network");
     }
-  }, [wideDesktop, sourceOpen, lanOpen]);
+    if (contentOpen) {
+      setContentOpen(false);
+      setActiveGroup("playback");
+    }
+  }, [wideDesktop, sourceOpen, lanOpen, contentOpen]);
 
   useEffect(() => {
     if (isMobile) return;
@@ -344,7 +348,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     mb === 0 ? tr("settings.unlimited") : mb >= 1024 && mb % 1024 === 0 ? `${mb / 1024} GB` : `${mb} MB`;
   const cacheLimitMb = cacheInfo
     ? (cacheInfo.unlimited || cacheInfo.limitMb === 0 ? 0 : (cacheInfo.limitMb ?? Math.round(cacheInfo.limitBytes / (1024 * 1024))))
-    : 128;
+    : 0;
   const cacheUnlimited = cacheLimitMb === 0;
   // Defer heavy section summary IPCs (disk cache scan, LAN peers, playback log) past first paint.
   useEffect(() => {
@@ -429,10 +433,10 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     sourceHint || tr("common.notSet"),
     capabilities.lines && lineBase ? hostOf(lineBase) : "",
   ].filter(Boolean).join(" · ");
-  const lanSummary = pairedCount > 0 ? tr("settings.paired", pairedCount) : undefined;
-  const networkSummary = strictSecurityReady
-    ? (strictSecurity ? tr("settings.strictSecurityMode") : tr("settings.compatibilityMode"))
-    : undefined;
+  const networkSummary = [
+    strictSecurityReady ? (strictSecurity ? tr("settings.strictSecurityMode") : tr("settings.compatibilityMode")) : "",
+    pairedCount > 0 ? tr("settings.paired", pairedCount) : "",
+  ].filter(Boolean).join(" · ") || undefined;
   const logLimitMb = playbackLog.unlimited || playbackLog.limitMb === 0 ? 0 : playbackLog.limitMb;
   const logUnlimited = logLimitMb === 0;
   const diagSummary = playbackLog.ready && playbackLog.usedBytes > 0
@@ -452,10 +456,8 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
       { isMobile, hasLines: capabilities.lines, hasPictureEnhance, hasAmbientGlow, hasBalanceVolume, hasUiStyle: androidUiStyleSupported, hasDynamicColor: dynamicColorSupported, hasAutoPip },
       {
         general: generalSummary,
-        playback: playbackSummary,
-        content: contentSummary,
+        playback: `${playbackSummary} ${contentSummary}`,
         sources: sourceSummary,
-        lan: lanSummary,
         network: networkSummary,
         storage: `${storageSummary} ${diagSummary}`,
         about: aboutSummary,
@@ -463,7 +465,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     ),
     [
       normalizedSearch, locale, capabilities.lines, hasPictureEnhance, hasAmbientGlow, hasBalanceVolume, androidUiStyleSupported, dynamicColorSupported, hasAutoPip,
-      generalSummary, playbackSummary, contentSummary, sourceSummary, lanSummary, networkSummary, storageSummary, diagSummary, aboutSummary,
+      generalSummary, playbackSummary, contentSummary, sourceSummary, networkSummary, storageSummary, diagSummary, aboutSummary,
     ],
   );
   const visibleGroupSet = useMemo(() => new Set(visibleGroups), [visibleGroups]);
@@ -480,9 +482,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
   const groupIcons: Record<SettingGroup, ReactNode> = {
     general: <ISpark size={16} />,
     playback: <IFilm size={16} />,
-    content: <IFilter size={16} />,
     sources: <ILayers size={16} />,
-    lan: <LanInterconnectIcon size={16} />,
     network: <ILink size={16} />,
     storage: <IBroom size={16} />,
     about: <IInfo size={16} />,
@@ -496,14 +496,10 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
         : openGroups.has(group)
   );
   const sourcesVisible = !covered && isGroupVisible("sources");
-  const lanVisible = !covered && isGroupVisible("lan");
   const networkVisible = !covered && isGroupVisible("network");
   useEffect(() => {
     if (sourcesVisible) setSourcesGroupVisited(true);
   }, [sourcesVisible]);
-  useEffect(() => {
-    if (lanVisible) setLanGroupVisited(true);
-  }, [lanVisible]);
   useEffect(() => {
     if (networkVisible) setNetworkGroupVisited(true);
   }, [networkVisible]);
@@ -515,7 +511,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
       void readCookies();
       void initPlaybackLog().then(() => refreshPlaybackLogStatus());
     }
-    if (group === "lan") refreshPeers();
+    if (group === "network") refreshPeers();
     if (group === "sources" && capabilities.lines && !lineLoaded) readLine();
     if (masterDetail) {
       scrollRef.current?.scrollTo({ top: 0, behavior: "instant" });
@@ -610,7 +606,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               void readCookies();
               void initPlaybackLog().then(() => refreshPlaybackLogStatus());
             }
-            if (group === "lan") refreshPeers();
+            if (group === "network") refreshPeers();
             if (group === "sources" && capabilities.lines && !lineLoaded) readLine();
           }
           if (searchActive) {
@@ -906,9 +902,23 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               </div>
               <PlaybackControlSettings />
             </>}
+            <div className="ios-settings-subhead">
+              <IFilter size={14} aria-hidden="true" />
+              <span>{tr("settings.group.content")}</span>
+            </div>
+            {wideDesktop ? (
+              <ContentPreferencesSettings />
+            ) : (
+              <Button onClick={() => setContentOpen(true)} className="ios-settings-row text-left pressable">
+                <span className="ios-setting-icon"><IFilter size={16} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[14px] text-on">{tr("settings.group.content")}</div>
+                  <div className="text-[12px] text-mut">{contentSummary}</div>
+                </div>
+                <IChevR size={15} className="text-mut" />
+              </Button>
+            )}
           </>)}
-
-          {section("content", contentSummary, () => <ContentPreferencesSettings />)}
 
           {section("sources", sourceSummary, () => (wideDesktop ? (
             (sourcesGroupVisited || sourcesVisible) ? (
@@ -957,28 +967,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
             )}
           </>))}
 
-          {section("lan", lanSummary, () => (wideDesktop ? (
-            (lanGroupVisited || lanVisible) ? (
-              <Suspense fallback={<div className="flex justify-center py-8"><Loader className="w-6 h-6" /></div>}>
-                <LanInterconnect
-                  embedded
-                  open={lanVisible}
-                  onClose={refreshPeers}
-                  onSourcesChanged={refreshPeers}
-                />
-              </Suspense>
-            ) : null
-          ) : (
-            <Button onClick={() => setLanOpen(true)} className="ios-settings-row text-left pressable">
-              <span className="ios-setting-icon"><LanInterconnectIcon size={16} /></span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[14px] text-on">{tr("lan.title")}</div>
-                {pairedCount > 0 && <div className="text-[12px] text-mut">{tr("settings.paired", pairedCount)}</div>}
-              </div>
-              <IChevR size={15} className="text-mut" />
-            </Button>
-          )))}
-
           {section("network", networkSummary, () => <>
             {(networkGroupVisited || networkVisible) && (
               <Suspense fallback={null}>
@@ -1006,6 +994,25 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                 label={tr("settings.strictSecurityMode")}
               />
             </div>
+            {networkGroupVisited && (wideDesktop ? (
+              <Suspense fallback={<div className="flex justify-center py-8"><Loader className="w-6 h-6" /></div>}>
+                <LanInterconnect
+                  embedded
+                  open={networkVisible}
+                  onClose={refreshPeers}
+                  onSourcesChanged={refreshPeers}
+                />
+              </Suspense>
+            ) : (
+              <Button onClick={() => setLanOpen(true)} className="ios-settings-row text-left pressable">
+                <span className="ios-setting-icon"><LanInterconnectIcon size={16} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[14px] text-on">{tr("lan.title")}</div>
+                  {pairedCount > 0 && <div className="text-[12px] text-mut">{tr("settings.paired", pairedCount)}</div>}
+                </div>
+                <IChevR size={15} className="text-mut" />
+              </Button>
+            ))}
           </>)}
 
           {section("storage", storageSummary, () => <>
@@ -1240,7 +1247,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
       <ScrollEdgeButtons
         target={scrollRef}
         inset="page"
-        active={!covered && !about && !agreementOpen && !clearOpen && !clearLogOpen && !cookieManagerOpen && !lineOpen && !sourceOpen && !lanOpen && diagReport === null}
+        active={!covered && !about && !agreementOpen && !clearOpen && !clearLogOpen && !cookieManagerOpen && !lineOpen && !sourceOpen && !lanOpen && !contentOpen && diagReport === null}
       />
 
       {cookieManagerOpen && (
@@ -1280,6 +1287,14 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
             onSourcesChanged={refreshPeers}
           />
         </Suspense>
+      )}
+      {!wideDesktop && contentOpen && (
+        <Sheet open={contentOpen} onClose={() => setContentOpen(false)} label={tr("settings.group.content")}>
+          <DialogHeader title={tr("settings.group.content")} onClose={() => setContentOpen(false)} />
+          <div className="flex-1 min-h-0 scroll-y overflow-y-auto p-4">
+            <ContentPreferencesSettings />
+          </div>
+        </Sheet>
       )}
 
       <Modal label={tr("common.termsOfUseAndDisclaimer")} open={agreementOpen} onClose={() => setAgreementOpen(false)} width={680}>

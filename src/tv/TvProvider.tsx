@@ -437,14 +437,14 @@ export function TvProvider({ children }: { children: ReactNode }) {
         if (hasLegacyAccountStorage()) {
           [boot, sourceSnap] = await Promise.all([api.boot(), sourceSnapPromise]);
           if (disposed) return;
-          const strict = boot.strict_security !== false;
+          const strict = boot.strict_security === true;
           setStrictSecurityState(strict);
           setStrictSecurityMode(strict);
           await initializeLibrary(boot.pending_migration_identity);
         } else {
           [boot, , sourceSnap] = await Promise.all([api.boot(), initializeLibrary(), sourceSnapPromise]);
           if (disposed) return;
-          const strict = boot.strict_security !== false;
+          const strict = boot.strict_security === true;
           setStrictSecurityState(strict);
           setStrictSecurityMode(strict);
           if (boot.pending_migration_identity) {

@@ -43,7 +43,7 @@ pub fn cli_strict_override() -> Option<bool> {
 }
 
 static STRICT: Lazy<AtomicBool> =
-    Lazy::new(|| AtomicBool::new(cli_strict_override().unwrap_or(true)));
+    Lazy::new(|| AtomicBool::new(cli_strict_override().unwrap_or(false)));
 static SECURITY_FILE: Lazy<RwLock<Option<PathBuf>>> = Lazy::new(|| RwLock::new(None));
 
 /// 当前是否启用严格安全模式（默认开启）。
