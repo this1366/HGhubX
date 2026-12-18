@@ -173,39 +173,48 @@ pub async fn test(cfg: &WebDavConfig) -> Result<WebDavTestResult, String> {
     Ok(WebDavTestResult { ok: false, status: 0, message: "network_error".into() })
 }
 
-/// 单层 MKCOL。已存在（405/301）视为成功。
-pub async fn mkdir(client: &Client, cfg: &WebDavConfig, url: &str) -> bool {
-    let res = apply_auth(
-        client.request(Method::from_bytes(b"MKCOL").unwrap(), url),
-        cfg,
-    )
-    .send()
-    .await;
-    match res {
-        Ok(r) => {
-            let s = r.status().as_u16();
-            s < 400 || s == 405 || s == 301
-        }
-        Err(_) => false,
-    }
-}
-
 /// 逐级创建远端子目录（根 → 目录），已存在安全跳过。
+/// MKCOL 成功判定：200/201/204（<400）与 405/301（已存在）均视为成功；
+/// 遇到 401/403 立即返回带状态码的错误（凭据/权限问题，便于上层透出）。
 pub async fn ensure_dir(cfg: &WebDavConfig) -> Result<(), String> {
     let client = build_client(cfg)?;
     let base = cfg.base_url.trim().trim_end_matches('/');
     let dir = cfg.remote_dir.trim().trim_matches('/');
+    if dir.is_empty() {
+        return Ok(());
+    }
     let mut acc = String::new();
     for seg in dir.split('/').filter(|s| !s.is_empty()) {
         acc.push('/');
         acc.push_str(&urlencode_path_segment(seg));
         let url = format!("{base}{acc}/");
-        // 已存在时 mkdir 返回 true；即便失败也继续尝试下一段（部分服务器对父级缺失报 409）。
-        let _ = mkdir(&client, cfg, &url).await;
+        match mkdir_status(&client, cfg, &url).await {
+            // 200/201/204/405/301 等视为可用；其余（401/403/409/5xx）记为失败但继续尝试下一段，
+            // 由后续 PUT 暴露最终错误；仅 401/403 提前返回（权限类无法靠重试解决）。
+            Ok(s) if s == 401 || s == 403 => return Err(format!("webdav:mkdir_{s}")),
+            Ok(_) => {}
+            Err(e) => return Err(e),
+        }
     }
-    let _ = client;
     Ok(())
 }
+
+/// 单层 MKCOL，返回 HTTP 状态码（网络错误转 Err）。
+async fn mkdir_status(client: &Client, cfg: &WebDavConfig, url: &str) -> Result<u16, String> {
+    let res = apply_auth(client.request(Method::from_bytes(b"MKCOL").unwrap(), url), cfg)
+        .send()
+        .await
+        .map_err(|e| format!("webdav:mkdir_error:{e}"))?;
+    Ok(res.status().as_u16())
+}
+
+/// 分项备份文件类型 → 规范文件名（均置于 remote_dir 下，由 resolve_root 拼接）。
+pub fn category_file_name(category: &str) -> String {
+    format!("{WEBDAV_BACKUP_PREFIX}{category}.json")
+}
+
+/// 备份文件名公共前缀（与 combined `HGhubX-Android-` 命名风格一致）。
+const WEBDAV_BACKUP_PREFIX: &str = "HGhubX-Android-";
 
 /// PUT 一段 UTF-8 文本到远端文件。
 pub async fn put(cfg: &WebDavConfig, path: &str, body: String) -> Result<u16, String> {

@@ -21,6 +21,13 @@ export type WebDavRemoteEntry = {
   etag: string;
 };
 
+export type WebDavUploadItem = {
+  name: string; // favorites / history / sources / cookies
+  ok: boolean;
+  status: number;
+  error: string;
+};
+
 export type WebDavUploadResult = {
   ok: boolean;
   updatedAt: number;
@@ -28,6 +35,8 @@ export type WebDavUploadResult = {
   sourceCount: number;
   cookieCount: number;
   bytes: number;
+  items?: WebDavUploadItem[];
+  failed?: string[];
 };
 
 export type WebDavRestoreResult = {
@@ -44,6 +53,7 @@ export type WebDavPrefsBlob = {
   schemaVersion: number;
   capturedAt: number;
   keys: Record<string, string>;
+  derived?: { favorites: unknown; history: unknown };
 };
 
 // ---- 非敏感配置存 localStorage；账号/密码存 Android Keystore ----

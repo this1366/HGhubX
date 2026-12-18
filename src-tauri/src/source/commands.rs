@@ -2474,6 +2474,36 @@ fn webdav_timestamp_name(now_ms: u64) -> String {
     )
 }
 
+/// 从 `webdav:put_404` / `webdav:mkdir_error:...` 类错误串尾部提取 HTTP 状态码（无则 0）。
+fn http_status_from_err(e: &str) -> u16 {
+    if let Some(idx) = e.rfind('_') {
+        if let Ok(n) = e[idx + 1..].parse::<u16>() {
+            return n;
+        }
+    }
+    0
+}
+
+/// 分项上传一个类别备份（独立序列化 + PUT，失败不抛出，返回结构化结果）。
+async fn upload_category_item(
+    cfg: &crate::webdav::WebDavConfig,
+    category: &str,
+    doc: Value,
+) -> WebDavUploadItem {
+    let name = category.to_string();
+    let body = match serde_json::to_string(&doc) {
+        Ok(b) => b,
+        Err(e) => {
+            return WebDavUploadItem { name, ok: false, status: 0, error: format!("webdav:serialize:{e}") }
+        }
+    };
+    let file = crate::webdav::category_file_name(category);
+    match crate::webdav::put(cfg, &file, body).await {
+        Ok(status) => WebDavUploadItem { name, ok: status < 400, status, error: String::new() },
+        Err(e) => WebDavUploadItem { name, ok: false, status: http_status_from_err(&e), error: e },
+    }
+}
+
 /// Howard Hinnant civil_from_days（算法简洁，无依赖）。
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
@@ -2529,6 +2559,18 @@ pub async fn webdav_list(
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WebDavUploadItem {
+    /// 分项名：favorites / history / sources / cookies。
+    pub name: String,
+    pub ok: bool,
+    /// HTTP 状态码（网络错误为 0）。
+    pub status: u16,
+    /// 简短失败原因（成功时为空）。
+    pub error: String,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WebDavUploadResult {
     pub ok: bool,
     pub updated_at: u64,
@@ -2536,6 +2578,10 @@ pub struct WebDavUploadResult {
     pub source_count: usize,
     pub cookie_count: usize,
     pub bytes: usize,
+    /// 分项上传结果（收藏/观看历史/视频源/Cookie）。
+    pub items: Vec<WebDavUploadItem>,
+    /// 失败分项汇总（空=全部成功）。
+    pub failed: Vec<String>,
 }
 
 /// 立即上传：打包 prefs(透传) + 源文件 + Cookie，PUT 到远端（带时间戳 + latest 双写）。
@@ -2588,31 +2634,62 @@ pub async fn webdav_upload(
     };
 
     let updated_at = now_millis();
+    let source_count = sources_json.len();
+    let cookie_count = cookies_json.len();
+    // 前端传入 prefs.derived（收藏/观看历史，已做安全默认值与逐条异常捕获）；Rust 侧再兜底空值。
+    let derived = prefs.get("derived").cloned().unwrap_or_else(|| json!({}));
+    let favorites = derived.get("favorites").cloned().unwrap_or_else(|| json!([]));
+    let history = derived.get("history").cloned().unwrap_or_else(|| json!([]));
+
     let doc = json!({
         "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION,
         "appVersion": env!("CARGO_PKG_VERSION"),
         "updatedAt": updated_at,
         "platform": "android",
         "prefs": prefs,
-        "sources": sources_json,
-        "cookies": cookies_json,
+        "sources": sources_json.clone(),
+        "cookies": cookies_json.clone(),
     });
     let body = serde_json::to_string(&doc).map_err(|e| format!("webdav:serialize:{e}"))?;
     let bytes = body.len();
 
     crate::webdav::ensure_dir(&cfg).await?;
     let ts_name = webdav_timestamp_name(updated_at);
+    // 合并文档为权威备份（恢复以此为准）：失败直接返回带状态码的错误。
     let status = crate::webdav::put(&cfg, &ts_name, body.clone()).await?;
     // latest 副本（失败不影响主结果，便于无 PROPFIND 时回退取回）。
     let _ = crate::webdav::put(&cfg, WEBDAV_LATEST_NAME, body).await;
 
+    // 分项备份：收藏 / 观看历史 / 视频源 / Cookie 各自独立 PUT，汇总结果（不阻断主备份）。
+    let mut items: Vec<WebDavUploadItem> = Vec::with_capacity(4);
+    items.push(upload_category_item(&cfg, "favorites", json!({
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": env!("CARGO_PKG_VERSION"),
+        "updatedAt": updated_at, "platform": "android", "favorites": favorites,
+    })).await);
+    items.push(upload_category_item(&cfg, "history", json!({
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": env!("CARGO_PKG_VERSION"),
+        "updatedAt": updated_at, "platform": "android", "history": history,
+    })).await);
+    items.push(upload_category_item(&cfg, "sources", json!({
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": env!("CARGO_PKG_VERSION"),
+        "updatedAt": updated_at, "platform": "android", "sources": sources_json,
+    })).await);
+    items.push(upload_category_item(&cfg, "cookies", json!({
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": env!("CARGO_PKG_VERSION"),
+        "updatedAt": updated_at, "platform": "android", "cookies": cookies_json,
+    })).await);
+
+    let failed: Vec<String> = items.iter().filter(|i| !i.ok).map(|i| i.name.clone()).collect();
+
     Ok(WebDavUploadResult {
-        ok: status < 400,
+        ok: status < 400 && failed.is_empty(),
         updated_at,
         file_name: ts_name,
-        source_count: sources_json.len(),
-        cookie_count: cookies_json.len(),
+        source_count,
+        cookie_count,
         bytes,
+        items,
+        failed,
     })
 }
 

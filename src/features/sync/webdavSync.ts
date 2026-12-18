@@ -29,7 +29,7 @@ export type SyncOutcome = {
   ok: boolean;
   message: string;
   updatedAt: number;
-  detail?: { sourceCount?: number; cookieCount?: number };
+  detail?: { sourceCount?: number; cookieCount?: number; failed?: { name: string; status: number }[] };
 };
 
 // 互斥锁：防止连点并发触发多次上传/恢复。
@@ -183,6 +183,58 @@ function mergeKey(key: string, localRaw: string | null, incomingRaw: string): st
   return localRaw ?? incomingRaw;
 }
 
+// 安全解析 sourceLibrary 桶（脏数据/缺字段/异常一律回退空对象，不影响整体）。
+const libraryBuckets = (): Record<string, unknown> => {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.sourceLibrary);
+    if (!raw) return {};
+    const v = JSON.parse(raw) as unknown;
+    if (!v || typeof v !== "object") return {};
+    const b = (v as Record<string, unknown>).buckets;
+    return b && typeof b === "object" && !Array.isArray(b) ? (b as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+};
+
+// 收藏导出：逐源提取 favs/postFavs/likes/follows/favEpCounts，空列表/空字段安全默认，单条脏数据不崩整份。
+const deriveFavorites = (): Record<string, unknown> => {
+  const out: Record<string, unknown> = {};
+  try {
+    for (const [sid, b] of Object.entries(libraryBuckets())) {
+      const bb = (b && typeof b === "object" ? b : {}) as Record<string, unknown>;
+      const ep = bb.favEpCounts && typeof bb.favEpCounts === "object" && !Array.isArray(bb.favEpCounts) ? bb.favEpCounts : {};
+      out[sid] = {
+        favs: numArray(bb.favs),
+        postFavs: numArray(bb.postFavs),
+        likes: numArray(bb.likes),
+        follows: numArray(bb.follows),
+        favEpCounts: ep,
+      };
+    }
+  } catch {
+    /* 单源脏数据不影响其余；整体失败回退已收集部分 */
+  }
+  return out;
+};
+
+// 观看记录导出：逐源 history 行 + localHistory id，historyList 已逐行过滤脏数据。
+const deriveHistory = (): Record<string, unknown> => {
+  const out: Record<string, unknown> = {};
+  try {
+    for (const [sid, b] of Object.entries(libraryBuckets())) {
+      const bb = (b && typeof b === "object" ? b : {}) as Record<string, unknown>;
+      out[sid] = {
+        history: historyList(bb.history),
+        localHistory: numArray(bb.localHistory),
+      };
+    }
+  } catch {
+    /* 容错同上 */
+  }
+  return out;
+};
+
 /** 上传：捕获本地 prefs 三键 → 调用 Rust 打包源+Cookie → PUT。成功后记录最近同步时间。 */
 export async function uploadNow(input: {
   baseUrl: string;
@@ -199,7 +251,13 @@ export async function uploadNow(input: {
       const v = localStorage.getItem(k);
       if (v != null) keys[k] = v;
     }
-    const prefs: WebDavPrefsBlob = { schemaVersion: 1, capturedAt: Date.now(), keys };
+    const prefs: WebDavPrefsBlob = {
+      schemaVersion: 1,
+      capturedAt: Date.now(),
+      keys,
+      // 附加派生副本（收藏/观看历史）供分项备份；不改变 keys 原有透传（恢复仍走合并）。
+      derived: { favorites: deriveFavorites(), history: deriveHistory() },
+    };
 
     const cfg = buildConfig(input);
     const test = await webdavTest(cfg);
@@ -209,12 +267,27 @@ export async function uploadNow(input: {
       return { ok: false, message: msg, updatedAt: 0 };
     }
     const res: WebDavUploadResult = await webdavUpload(cfg, prefs);
-    writePublicConfig({ lastSyncAt: res.updatedAt, lastResult: "ok" });
+    const failedItems = (res.items || []).filter((i) => !i.ok).map((i) => ({ name: i.name, status: i.status }));
+    if (res.ok) {
+      writePublicConfig({ lastSyncAt: res.updatedAt, lastResult: "ok" });
+      return {
+        ok: true,
+        message: "webdav.uploadDone",
+        updatedAt: res.updatedAt,
+        detail: { sourceCount: res.sourceCount, cookieCount: res.cookieCount },
+      };
+    }
+    // 主备份成功但分项失败：透出失败项+状态码；否则视为失败。
+    const failMsg =
+      failedItems.length > 0
+        ? "webdav.partialFail"
+        : "webdav.uploadFail";
+    writePublicConfig({ lastResult: `${failMsg}:${failedItems.map((f) => `${f.name}:${f.status || 0}`).join(",") || "combined"}` });
     return {
-      ok: true,
-      message: "webdav.uploadDone",
+      ok: false,
+      message: failMsg,
       updatedAt: res.updatedAt,
-      detail: { sourceCount: res.sourceCount, cookieCount: res.cookieCount },
+      detail: { sourceCount: res.sourceCount, cookieCount: res.cookieCount, failed: failedItems },
     };
   } catch (e) {
     const msg = String((e as Error)?.message || e || "webdav.uploadFail");

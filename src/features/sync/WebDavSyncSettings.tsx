@@ -74,13 +74,22 @@ export default function WebDavSyncSettings() {
     try {
       const r = await uploadNow(scope);
       refreshStatus();
+      const catLabel = (n: string) =>
+        n === "favorites" ? tr("webdav.catFavorites")
+        : n === "history" ? tr("webdav.catHistory")
+        : n === "sources" ? tr("webdav.catSources")
+        : n === "cookies" ? tr("webdav.catCookies")
+        : n;
+      const failed = r.detail?.failed ?? [];
       const label = r.ok
         ? tr("webdav.uploadDone") + (r.detail?.sourceCount != null ? ` · ${r.detail.sourceCount}` : "")
         : r.message === "webdav.busy"
           ? tr("webdav.busy")
           : r.message === "webdav.noUrl"
             ? tr("webdav.noUrl")
-            : tr("webdav.uploadFail");
+            : failed.length
+              ? `${tr("webdav.partialFail")}: ${failed.map((f) => `${catLabel(f.name)}(${f.status || "?"})`).join(" ")}`
+              : tr("webdav.uploadFail");
       toast(label, r.ok ? "ok" : "info");
     } finally {
       setBusy("");
