@@ -110,9 +110,6 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const videoLoadedAtRef = useRef(new Map<number, number>());
   const inFlightVideosRef = useRef(new Map<number, Promise<Detail>>());
   const continueHydrateFailedRef = useRef(new Set<number>());
-  const continueCoverRefreshTriedRef = useRef(new Set<string>());
-  const [continueCoverFailedKey, setContinueCoverFailedKey] = useState("");
-  const [continueCoverRefreshTick, setContinueCoverRefreshTick] = useState(0);
   const refreshedFavorites = useRef(new Set<number>());
   const [postCache, setPostCache] = useState<Record<number, Post>>({});
   const postCacheRef = useRef(postCache);
@@ -369,9 +366,6 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     setPullRefreshing(true);
     setFailedIds([]);
     continueHydrateFailedRef.current.clear();
-    continueCoverRefreshTriedRef.current.clear();
-    setContinueCoverFailedKey("");
-    setContinueCoverRefreshTick((n) => n + 1);
     try {
       const beforeCounts = new Map<number, number>();
       for (const id of favsRef.current) {
@@ -1118,25 +1112,6 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   }, [history, viewVideoCache, blockReason]);
   const continueWatchingId = continueWatching?.row.id ?? null;
   continueWatchingIdRef.current = continueWatchingId;
-
-  const handleContinueCoverError = (id: number, failedCover: string, coverKey: string) => {
-    setContinueCoverFailedKey((previous) => (previous === coverKey ? previous : coverKey));
-    const loadedAt = videoLoadedAtRef.current.get(id) ?? 0;
-    if (loadedAt > 0 && Date.now() - loadedAt < 30_000) return;
-    const retryKey = `${id}:${failedCover}`;
-    if (continueCoverRefreshTriedRef.current.has(retryKey)) return;
-    continueCoverRefreshTriedRef.current.add(retryKey);
-    const generation = accountGeneration();
-    const netRev = networkRevision.current;
-    void fetchVideoDetail(id)
-      .then((detail) => {
-        if (!mounted.current || accountGeneration() !== generation || networkRevision.current !== netRev || !detail) return;
-        videoLoadedAtRef.current.set(id, Date.now());
-        setVideoCache((previous) => ({ ...previous, [id]: detail }));
-        queueSnapshotPatch({ videos: { [id]: detail } });
-      })
-      .catch(() => { /* 保持简洁播放占位 */ });
-  };
 
   useEffect(() => {
     if (!active) {
@@ -2005,90 +1980,9 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
           </CollectionLinks>
         )}
 
-        {/* 继续观看：最近一条未看完的视频，一键直达断点 */}
-        {continueWatching && (() => {
-          const continueCover = continueWatching.detail?.cover?.trim() || "";
-          const continueCoverKey = continueCover ? `${continueWatching.row.id}:${continueCover}:${continueCoverRefreshTick}` : "";
-          const showContinueCover = Boolean(continueCoverKey) && continueCoverFailedKey !== continueCoverKey;
-          return (
-          <Button
-            data-card=""
-            data-continue-watching=""
-            onClick={() => {
-              const { row, ep, t } = continueWatching;
-              const playableIds = history
-                .map((h) => h.id)
-                .filter((id) => {
-                  const cached = viewVideoCache[id];
-                  return !cached || !blockReason(cached.tags);
-                });
-              const list = playableIds.includes(row.id) ? playableIds : [row.id, ...playableIds];
-              push({
-                kind: "feed",
-                videoIds: list,
-                index: Math.max(0, list.indexOf(row.id)),
-                title: tr("feed.continueWatching"),
-                startEp: ep,
-                startTime: t > 1 ? t : undefined,
-              });
-            }}
-            aria-label={continueWatching.detail?.title
-              ? `${tr("feed.continueWatching")} ${continueWatching.detail.title} ${continueWatching.progressText}`
-              : `${tr("feed.continueWatching")} ${continueWatching.progressText}`}
-            className={`${compactDesktop ? "mt-2.5" : "mt-4"} shrink-0 w-full min-h-11 rounded-(--r-md) bg-s1 border border-[var(--ios-edge)] px-3 py-2.5 flex items-center gap-3 text-left pressable a-rise`}
-          >
-            <span className="relative w-11 h-14 rounded-(--r-xs) overflow-hidden bg-s3 shrink-0 flex items-center justify-center">
-              {showContinueCover ? (
-                <>
-                  <Img
-                    key={continueCoverRefreshTick}
-                    src={continueCover}
-                    fallbacks={continueWatching.detail?.cover_fallbacks}
-                    alt=""
-                    eager
-                    adaptive
-                    onError={() => handleContinueCoverError(continueWatching.row.id, continueCover, continueCoverKey)}
-                  />
-                  <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center bg-black/25 text-white">
-                    <IPlayF size={16} />
-                  </span>
-                </>
-              ) : (
-                <span aria-hidden="true" className="w-full h-full flex items-center justify-center bg-pc text-on-pc">
-                  <IPlayF size={16} />
-                </span>
-              )}
-            </span>
-            <span className="flex-1 min-w-0 flex flex-col gap-1">
-              {continueWatching.detail?.title ? (
-                <>
-                  <span className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-[11.5px] font-semibold text-primary shrink-0">{tr("feed.continueWatching")}</span>
-                    <span aria-hidden="true" className="text-[11px] text-mut shrink-0">·</span>
-                    <span className="text-[12px] text-mut tabular-nums truncate">{continueWatching.progressText}</span>
-                  </span>
-                  <span className="text-[14.5px] font-semibold text-on truncate leading-snug">{continueWatching.detail.title}</span>
-                </>
-              ) : (
-                <>
-                  <span className="text-[14.5px] font-semibold text-on leading-snug">{tr("feed.continueWatching")}</span>
-                  <span className="text-[12.5px] text-mut tabular-nums truncate">{continueWatching.progressText}</span>
-                </>
-              )}
-              {continueWatching.pct !== null && (
-                <span className="h-[3px] w-full rounded-full bg-s3 overflow-hidden mt-0.5 block" aria-hidden="true">
-                  <span className="h-full rounded-full bg-primary block transition-[width] duration-300" style={{ width: `${continueWatching.pct}%` }} />
-                </span>
-              )}
-            </span>
-            <IChevR aria-hidden="true" size={16} className="text-mut shrink-0" />
-          </Button>
-          );
-        })()}
-
         {/* 我的内容 */}
         {compactDesktop ? (
-          <div className={`${user || continueWatching ? "mt-3" : "mt-1"} shrink-0 flex flex-wrap items-center gap-2.5`}>
+          <div className={`${user ? "mt-3" : "mt-1"} shrink-0 flex flex-wrap items-center gap-2.5`}>
             {segmentedTabs}
             {tab === "fav" && !favoriteStateUnknown && showFavKindBar && favKindPills}
             <div className="ml-auto flex flex-wrap items-center gap-2">
