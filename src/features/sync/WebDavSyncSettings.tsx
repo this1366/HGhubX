@@ -1,5 +1,5 @@
 // Android 端手动 WebDAV 同步设置面板（仅在「设置 → 存储与诊断」内、isAndroid 时渲染）。
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useToast, useAccount, useSourceState } from "../../shared/model/store";
 import { tr } from "../../shared/i18n";
 import { Button, Input } from "../../shared/ui/ios/controls";
@@ -14,6 +14,7 @@ import {
   writePublicConfig,
 } from "./webdavApi";
 import { restoreNow, uploadNow } from "./webdavSync";
+import { ensureAutoSyncStarted } from "./webdavAutoSync";
 
 export default function WebDavSyncSettings() {
   const toast = useToast();
@@ -28,6 +29,7 @@ export default function WebDavSyncSettings() {
   const [password, setPassword] = useState(cred0.password);
   const [showPw, setShowPw] = useState(false);
   const [allowInvalid, setAllowInvalid] = useState(cfg0.allowInvalidCerts);
+  const [syncHistory, setSyncHistory] = useState(cfg0.syncHistory !== false);
   const [busy, setBusy] = useState<"" | "save" | "test" | "upload" | "restore">("");
   const [lastSyncAt, setLastSyncAt] = useState(cfg0.lastSyncAt);
   const [lastResult, setLastResult] = useState(cfg0.lastResult);
@@ -35,6 +37,17 @@ export default function WebDavSyncSettings() {
   const secureOk = secureAvailable();
   const disabled = busy !== "" || !secureOk;
   const scope = { baseUrl, remoteDir, allowInvalidCerts: allowInvalid };
+
+  // 启动 Android 后台自动同步调度（模块级单例，重复调用安全）。
+  useEffect(() => {
+    ensureAutoSyncStarted();
+  }, []);
+
+  // “同步观看历史”开关：即时持久化，自动同步器下次触发即读取新值。
+  const toggleSyncHistory = (v: boolean) => {
+    setSyncHistory(v);
+    writePublicConfig({ syncHistory: v });
+  };
 
   const save = () => {
     setBusy("save");
@@ -75,7 +88,7 @@ export default function WebDavSyncSettings() {
   const doUpload = async () => {
     setBusy("upload");
     try {
-      const r = await uploadNow(scope);
+      const r = await uploadNow({ ...scope, syncHistory: true });
       refreshStatus();
       const catLabel = (n: string) =>
         n === "favorites" ? tr("webdav.catFavorites")
@@ -260,6 +273,18 @@ export default function WebDavSyncSettings() {
             style={{ width: 18, height: 18, accentColor: "var(--p-primary)" }}
           />
           <span className="text-[13px] text-on">{tr("webdav.allowInvalidCerts")}</span>
+        </label>
+
+        {/* “同步观看历史”独立开关：默认开，关闭时自动同步跳过观看历史上传；样式对齐 M3 主色 */}
+        <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+          <input
+            type="checkbox"
+            checked={syncHistory}
+            disabled={disabled}
+            onChange={(e) => toggleSyncHistory(e.target.checked)}
+            style={{ width: 18, height: 18, accentColor: "var(--p-primary)" }}
+          />
+          <span className="text-[13px] text-on">{tr("webdav.syncHistory")}</span>
         </label>
 
         {/* 按钮：2×2 等宽网格（第一行 保存/测试，第二行 上传[主色]/恢复） */}

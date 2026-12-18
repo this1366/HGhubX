@@ -352,20 +352,48 @@ function favoriteHistorySourceIds(): string[] {
   }
 }
 
-/** 上传：捕获本地 prefs 三键 → 调用 Rust 打包源+Cookie → PUT。成功后记录最近同步时间。 */
+/** 剔除 sourceLibrary JSON 中各桶的 history/localHistory/dirtyHistory（用于“同步观看历史”关闭时）。
+ *  任何解析异常一律返回原值，绝不影响上传。 */
+function stripHistoryKey(raw: string): string {
+  try {
+    const v = JSON.parse(raw) as unknown;
+    if (!v || typeof v !== "object") return raw;
+    const buckets = (v as Record<string, unknown>).buckets;
+    if (!buckets || typeof buckets !== "object" || Array.isArray(buckets)) return raw;
+    for (const b of Object.values(buckets as Record<string, unknown>)) {
+      if (!b || typeof b !== "object" || Array.isArray(b)) continue;
+      const bb = b as Record<string, unknown>;
+      bb.history = [];
+      bb.localHistory = [];
+      if (bb.dirtyHistory && typeof bb.dirtyHistory === "object") {
+        const dh = bb.dirtyHistory as Record<string, unknown>;
+        for (const key of Object.keys(dh)) delete dh[key];
+      }
+    }
+    return JSON.stringify(v);
+  } catch {
+    return raw;
+  }
+}
+
+/** 上传：捕获本地 prefs 三键 → 调用 Rust 打包源+Cookie → PUT。成功后记录最近同步时间。
+ *  syncHistory=false 时（自动同步且关了“同步观看历史”）剔除 sourceLibrary 桶与 derived 的历史字段，不上传历史。 */
 export async function uploadNow(input: {
   baseUrl: string;
   remoteDir: string;
   allowInvalidCerts: boolean;
+  syncHistory?: boolean;
 }): Promise<SyncOutcome> {
   if (!acquire()) return { ok: false, message: "webdav.busy", updatedAt: 0 };
+  const withHistory = input.syncHistory !== false;
   try {
     if (!secureAvailable()) return { ok: false, message: "webdav.secureUnavailable", updatedAt: 0 };
     if (!input.baseUrl.trim()) return { ok: false, message: "webdav.noUrl", updatedAt: 0 };
 
     const keys: Record<string, string> = {};
     for (const k of SYNCED_KEYS) {
-      const v = localStorage.getItem(k);
+      let v: string | null = localStorage.getItem(k);
+      if (v != null && !withHistory && k === STORAGE_KEYS.sourceLibrary) v = stripHistoryKey(v);
       if (v != null) keys[k] = v;
     }
     const prefs: WebDavPrefsBlob = {
@@ -373,7 +401,7 @@ export async function uploadNow(input: {
       capturedAt: Date.now(),
       keys,
       // 附加派生副本（收藏/观看历史/分组）供分项备份；不改变 keys 原有透传（恢复仍走合并）。
-      derived: { favorites: deriveFavorites(), history: deriveHistory(), groups: deriveGroups() },
+      derived: { favorites: deriveFavorites(), history: withHistory ? deriveHistory() : {}, groups: deriveGroups() },
     };
 
     const cfg = buildConfig(input);

@@ -2438,6 +2438,7 @@
     "webdav.password": "密码 / 应用密码",
     "webdav.showPassword": "显示密码",
     "webdav.allowInvalidCerts": "允许不受信任的证书（自签 / 内网）",
+    "webdav.syncHistory": "同步观看历史",
     "webdav.lastSync": "最近同步",
     "webdav.neverSynced": "尚未同步",
     "webdav.save": "保存配置",

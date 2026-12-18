@@ -71,6 +71,10 @@ export type WebDavPublicConfig = {
   baseUrl: string;
   remoteDir: string;
   allowInvalidCerts: boolean;
+  // Android：后台自动同步总开关（默认开）。
+  autoSync: boolean;
+  // Android：“同步观看历史”独立开关（默认开）；关闭时自动同步跳过观看历史上传。
+  syncHistory: boolean;
   lastSyncAt: number;
   lastResult: string;
 };
@@ -83,11 +87,13 @@ export function readPublicConfig(): WebDavPublicConfig {
       baseUrl: typeof p.baseUrl === "string" ? p.baseUrl : "",
       remoteDir: typeof p.remoteDir === "string" ? p.remoteDir : "HGhubX",
       allowInvalidCerts: typeof p.allowInvalidCerts === "boolean" ? p.allowInvalidCerts : true,
+      autoSync: typeof p.autoSync === "boolean" ? p.autoSync : true,
+      syncHistory: typeof p.syncHistory === "boolean" ? p.syncHistory : true,
       lastSyncAt: typeof p.lastSyncAt === "number" ? p.lastSyncAt : 0,
       lastResult: typeof p.lastResult === "string" ? p.lastResult : "",
     };
   } catch {
-    return { baseUrl: "", remoteDir: "HGhubX", allowInvalidCerts: true, lastSyncAt: 0, lastResult: "" };
+    return { baseUrl: "", remoteDir: "HGhubX", allowInvalidCerts: true, autoSync: true, syncHistory: true, lastSyncAt: 0, lastResult: "" };
   }
 }
 
