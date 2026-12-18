@@ -1786,12 +1786,12 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
             <ActiveSourcePill className="ios-profile-source-pill" />
             <div className="ios-profile-heading-actions">
               <Button onClick={() => setScanOpen(true)} aria-label={tr("account.scanQr")}
-                className="ios-icon-button">
-                <IScan size={17} strokeWidth={1.7} />
+                className="ios-icon-button ios-profile-heading-icon">
+                <IScan size={18} strokeWidth={1.8} />
               </Button>
               <Button onClick={() => push({ kind: "settings" })} aria-label={tr("nav.settings")} aria-describedby={updateDescription}
-                className="ios-icon-button">
-                <span className="relative inline-flex"><ISettingsF size={19} /><AppUpdateDot descriptionId={updateDescription} /></span>
+                className="ios-icon-button ios-profile-heading-icon">
+                <span className="relative inline-flex"><ISettingsF size={18} /><AppUpdateDot descriptionId={updateDescription} /></span>
               </Button>
             </div>
           </>

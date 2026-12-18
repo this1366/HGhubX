@@ -707,6 +707,8 @@ html.theme-light .ios-sort-menu button[aria-checked=true] { color:color-mix(in s
 .ios-profile-heading { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px 10px; }
 .ios-profile-heading-actions { grid-column:2; grid-row:1; display:flex; align-items:center; gap:8px; }
 .ios-profile-source-pill.ios-source-pill.ios-button { grid-column:1; grid-row:1; justify-self:start; min-width:0; max-width:100%; min-height:36px; padding:5px 12px; font-size:14px; }
+/* 「我的」移动端顶栏扫码/设置图标：对齐左上角视频源胶囊等高（36px）与 stadium 圆角，消除切页落差（边框/底色/阴影沿用 .ios-icon-button 同一 token） */
+.ios-profile-heading-actions .ios-icon-button.ios-profile-heading-icon { width:auto; height:36px; min-width:36px; min-height:36px; padding:0 11px; border-radius:999px; }
 @container (min-width:460px) {
   .ios-category-heading-title { flex-direction:row; align-items:baseline; gap:10px; }
   .ios-category-source-pill.ios-source-pill.ios-button { max-width:min(220px,36vw); }
