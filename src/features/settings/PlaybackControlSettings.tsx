@@ -49,6 +49,7 @@ export default function PlaybackControlSettings({ forceOpen = false }: { forceOp
       <span className="ios-setting-icon" aria-hidden="true"><ISettings size={16} /></span>
       <div className="flex-1 min-w-0">
         <div className="text-[14px] text-on">{tr("settings.group.controls")}</div>
+        <div className="text-[12px] text-mut">{tr("settings.onScreenButtons")}</div>
       </div>
       <IChevR size={15} aria-hidden="true" className="text-mut ios-settings-chevron" />
     </Button>
