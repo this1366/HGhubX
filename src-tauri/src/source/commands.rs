@@ -2598,6 +2598,7 @@ pub async fn webdav_upload(
         "cookies": cookies_json,
     });
     let body = serde_json::to_string(&doc).map_err(|e| format!("webdav:serialize:{e}"))?;
+    let bytes = body.len();
 
     crate::webdav::ensure_dir(&cfg).await?;
     let ts_name = webdav_timestamp_name(updated_at);
@@ -2611,7 +2612,7 @@ pub async fn webdav_upload(
         file_name: ts_name,
         source_count: sources_json.len(),
         cookie_count: cookies_json.len(),
-        bytes: body.len(),
+        bytes,
     })
 }
 
