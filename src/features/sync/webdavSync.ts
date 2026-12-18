@@ -2,6 +2,7 @@
 // 关键原则：严格不改现有本地读写逻辑——只读 localStorage 现成键、写回时按主键+更新时间合并去重，
 // 历史进度取较新且不回退。源文件与 Cookie 的打包/应用在 Rust 侧完成。
 import { STORAGE_KEYS } from "../../shared/storage/storage";
+import type { PeerLibraryMergeInput } from "../../shared/model/accountData";
 import {
   buildConfig,
   readPublicConfig,
@@ -374,11 +375,39 @@ export async function uploadNow(input: {
   }
 }
 
+// 将备份 sourceLibrary 转为按源 ID 的实时 store 合并入参（favs/postFavs/history）。
+// 仅做容错转换；mergePeerLibraries 内部与本地并集，不会丢弃未传入的源。
+function buildFavoriteBuckets(incomingRaw: string | undefined): Record<string, PeerLibraryMergeInput> {
+  const out: Record<string, PeerLibraryMergeInput> = {};
+  try {
+    if (!incomingRaw) return out;
+    const v = JSON.parse(incomingRaw) as unknown;
+    if (!v || typeof v !== "object") return out;
+    const buckets = (v as Record<string, unknown>).buckets;
+    if (!buckets || typeof buckets !== "object" || Array.isArray(buckets)) return out;
+    for (const [sid, b] of Object.entries(buckets as Record<string, unknown>)) {
+      if (!sid) continue;
+      const bb = (b && typeof b === "object" ? b : {}) as Record<string, unknown>;
+      out[sid] = {
+        favoritesKnown: true,
+        favs: numArray(bb.favs),
+        postFavs: numArray(bb.postFavs),
+        // 类型差异由 store 内部并集处理；此处按备份行透传。
+        history: historyList(bb.history) as unknown as PeerLibraryMergeInput["history"],
+      };
+    }
+  } catch {
+    /* 脏数据回退空，不影响原始写盘 */
+  }
+  return out;
+}
+
 /** 恢复：Rust 取回并应用源+Cookie → 前端按主键+时间合并 prefs（带备份+原子回滚）。 */
 export async function restoreNow(input: {
   baseUrl: string;
   remoteDir: string;
   allowInvalidCerts: boolean;
+  applyFavorites?: (buckets: Record<string, PeerLibraryMergeInput>) => void;
 }): Promise<SyncOutcome> {
   if (!acquire()) return { ok: false, message: "webdav.busy", updatedAt: 0 };
   try {
@@ -398,6 +427,16 @@ export async function restoreNow(input: {
       /* ignore backup write error */
     }
 
+    // 先按各源 ID 将收藏/历史注入实时 store（修复“我的”显示 0，且保留其它源收藏），再写盘全量合并。
+    if (input.applyFavorites) {
+      try {
+        const buckets = buildFavoriteBuckets(incomingKeys[STORAGE_KEYS.sourceLibrary]);
+        if (Object.keys(buckets).length > 0) input.applyFavorites(buckets);
+      } catch {
+        /* store 刷新失败不阻断落盘（磁盘仍有全量备份） */
+      }
+    }
+
     try {
       for (const [k, incomingRaw] of Object.entries(incomingKeys)) {
         if (!SYNCED_KEYS.includes(k)) continue;
@@ -407,6 +446,8 @@ export async function restoreNow(input: {
         localStorage.setItem(k, merged);
       }
       localStorage.removeItem(ROLLBACK_KEY);
+      // 分组写入后通知现有分组订阅者刷新（复用 sourceOrganization 已有事件）。
+      if (typeof window !== "undefined") window.dispatchEvent(new Event("hg:source-org-changed"));
     } catch (e) {
       // 原子回滚：把三键恢复到备份值。
       try {

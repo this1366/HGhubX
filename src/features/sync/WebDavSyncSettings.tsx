@@ -1,6 +1,6 @@
 // Android 端手动 WebDAV 同步设置面板（仅在「设置 → 存储与诊断」内、isAndroid 时渲染）。
 import { useState } from "react";
-import { useToast } from "../../shared/model/store";
+import { useToast, useAccount, useSourceState } from "../../shared/model/store";
 import { tr } from "../../shared/i18n";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { IGlobe, IEye, IEyeOff } from "../../shared/ui/icons";
@@ -17,6 +17,9 @@ import { restoreNow, uploadNow } from "./webdavSync";
 
 export default function WebDavSyncSettings() {
   const toast = useToast();
+  // 复用实时 store 的多源收藏合并（与 LAN 同步同一通路），用于恢复后刷新“我的”。
+  const { mergePeerLibraries } = useAccount();
+  const { sourceState } = useSourceState();
   const cfg0 = readPublicConfig();
   const cred0 = secureLoadCredentials();
   const [baseUrl, setBaseUrl] = useState(cfg0.baseUrl);
@@ -100,7 +103,18 @@ export default function WebDavSyncSettings() {
   const doRestore = async () => {
     setBusy("restore");
     try {
-      const r = await restoreNow(scope);
+      const installedIds =
+        sourceState && sourceState !== "unsupported" ? sourceState.sources.map((s) => s.id) : undefined;
+      const r = await restoreNow({
+        ...scope,
+        applyFavorites: (buckets) => {
+          try {
+            mergePeerLibraries(buckets, installedIds, undefined);
+          } catch {
+            /* 刷新失败不阻断（磁盘已写入全量合并） */
+          }
+        },
+      });
       refreshStatus();
       const label = r.ok
         ? tr("webdav.restoreDone") + (r.detail?.groupCount != null ? ` · ${tr("webdav.catGroups")} ${r.detail.groupCount}` : "")
