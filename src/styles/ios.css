@@ -939,6 +939,7 @@ html.theme-light .ios-sort-menu button[aria-checked=true] { color:color-mix(in s
 }
 @media(prefers-reduced-motion:reduce) {
   .ios-settings-panel:not([hidden]) { animation:none; }
+  .playback-control-panel:not([hidden]) { animation:none; }
   .ios-settings-chevron { transition:none; }
 }
 .ios-search-hot-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:2px; }

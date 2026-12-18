@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { tr } from "../../shared/i18n";
 import {
   isPlaybackButtonAlwaysVisible,
@@ -7,7 +7,7 @@ import {
   type PlaybackButton,
 } from "../../shared/model/playbackControls";
 import { usePreferences } from "../../shared/model/store";
-import { IBoltF, IComment, IExpand, IHeart, IList, ILockF, IMore, IStar, IVertSwap, IVolMute } from "../../shared/ui/icons";
+import { IBoltF, IChevR, IComment, IExpand, IHeart, IList, ILockF, IMore, ISettings, IStar, IVertSwap, IVolMute } from "../../shared/ui/icons";
 import { Button } from "../../shared/ui/ios/controls";
 import { Toggle } from "../../shared/ui/ui";
 import "../../styles/playback-controls.css";
@@ -29,8 +29,10 @@ const ICONS: Record<PlaybackButton, ReactNode> = {
  * Independent mobile on-screen button customizer across Android, iOS, and mobile HarmonyOS.
  * 「更多」(`settings`) is locked non-hideable so hidden actions stay reachable inside the Quick Control Center.
  */
-export default function PlaybackControlSettings() {
+export default function PlaybackControlSettings({ forceOpen = false }: { forceOpen?: boolean }) {
   const { hiddenPlaybackButtons, setHiddenPlaybackButtons } = usePreferences();
+  const [open, setOpen] = useState(false);
+  const expanded = open || forceOpen;
   const hidden = new Set(hiddenPlaybackButtons);
   const isMinimalPreset = MINIMAL_HIDDEN_PLAYBACK_BUTTONS.every(id => hidden.has(id))
     && hidden.size === MINIMAL_HIDDEN_PLAYBACK_BUTTONS.length;
@@ -43,6 +45,12 @@ export default function PlaybackControlSettings() {
   };
 
   return <div className="playback-control-settings">
+    <Button type="button" className="ios-settings-subhead ios-playback-controls-toggle" aria-expanded={expanded} onClick={() => setOpen(value => !value)}>
+      <ISettings size={14} aria-hidden="true" />
+      <span>{tr("settings.group.controls")}</span>
+      <IChevR size={15} aria-hidden="true" className="ios-settings-chevron" />
+    </Button>
+    <div className="playback-control-panel" hidden={!expanded}>
     <div className="playback-control-heading space-y-0.5">
       <div className="text-[13px] font-medium text-mut">{tr("settings.onScreenButtons")}</div>
       <p className="text-[12px] text-dim leading-snug">{tr("settings.hiddenButtonsAvailableInMore")}</p>
@@ -85,6 +93,7 @@ export default function PlaybackControlSettings() {
       >
         {tr("settings.restoreScreenButtons")}
       </Button>
+      </div>
     </div>
   </div>;
 }

@@ -227,3 +227,19 @@ export function matchSettingGroups(
     return tokens.every((token) => haystack.includes(token));
   });
 }
+
+/** 移动端：查询命中「播放控件」子栏目（画面按钮开关/极简·恢复/小标题）时应自动展开该折叠区并定位。 */
+export function matchesPlaybackControlSearch(query: string): boolean {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return false;
+  const labels = [
+    tr(N_("settings.group.controls")),
+    tr(N_("settings.onScreenButtons")),
+    tr(N_("settings.hiddenButtonsAvailableInMore")),
+    tr(N_("settings.minimalView")),
+    tr(N_("settings.restoreScreenButtons")),
+    ...PLAYBACK_BUTTONS.map((button) => tr(button.label)),
+    ...PLAYBACK_BUTTONS.map((button) => tr(button.hint)),
+  ].join("\n").toLowerCase();
+  return tokens.every((token) => labels.includes(token));
+}

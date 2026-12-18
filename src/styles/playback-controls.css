@@ -21,4 +21,11 @@
 @media (max-width:479px) {
   .playback-control-heading { padding-inline:14px; }
 }
+/* 播放控件可折叠子栏目：子头作为整行按钮，右侧箭头与外层大栏目风格一致（展开旋转 90°），面板复用 settings-panel-in 平滑入场 */
+.ios-playback-controls-toggle.ios-button { width:100%; text-align:left; border:none; border-radius:0; min-height:0; cursor:pointer; }
+.ios-playback-controls-toggle .ios-settings-chevron { flex:none; margin-inline-start:auto; transition:transform .18s var(--motion-glide); }
+.ios-playback-controls-toggle[aria-expanded="true"] .ios-settings-chevron { transform:rotate(90deg); }
+.playback-control-panel { display:grid; gap:0; min-width:0; }
+.playback-control-panel[hidden] { display:none; }
+.playback-control-panel:not([hidden]) { animation:settings-panel-in .16s var(--motion-glide); }
 }
