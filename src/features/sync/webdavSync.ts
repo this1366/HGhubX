@@ -2,6 +2,7 @@
 // 关键原则：严格不改现有本地读写逻辑——只读 localStorage 现成键、写回时按主键+更新时间合并去重，
 // 历史进度取较新且不回退。源文件与 Cookie 的打包/应用在 Rust 侧完成。
 import { STORAGE_KEYS } from "../../shared/storage/storage";
+import { api } from "../../shared/api/api";
 import type { PeerLibraryMergeInput } from "../../shared/model/accountData";
 import {
   buildConfig,
@@ -30,7 +31,7 @@ export type SyncOutcome = {
   ok: boolean;
   message: string;
   updatedAt: number;
-  detail?: { sourceCount?: number; cookieCount?: number; groupCount?: number; failed?: { name: string; status: number }[] };
+  detail?: { sourceCount?: number; cookieCount?: number; groupCount?: number; activatedSource?: string; failed?: { name: string; status: number }[] };
 };
 
 // 互斥锁：防止连点并发触发多次上传/恢复。
@@ -312,6 +313,45 @@ const deriveGroups = (): { version: number; groups: unknown[]; entries: Record<s
   }
 };
 
+// 无已启用视频源时的自动兜底：取已安装列表排序第一条；若收藏/历史中存在已安装的源 ID 则优先匹配。
+// 已有活跃源时不强行切换；返回本次启用的源 id（未动作时 null）。
+export async function ensureActiveSource(preferIds: readonly string[] = []): Promise<string | null> {
+  try {
+    const snap = await api.sourceState();
+    const ids = snap.sources.map((s) => s.id).filter(Boolean);
+    if (ids.length === 0) return null;
+    if (snap.activeSourceId && ids.includes(snap.activeSourceId)) return null; // 已有活跃源，不切换
+    const matched = preferIds.find((id) => ids.includes(id));
+    const target = matched ?? ids[0];
+    await api.sourceActivate(target);
+    return target;
+  } catch {
+    return null;
+  }
+}
+
+// 从合并后的 sourceLibrary 取有收藏/历史的源 ID，按条目数降序（作为自动启用优先候选）。
+function favoriteHistorySourceIds(): string[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.sourceLibrary);
+    if (!raw) return [];
+    const v = JSON.parse(raw) as unknown;
+    const buckets = v && typeof v === "object" ? (v as Record<string, unknown>).buckets : null;
+    if (!buckets || typeof buckets !== "object" || Array.isArray(buckets)) return [];
+    const scored: { id: string; n: number }[] = [];
+    for (const [sid, b] of Object.entries(buckets as Record<string, unknown>)) {
+      if (!sid) continue;
+      const bb = (b && typeof b === "object" ? b : {}) as Record<string, unknown>;
+      const n = numArray(bb.favs).length + numArray(bb.postFavs).length + numArray(bb.likes).length + numArray(bb.follows).length + historyList(bb.history).length;
+      if (n > 0) scored.push({ id: sid, n });
+    }
+    scored.sort((a, b) => b.n - a.n);
+    return scored.map((s) => s.id);
+  } catch {
+    return [];
+  }
+}
+
 /** 上传：捕获本地 prefs 三键 → 调用 Rust 打包源+Cookie → PUT。成功后记录最近同步时间。 */
 export async function uploadNow(input: {
   baseUrl: string;
@@ -462,6 +502,9 @@ export async function restoreNow(input: {
       throw new Error("webdav.rollback:" + String((e as Error)?.message || e));
     }
 
+    // 恢复完成后兜底启用一个源（无活跃源时）：优先匹配收藏/历史命中的已安装源 ID。
+    const activatedSource = (await ensureActiveSource(favoriteHistorySourceIds())) ?? undefined;
+
     writePublicConfig({ lastSyncAt: res.updatedAt, lastResult: "ok" });
     // 读取合并后分组数，供结果提示体现分组项状态。
     let groupCount: number | undefined;
@@ -476,7 +519,7 @@ export async function restoreNow(input: {
       ok: true,
       message: "webdav.restoreDone",
       updatedAt: res.updatedAt,
-      detail: { sourceCount: res.sourceImported, cookieCount: res.cookieApplied, groupCount },
+      detail: { sourceCount: res.sourceImported, cookieCount: res.cookieApplied, groupCount, activatedSource },
     };
   } catch (e) {
     const msg = String((e as Error)?.message || e || "webdav.restoreFail");

@@ -19,7 +19,7 @@ export default function WebDavSyncSettings() {
   const toast = useToast();
   // 复用实时 store 的多源收藏合并（与 LAN 同步同一通路），用于恢复后刷新“我的”。
   const { mergePeerLibraries } = useAccount();
-  const { sourceState } = useSourceState();
+  const { sourceState, refreshSourceState } = useSourceState();
   const cfg0 = readPublicConfig();
   const cred0 = secureLoadCredentials();
   const [baseUrl, setBaseUrl] = useState(cfg0.baseUrl);
@@ -115,6 +115,8 @@ export default function WebDavSyncSettings() {
           }
         },
       });
+      // 恢复可能导入了新源/启用了默认源 → 刷新顶栏视频源胶囊与“已安装”状态。
+      refreshSourceState();
       refreshStatus();
       const label = r.ok
         ? tr("webdav.restoreDone") + (r.detail?.groupCount != null ? ` · ${tr("webdav.catGroups")} ${r.detail.groupCount}` : "")
