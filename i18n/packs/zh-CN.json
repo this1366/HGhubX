@@ -2454,6 +2454,7 @@
     "webdav.catHistory": "观看记录",
     "webdav.catSources": "视频源",
     "webdav.catCookies": "Cookie",
+    "webdav.catGroups": "电视源分组",
     "webdav.restoreNow": "立即恢复 / 合并",
     "webdav.restoring": "恢复中…",
     "webdav.restoreDone": "已恢复并合并",

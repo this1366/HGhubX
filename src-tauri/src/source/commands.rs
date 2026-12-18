@@ -2640,6 +2640,10 @@ pub async fn webdav_upload(
     let derived = prefs.get("derived").cloned().unwrap_or_else(|| json!({}));
     let favorites = derived.get("favorites").cloned().unwrap_or_else(|| json!([]));
     let history = derived.get("history").cloned().unwrap_or_else(|| json!([]));
+    let groups = derived
+        .get("groups")
+        .cloned()
+        .unwrap_or_else(|| json!({ "version": 1, "groups": [], "entries": {} }));
 
     let doc = json!({
         "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION,
@@ -2661,7 +2665,7 @@ pub async fn webdav_upload(
     let _ = crate::webdav::put(&cfg, WEBDAV_LATEST_NAME, body).await;
 
     // 分项备份：收藏 / 观看历史 / 视频源 / Cookie 各自独立 PUT，汇总结果（不阻断主备份）。
-    let mut items: Vec<WebDavUploadItem> = Vec::with_capacity(4);
+    let mut items: Vec<WebDavUploadItem> = Vec::with_capacity(5);
     items.push(upload_category_item(&cfg, "favorites", json!({
         "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": env!("CARGO_PKG_VERSION"),
         "updatedAt": updated_at, "platform": "android", "favorites": favorites,
@@ -2677,6 +2681,11 @@ pub async fn webdav_upload(
     items.push(upload_category_item(&cfg, "cookies", json!({
         "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": env!("CARGO_PKG_VERSION"),
         "updatedAt": updated_at, "platform": "android", "cookies": cookies_json,
+    })).await);
+    // 电视源分组（分组定义 + 源→组映射）：复用前端派生，独立分项上传。
+    items.push(upload_category_item(&cfg, "groups", json!({
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": env!("CARGO_PKG_VERSION"),
+        "updatedAt": updated_at, "platform": "android", "groups": groups,
     })).await);
 
     let failed: Vec<String> = items.iter().filter(|i| !i.ok).map(|i| i.name.clone()).collect();

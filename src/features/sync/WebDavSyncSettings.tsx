@@ -79,6 +79,7 @@ export default function WebDavSyncSettings() {
         : n === "history" ? tr("webdav.catHistory")
         : n === "sources" ? tr("webdav.catSources")
         : n === "cookies" ? tr("webdav.catCookies")
+        : n === "groups" ? tr("webdav.catGroups")
         : n;
       const failed = r.detail?.failed ?? [];
       const label = r.ok
@@ -102,7 +103,7 @@ export default function WebDavSyncSettings() {
       const r = await restoreNow(scope);
       refreshStatus();
       const label = r.ok
-        ? tr("webdav.restoreDone")
+        ? tr("webdav.restoreDone") + (r.detail?.groupCount != null ? ` · ${tr("webdav.catGroups")} ${r.detail.groupCount}` : "")
         : r.message === "webdav.busy"
           ? tr("webdav.busy")
           : r.message === "webdav.noUrl"

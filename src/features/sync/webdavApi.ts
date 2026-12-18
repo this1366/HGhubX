@@ -49,11 +49,18 @@ export type WebDavRestoreResult = {
   cookieFailed: number;
 };
 
+export type WebDavDerivedBlob = {
+  favorites: unknown;
+  history: unknown;
+  // 电视源分组：{ version:1, groups:[{id,name}], entries:{sourceId:{pinned,alias,note,groupId}} }。
+  groups: unknown;
+};
+
 export type WebDavPrefsBlob = {
   schemaVersion: number;
   capturedAt: number;
   keys: Record<string, string>;
-  derived?: { favorites: unknown; history: unknown };
+  derived?: WebDavDerivedBlob;
 };
 
 // ---- 非敏感配置存 localStorage；账号/密码存 Android Keystore ----

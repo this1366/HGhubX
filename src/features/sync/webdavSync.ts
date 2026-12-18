@@ -29,7 +29,7 @@ export type SyncOutcome = {
   ok: boolean;
   message: string;
   updatedAt: number;
-  detail?: { sourceCount?: number; cookieCount?: number; failed?: { name: string; status: number }[] };
+  detail?: { sourceCount?: number; cookieCount?: number; groupCount?: number; failed?: { name: string; status: number }[] };
 };
 
 // 互斥锁：防止连点并发触发多次上传/恢复。
@@ -132,27 +132,78 @@ function mergeSourceLibrary(localRaw: string | null, incomingRaw: string): strin
   return JSON.stringify({ version: 1, ...(incoming.legacyClaimedBy ? { legacyClaimedBy: incoming.legacyClaimedBy } : local.legacyClaimedBy ? { legacyClaimedBy: local.legacyClaimedBy } : {}), buckets: out });
 }
 
-// 合并 source_organization（按 sourceId 取并集，本地优先，避免覆盖较新整理）。
+// 合并 source_organization（分组）：按分组 id 与规范化名称去重并集，保留本地新增分组，
+// entries 按 sourceId 并集且本地优先（避免覆盖较新整理/误删），并把远端分组 id 归一到合并后有效组。
 function mergeSourceOrganization(localRaw: string | null, incomingRaw: string): string {
-  const parse = (s: string | null) => {
+  const gkey = (n: string) => n.normalize("NFKC").toLowerCase();
+  const norm = (s: string | null): { groups: { id: string; name: string }[]; entries: Record<string, Record<string, unknown>> } => {
+    let o: unknown;
     try {
-      const v = s ? JSON.parse(s) : null;
-      return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+      o = s ? JSON.parse(s) : null;
     } catch {
-      return {};
+      return { groups: [], entries: {} };
     }
+    if (!o || typeof o !== "object") return { groups: [], entries: {} };
+    const oo = o as Record<string, unknown>;
+    const groups: { id: string; name: string }[] = [];
+    const seen = new Set<string>();
+    for (const g of Array.isArray(oo.groups) ? oo.groups : []) {
+      if (g && typeof g === "object") {
+        const gg = g as Record<string, unknown>;
+        if (typeof gg.id === "string" && typeof gg.name === "string" && gg.name.trim() && !seen.has(gg.id)) {
+          seen.add(gg.id);
+          groups.push({ id: gg.id, name: gg.name });
+        }
+      }
+    }
+    const entries: Record<string, Record<string, unknown>> = {};
+    if (oo.entries && typeof oo.entries === "object" && !Array.isArray(oo.entries)) {
+      for (const [sid, e] of Object.entries(oo.entries as Record<string, unknown>)) {
+        if (sid && e && typeof e === "object" && !Array.isArray(e)) entries[sid] = e as Record<string, unknown>;
+      }
+    }
+    return { groups, entries };
   };
-  const local = parse(localRaw);
-  const incoming = parse(incomingRaw);
-  // 结构可能为 {version, map:{...}} 或扁平 map；尽量定位到条目容器。
-  const containerOf = (o: Record<string, unknown>): Record<string, unknown> =>
-    (o.map && typeof o.map === "object" && !Array.isArray(o.map) ? (o.map as Record<string, unknown>) : o);
-  const lm = containerOf(local);
-  const im = containerOf(incoming);
-  const merged: Record<string, unknown> = { ...im };
-  for (const [k, v] of Object.entries(lm)) merged[k] = v; // 本地优先
-  if (local.map && typeof local.map === "object") return JSON.stringify({ ...local, map: merged });
-  return JSON.stringify(merged);
+  const L = norm(localRaw);
+  const I = norm(incomingRaw);
+
+  // 合并分组：本地优先，同名/同 id 归一，远端独有分组追加（保留本地新增，避免误删）。
+  const outGroups = [...L.groups];
+  const idSet = new Set(outGroups.map((g) => g.id));
+  const keyToId = new Map(outGroups.map((g) => [gkey(g.name), g.id]));
+  const idRemap = new Map<string, string>();
+  for (const g of I.groups) {
+    if (idSet.has(g.id)) {
+      idRemap.set(g.id, g.id);
+      continue;
+    }
+    const k = gkey(g.name);
+    if (keyToId.has(k)) {
+      idRemap.set(g.id, keyToId.get(k)!);
+      continue;
+    }
+    outGroups.push({ id: g.id, name: g.name });
+    idSet.add(g.id);
+    keyToId.set(k, g.id);
+    idRemap.set(g.id, g.id);
+  }
+  const validIds = new Set(outGroups.map((g) => g.id));
+
+  // 合并条目：按 sourceId 并集，本地优先；将 groupId 归一到合并后有效组（无效则置 null）。
+  const outEntries: Record<string, Record<string, unknown>> = {};
+  for (const [sid, e] of Object.entries(I.entries)) outEntries[sid] = { ...e };
+  for (const [sid, e] of Object.entries(L.entries)) outEntries[sid] = { ...e };
+  for (const sid of Object.keys(outEntries)) {
+    const e = outEntries[sid];
+    const gid = e.groupId;
+    if (typeof gid === "string") {
+      const mapped = idRemap.get(gid);
+      e.groupId = mapped && validIds.has(mapped) ? mapped : validIds.has(gid) ? gid : null;
+    } else {
+      e.groupId = null;
+    }
+  }
+  return JSON.stringify({ version: 1, groups: outGroups, entries: outEntries });
 }
 
 // 合并 credential（按 sourceId 并集，本地已存在则保留——站点验证以本机会话为准）。
@@ -235,6 +286,31 @@ const deriveHistory = (): Record<string, unknown> => {
   return out;
 };
 
+// 电视源分组导出：读 source_organization（含分组定义与源→组映射），脏数据安全回退空。
+const deriveGroups = (): { version: number; groups: unknown[]; entries: Record<string, unknown> } => {
+  const fallback = { version: 1, groups: [] as unknown[], entries: {} as Record<string, unknown> };
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.sourceOrganization);
+    if (!raw) return fallback;
+    const v = JSON.parse(raw) as unknown;
+    if (!v || typeof v !== "object") return fallback;
+    const oo = v as Record<string, unknown>;
+    const groups = Array.isArray(oo.groups)
+      ? (oo.groups as unknown[]).filter(
+          (g): g is { id: string; name: string } => {
+            if (!g || typeof g !== "object") return false;
+            const gg = g as Record<string, unknown>;
+            return typeof gg.id === "string" && typeof gg.name === "string" && gg.name.trim().length > 0;
+          },
+        )
+      : [];
+    const entries = oo.entries && typeof oo.entries === "object" && !Array.isArray(oo.entries) ? (oo.entries as Record<string, unknown>) : {};
+    return { version: 1, groups, entries };
+  } catch {
+    return fallback;
+  }
+};
+
 /** 上传：捕获本地 prefs 三键 → 调用 Rust 打包源+Cookie → PUT。成功后记录最近同步时间。 */
 export async function uploadNow(input: {
   baseUrl: string;
@@ -255,8 +331,8 @@ export async function uploadNow(input: {
       schemaVersion: 1,
       capturedAt: Date.now(),
       keys,
-      // 附加派生副本（收藏/观看历史）供分项备份；不改变 keys 原有透传（恢复仍走合并）。
-      derived: { favorites: deriveFavorites(), history: deriveHistory() },
+      // 附加派生副本（收藏/观看历史/分组）供分项备份；不改变 keys 原有透传（恢复仍走合并）。
+      derived: { favorites: deriveFavorites(), history: deriveHistory(), groups: deriveGroups() },
     };
 
     const cfg = buildConfig(input);
@@ -346,11 +422,20 @@ export async function restoreNow(input: {
     }
 
     writePublicConfig({ lastSyncAt: res.updatedAt, lastResult: "ok" });
+    // 读取合并后分组数，供结果提示体现分组项状态。
+    let groupCount: number | undefined;
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.sourceOrganization);
+      const oo = raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
+      if (oo && Array.isArray(oo.groups)) groupCount = oo.groups.length;
+    } catch {
+      /* ignore */
+    }
     return {
       ok: true,
       message: "webdav.restoreDone",
       updatedAt: res.updatedAt,
-      detail: { sourceCount: res.sourceImported, cookieCount: res.cookieApplied },
+      detail: { sourceCount: res.sourceImported, cookieCount: res.cookieApplied, groupCount },
     };
   } catch (e) {
     const msg = String((e as Error)?.message || e || "webdav.restoreFail");
