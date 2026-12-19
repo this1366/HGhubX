@@ -386,19 +386,19 @@ export default function WebDavSyncSettings({ defaultExpanded }: { defaultExpande
           <span className="text-[13px] text-on">{tr("webdav.syncHistory")}</span>
         </label>
 
-        {/* 按钮：2×2 等宽网格（第一行 保存/测试，第二行 上传[主色]/恢复） */}
+        {/* 按钮：2×2 等宽网格（第一行 上传/恢复，第二行 保存/测试） */}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-          <Button variant="secondary" disabled={disabled} onClick={save} className="min-h-11 px-3" style={{ width: "100%" }}>
-            {busy === "save" ? tr("common.saving") : tr("webdav.save")}
-          </Button>
-          <Button variant="secondary" disabled={disabled} onClick={() => void test()} className="min-h-11 px-3" style={{ width: "100%" }}>
-            {busy === "test" ? tr("webdav.testing") : tr("webdav.testConnection")}
-          </Button>
           <Button variant="secondary" disabled={disabled} onClick={() => void doUpload()} className="min-h-11 px-3" style={{ width: "100%" }}>
             {busy === "upload" ? tr("webdav.uploading") : tr("webdav.uploadNow")}
           </Button>
           <Button variant="secondary" disabled={disabled} onClick={() => void doRestore()} className="min-h-11 px-3" style={{ width: "100%" }}>
             {busy === "restore" ? tr("webdav.restoring") : tr("webdav.restoreNow")}
+          </Button>
+          <Button variant="secondary" disabled={disabled} onClick={save} className="min-h-11 px-3" style={{ width: "100%" }}>
+            {busy === "save" ? tr("common.saving") : tr("webdav.save")}
+          </Button>
+          <Button variant="secondary" disabled={disabled} onClick={() => void test()} className="min-h-11 px-3" style={{ width: "100%" }}>
+            {busy === "test" ? tr("webdav.testing") : tr("webdav.testConnection")}
           </Button>
         </div>
 
