@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
-  api, hasBrowsableSourceOrigin, hostOf, isMobile,
+  api, hasBrowsableSourceOrigin, hostOf, isAndroid, isMobile,
   type InstalledSourceSummary, type SourceCookieOverviewItem, type SourceStateSnapshot, type SubscriptionPreview, type SubscriptionSiteInput,
 } from "../../shared/api/api";
 import { formatApiErrorReason, formatSourceImportError, formatUserError } from "../../shared/api/errorFormat";
@@ -10,7 +10,7 @@ import { Button, Surface, TextArea } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
 import { LocalSearchInput } from "../../shared/ui/LocalSearchInput";
 import { ConfirmDialog, DialogHeader, Modal, Sheet, Toggle } from "../../shared/ui/ui";
-import { IBack, IBoltF, ICheck, IChevR, IClose, IHistory, ILink, IMore, IPin, IPinF, IRefresh, IScan } from "../../shared/ui/icons";
+import { IBack, IBoltF, ICheck, IChevR, IClose, IHistory, ILink, IMore, IPin, IPinF, IRefresh, IScan, IGlobe } from "../../shared/ui/icons";
 import { formatI18nList, formatNamedError, N_, tr, useLocale } from "../../shared/i18n";
 import { copyText, pasteText } from "../../shared/lib/clipboard";
 import { registerOverlayBack } from "../../shared/lib/back";
@@ -34,6 +34,7 @@ const LanInterconnect = lazy(() => import("./LanInterconnect"));
 const SiteCookieManagerModal = lazy(() => import("./SiteCookieManagerModal"));
 const SubscriptionPicker = lazy(() => import("./SubscriptionPicker"));
 const TvQrSyncModal = lazy(() => import("./TvQrSyncModal"));
+const WebDavSyncSettings = lazy(() => import("../sync/WebDavSyncSettings"));
 const DIRECT_PASTE_IMPORT_BYTES = 64 * 1024;
 const RENDER_BATCH_SIZE = 60;
 
@@ -193,6 +194,8 @@ export default function SourceManager({
   }, [scanOpen, scanRendered]);
   const [lanOpen, setLanOpen] = useState(false);
   const [lanTarget, setLanTarget] = useState<string | null>(null);
+  // Android：导入区的“粘贴”改为 WebDAV 入口，点击展开复用设置页的伸缩栏。
+  const [webdavOpen, setWebdavOpen] = useState(false);
   const [cookieManagerOpen, setCookieManagerOpen] = useState(false);
   const [cookieBySource, setCookieBySource] = useState<ReadonlyMap<string, SourceCookieOverviewItem>>(() => new Map());
   const [subscription, setSubscription] = useState<SubscriptionPreview | null>(null);
@@ -267,6 +270,7 @@ export default function SourceManager({
       setScanOpen(false);
       setLanOpen(false);
       setLanTarget(null);
+      setWebdavOpen(false);
       setCookieManagerOpen(false);
       setSubscription(null);
       setSourceQuery("");
@@ -291,6 +295,14 @@ export default function SourceManager({
     window.addEventListener("hg:source-cookies-updated", onCookiesUpdated);
     return () => window.removeEventListener("hg:source-cookies-updated", onCookiesUpdated);
   }, [open, loadCookieOverview]);
+
+  // Android WebDAV 恢复写入本地后（restoreNow 派发该事件）即时重载“已安装”列表。
+  useEffect(() => {
+    if (!open) return;
+    const onWebdavRestored = () => { void load(); };
+    window.addEventListener("hg:webdav-restored", onWebdavRestored);
+    return () => window.removeEventListener("hg:webdav-restored", onWebdavRestored);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -1111,10 +1123,19 @@ export default function SourceManager({
                 <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
                   <Button variant="secondary" disabled={sourceActionsBusy} onClick={() => { setLanTarget(null); setLanOpen(true); }} className={`${SOURCE_ACTION} inline-flex items-center gap-1.5`}>{tr("lan.quickTransfer")}</Button>
                   {isMobile && <Button variant="secondary" disabled={sourceActionsBusy} onClick={() => setScanOpen(true)} className={`${SOURCE_ACTION} inline-flex items-center gap-1.5`}><IScan size={14} /> {tr("source.scan")}</Button>}
-                  <Button variant="secondary" onClick={pasteClipboard} className={SOURCE_ACTION}>{tr("source.paste")}</Button>
+                  {isAndroid ? (
+                    <Button variant="secondary" onClick={() => setWebdavOpen((v) => !v)} aria-expanded={webdavOpen} className={`${SOURCE_ACTION} inline-flex items-center gap-1.5`}><IGlobe size={14} /> {tr("webdav.title")}</Button>
+                  ) : (
+                    <Button variant="secondary" onClick={pasteClipboard} className={SOURCE_ACTION}>{tr("source.paste")}</Button>
+                  )}
                   <Button variant="secondary" disabled={sourceActionsBusy} onClick={() => fileRef.current?.click()} className={SOURCE_ACTION}>{tr("source.file")}</Button>
                   <input ref={fileRef} type="file" accept=".json,.hgsrc,.txt" className="hidden" onChange={(e) => void onFilePick(e.target.files?.[0])} />
                 </div>
+                {isAndroid && webdavOpen && (
+                  <Suspense fallback={null}>
+                    <WebDavSyncSettings defaultExpanded />
+                  </Suspense>
+                )}
               </div>
               {selectedGroup && (
                 <p className="text-[12px] text-primary font-medium break-words">
