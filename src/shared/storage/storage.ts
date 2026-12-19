@@ -27,6 +27,7 @@ export const STORAGE_KEYS = {
   portraitDock: "hghubx_portrait_dock",
   playbackRate: "hghubx_playback_rate_v1",
   webdavPayloadHash: "hghubx_webdav_payload_hash_v1",
+  webdavCatHashes: "hghubx_webdav_cat_hashes_v1",
 } as const;
 
 type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS];
@@ -380,6 +381,32 @@ export function writeWebdavPayloadHash(hash: string): void {
     localStorage.setItem(STORAGE_KEYS.webdavPayloadHash, hash);
   } catch {
     /* ignore */
+  }
+}
+
+/** 读取各分项上次成功上传的内容哈希表（损坏/缺失回空对象）。 */
+export function readWebdavCatHashes(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.webdavCatHashes);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === "string" && /^[0-9a-f]{64}$/.test(v)) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** 写入各分项本次内容哈希表（与读取同样基于 JSON 序列化，严格对称）。 */
+export function writeWebdavCatHashes(map: Record<string, string>): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.webdavCatHashes, JSON.stringify(map));
+  } catch {
+    /* ignore quota */
   }
 }
 

@@ -22,10 +22,12 @@ export type WebDavRemoteEntry = {
 };
 
 export type WebDavUploadItem = {
-  name: string; // favorites / history / sources / cookies
+  name: string; // favorites / history / sources / cookies / keys / groups
   ok: boolean;
   status: number;
   error: string;
+  skipped?: boolean; // 内容未变已跳过 PUT
+  hash?: string; // 本次分项内容 SHA-256（成功/跳过时为 64-hex）
 };
 
 export type WebDavUploadResult = {
@@ -38,6 +40,7 @@ export type WebDavUploadResult = {
   items?: WebDavUploadItem[];
   failed?: string[];
   timings?: string[];
+  catHashes?: Record<string, string>; // 各分项本次内容哈希，供下次上传做分项级去重
 };
 
 export type WebDavRestoreResult = {
@@ -181,8 +184,12 @@ export function webdavList(cfg: WebDavConfig): Promise<WebDavRemoteEntry[]> {
   return invoke<WebDavRemoteEntry[]>("webdav_list", { cfg });
 }
 
-export function webdavUpload(cfg: WebDavConfig, prefs: WebDavPrefsBlob): Promise<WebDavUploadResult> {
-  return invoke<WebDavUploadResult>("webdav_upload", { cfg, prefs });
+export function webdavUpload(
+  cfg: WebDavConfig,
+  prefs: WebDavPrefsBlob,
+  lastCatHashes: Record<string, string>,
+): Promise<WebDavUploadResult> {
+  return invoke<WebDavUploadResult>("webdav_upload", { cfg, prefs, lastCatHashes });
 }
 
 export function webdavRestore(cfg: WebDavConfig): Promise<WebDavRestoreResult> {

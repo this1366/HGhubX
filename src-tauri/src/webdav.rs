@@ -122,6 +122,12 @@ fn apply_auth(req: reqwest::RequestBuilder, cfg: &WebDavConfig) -> reqwest::Requ
     req.header(reqwest::header::AUTHORIZATION, format!("Basic {token}"))
 }
 
+/// 内容 SHA-256（hex）：复用已在依赖中的 ring（不新增 crate），供分项上传内容去重判定。
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    let d = ring::digest::digest(&ring::digest::SHA256, bytes);
+    d.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+}
+
 fn status_message(status: reqwest::StatusCode) -> String {
     if status.is_success() {
         return "ok".to_string();
@@ -249,6 +255,27 @@ pub async fn put(cfg: &WebDavConfig, path: &str, body: String) -> Result<u16, St
         return Err(format!("webdav:put_{s2}"));
     }
     Err(format!("webdav:put_{status}"))
+}
+
+/// MOVE 重命名/覆盖：先 `PUT` 到新临时名、再 MOVE 到权威名（Overwrite: T），
+/// 避免对权威 `latest` 直接做 DELETE→PUT 时「删了又写失败」的丢数据窗口。
+pub async fn move_overwrite(cfg: &WebDavConfig, from_path: &str, to_path: &str) -> Result<u16, String> {
+    let client = build_client(cfg)?;
+    let root = resolve_root(cfg)?;
+    let from = join_url(&root, from_path);
+    let to = join_url(&root, to_path);
+    let res = apply_auth(client.request(Method::from_bytes(b"MOVE").unwrap(), &from), cfg)
+        .header("Destination", &to)
+        .header("Overwrite", "T")
+        .send()
+        .await
+        .map_err(|e| format!("webdav:move_error:{e}"))?;
+    let status = res.status().as_u16();
+    if status < 400 {
+        Ok(status)
+    } else {
+        Err(format!("webdav:move_{status}"))
+    }
 }
 
 /// GET 远端文件文本。

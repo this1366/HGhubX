@@ -1,7 +1,7 @@
 // WebDAV 手动同步编排（仅 Android 调用）：捕获/合并本地 prefs、备份与原子回滚、互斥锁。
 // 关键原则：严格不改现有本地读写逻辑——只读 localStorage 现成键、写回时按主键+更新时间合并去重，
 // 历史进度取较新且不回退。源文件与 Cookie 的打包/应用在 Rust 侧完成。
-import { STORAGE_KEYS, readWebdavPayloadHash, writeWebdavPayloadHash } from "../../shared/storage/storage";
+import { STORAGE_KEYS, readWebdavPayloadHash, writeWebdavPayloadHash, readWebdavCatHashes, writeWebdavCatHashes } from "../../shared/storage/storage";
 import { api, logLine } from "../../shared/api/api";
 import type { PeerLibraryMergeInput } from "../../shared/model/accountData";
 import {
@@ -501,9 +501,11 @@ export async function uploadNow(input: {
   if (!acquire()) return { ok: false, message: "webdav.busy", updatedAt: 0 };
   const nowTs = Date.now();
   const cooldownMs = input.manual ? MANUAL_DEDUP_MS : UPLOAD_COOLDOWN_MS;
-  if (lastUploadOkAt > 0 && nowTs - lastUploadOkAt < cooldownMs) {
+  // P2-4：cooldown 基线取内存与持久 lastSyncAt 的较大值，WebView 重启后仍生效（避免冷启动立即上传）。
+  const lastOk = Math.max(lastUploadOkAt, readPublicConfig().lastSyncAt || 0);
+  if (lastOk > 0 && nowTs - lastOk < cooldownMs) {
     release();
-    return { ok: true, message: "webdav.cooldown", updatedAt: lastUploadOkAt, detail: { cooldown: true } };
+    return { ok: true, message: "webdav.cooldown", updatedAt: lastOk, detail: { cooldown: true } };
   }
   const withHistory = input.syncHistory !== false;
   const uTimings: string[] = [];
@@ -569,7 +571,7 @@ export async function uploadNow(input: {
       logWebdavTimings(uTimings);
       return { ok: true, message: "webdav.noChange", updatedAt: lastUploadOkAt };
     }
-    const res: WebDavUploadResult = await webdavUpload(cfg, prefs);
+    const res: WebDavUploadResult = await webdavUpload(cfg, prefs, readWebdavCatHashes());
     uTimings.push(`upload_rtt:${Math.round(performance.now() - tUp0)}ms`);
     if (Array.isArray(res.timings)) uTimings.push(...res.timings);
     logWebdavTimings(uTimings);
@@ -581,6 +583,8 @@ export async function uploadNow(input: {
     if (res.ok) {
       lastUploadOkAt = Date.now();
       if (payloadHash) writeWebdavPayloadHash(payloadHash);
+      // 持久化本次分项内容哈希表，下次仅重传变化的分项（sources/cookies 大头不反复重传）。
+      writeWebdavCatHashes(res.catHashes ?? {});
       writePublicConfig({ lastSyncAt: res.updatedAt, lastResult: "ok" });
       return {
         ok: true,
@@ -723,6 +727,28 @@ export async function restoreNow(input: {
     }
 
     writePublicConfig({ lastSyncAt: res.updatedAt, lastResult: "ok" });
+
+    // P1-3：恢复写入完成→基于恢复后的本地内容重算 combined 内容哈希并落库，
+    // 使下次无改动上传直接命中外层去重闸门→不再把刚恢复的内容回流再传一次（消除 restore 回流）。
+    try {
+      const withHistoryR = readPublicConfig().syncHistory !== false;
+      const rk: Record<string, string> = {};
+      for (const k of SYNCED_KEYS) {
+        let v = localStorage.getItem(k);
+        if (v != null && !withHistoryR && k === STORAGE_KEYS.sourceLibrary) v = stripHistoryKey(v);
+        if (v != null) rk[k] = v;
+      }
+      const rSnap = await api.sourceState().catch(() => null);
+      const rSrc = ((rSnap as { sources?: Array<{ id: string; version?: string; installedAt?: number }> } | null)?.sources) ?? [];
+      const rFingerprint = rSrc.map((s) => `${s.id}@${s.version ?? ""}@${s.installedAt ?? ""}`).sort().join(",");
+      const rDerived = { favorites: deriveFavorites(), history: withHistoryR ? deriveHistory() : {}, groups: deriveGroups() };
+      const rHash = await sha256Hex(JSON.stringify({ keys: rk, derived: rDerived, sourceFingerprint: rFingerprint }));
+      if (rHash) writeWebdavPayloadHash(rHash);
+      // 恢复改变了本地集合→清空分项哈希，下次若有真实改动由 Rust 全量重建分项表。
+      writeWebdavCatHashes({});
+    } catch {
+      /* 重算失败不影响恢复结果；下次上传退化为一次全量重建 */
+    }
 
     // 读取合并后分组数，供结果提示体现分组项状态。
     let groupCount: number | undefined;
