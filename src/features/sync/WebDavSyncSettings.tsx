@@ -146,17 +146,28 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
         : n === "groups" ? tr("webdav.catGroups")
         : n;
       const failed = r.detail?.failed ?? [];
+      const has = (n: number) => (r.message || "").includes(String(n)) || failed.some((f) => f.status === n);
       const label = r.ok
         ? r.message === "webdav.cooldown"
           ? tr("webdav.cooldown")
-          : tr("webdav.uploadDone") + (r.detail?.sourceCount != null ? ` · ${r.detail.sourceCount}` : "")
+          : r.message === "webdav.noChange"
+            ? tr("webdav.noChange")
+            : r.message === "webdav.emptyGuard"
+              ? tr("webdav.emptyGuard")
+              : tr("webdav.uploadDone") + (r.detail?.sourceCount != null ? ` · ${r.detail.sourceCount}` : "")
         : r.message === "webdav.busy"
           ? tr("webdav.busy")
           : r.message === "webdav.noUrl"
             ? tr("webdav.noUrl")
-            : failed.length
-              ? `${tr("webdav.partialFail")}: ${failed.map((f) => `${catLabel(f.name)}(${f.status || "?"})`).join(" ")}`
-              : tr("webdav.uploadFail");
+            : has(401)
+              ? tr("webdav.errUnauthorized")
+              : has(403)
+                ? tr("webdav.errForbidden")
+                : has(429)
+                  ? tr("webdav.errRateLimit")
+                  : failed.length
+                    ? `${tr("webdav.partialFail")}: ${failed.map((f) => `${catLabel(f.name)}(${f.status || "?"})`).join(" ")}`
+                    : tr("webdav.uploadFail");
       notify(label, r.ok);
     } finally {
       setBusy("");
@@ -195,7 +206,13 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
           ? tr("webdav.busy")
           : r.message === "webdav.noUrl"
             ? tr("webdav.noUrl")
-            : tr("webdav.restoreFail");
+            : (r.message || "").includes("401")
+              ? tr("webdav.errUnauthorized")
+              : (r.message || "").includes("403")
+                ? tr("webdav.errForbidden")
+                : (r.message || "").includes("429")
+                  ? tr("webdav.errRateLimit")
+                  : tr("webdav.restoreFail");
       notify(label, r.ok);
     } finally {
       setBusy("");
@@ -204,10 +221,25 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
 
   const fmtTime = (ms: number) =>
     ms > 0 ? new Date(ms).toLocaleString() : tr("webdav.neverSynced");
+  // 将持久化的 lastResult 状态码映射为可读中文（尤其 403/401/429 与去重/空库跳过）。
+  const resultLabel = (raw: string): string => {
+    if (raw === "webdav.noChange") return tr("webdav.noChange");
+    if (raw === "webdav.emptyGuard") return tr("webdav.emptyGuard");
+    if (raw === "webdav.busy") return tr("webdav.busy");
+    if (raw === "webdav.noUrl") return tr("webdav.noUrl");
+    if (raw === "webdav.authFail") return tr("webdav.authFail");
+    if (raw === "webdav.connFail") return tr("webdav.connFail");
+    if (raw.includes("401")) return tr("webdav.errUnauthorized");
+    if (raw.includes("403")) return tr("webdav.errForbidden");
+    if (raw.includes("429")) return tr("webdav.errRateLimit");
+    if (raw.startsWith("webdav.partialFail")) return tr("webdav.partialFail");
+    if (raw.startsWith("webdav.uploadFail")) return tr("webdav.uploadFail");
+    return raw;
+  };
   const statusText = lastResult
     ? lastResult === "ok"
       ? `${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)}`
-      : `${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)} · ${lastResult}`
+      : `${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)} · ${resultLabel(lastResult)}`
     : `${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)}`;
 
   return (

@@ -2466,6 +2466,11 @@
     "webdav.busy": "正在同步，请稍候…",
     "webdav.cooldown": "刚刚已同步，稍后再试",
     "webdav.noUrl": "请先填写服务器地址",
+    "webdav.noChange": "内容无变更，已跳过上传",
+    "webdav.emptyGuard": "本地暂无可备份数据，已跳过以防覆盖云端备份",
+    "webdav.errUnauthorized": "认证失败（401）：用户名或应用密码不正确",
+    "webdav.errForbidden": "无访问权限（403）：请确认远端目录已存在且有写权限（坚果云需先在网页端建好该目录并使用应用密码），或稍后重试",
+    "webdav.errRateLimit": "请求过于频繁（429），请稍后再试",
     "webdav.secureUnavailable": "当前设备不支持安全存储，仅 Android 端可用"
   }
 }

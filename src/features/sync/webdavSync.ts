@@ -1,7 +1,7 @@
 // WebDAV 手动同步编排（仅 Android 调用）：捕获/合并本地 prefs、备份与原子回滚、互斥锁。
 // 关键原则：严格不改现有本地读写逻辑——只读 localStorage 现成键、写回时按主键+更新时间合并去重，
 // 历史进度取较新且不回退。源文件与 Cookie 的打包/应用在 Rust 侧完成。
-import { STORAGE_KEYS } from "../../shared/storage/storage";
+import { STORAGE_KEYS, readWebdavPayloadHash, writeWebdavPayloadHash } from "../../shared/storage/storage";
 import { api, logLine } from "../../shared/api/api";
 import type { PeerLibraryMergeInput } from "../../shared/model/accountData";
 import {
@@ -50,6 +50,18 @@ function webdavDiag(event: string, fields?: Record<string, unknown>): void {
     void logLine(line);
   } catch {
     /* ignore */
+  }
+}
+
+// SHA-256（hex）：Web Crypto 可用时计算，供上传内容去重；不可用返回空串（则不走去重，避免误判）。
+async function sha256Hex(input: string): Promise<string> {
+  try {
+    const subtle = typeof crypto !== "undefined" ? crypto.subtle : undefined;
+    if (!subtle) return "";
+    const buf = await subtle.digest("SHA-256", new TextEncoder().encode(input));
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return "";
   }
 }
 
@@ -449,6 +461,27 @@ export async function uploadNow(input: {
       derived: { favorites: deriveFavorites(), history: withHistory ? deriveHistory() : {}, groups: deriveGroups() },
     };
 
+    // 去重与空库护栏依据：采集已安装源指纹（同步载荷仅含收藏/历史/分组/源/必要 Cookie；
+    // SYNCED_KEYS 为严格白名单，诊断日志、播放调试、缓存统计、临时失败状态天然不入包）。
+    const snap = await api.sourceState().catch(() => null);
+    const srcList = ((snap as { sources?: Array<{ id: string; version?: string; installedAt?: number }> } | null)?.sources) ?? [];
+    const sourceFingerprint = srcList.map((s) => `${s.id}@${s.version ?? ""}@${s.installedAt ?? ""}`).sort().join(",");
+    const derived = prefs.derived as { favorites: Record<string, unknown>; history: Record<string, unknown>; groups: { groups?: unknown[] } };
+    const countField = (rec: Record<string, unknown>, field: string) =>
+      Object.values(rec || {}).reduce<number>((n, entry) => {
+        const arr = (entry as Record<string, unknown> | undefined)?.[field];
+        return n + (Array.isArray(arr) ? arr.length : 0);
+      }, 0);
+    const favCount = countField(derived.favorites, "favs") + countField(derived.favorites, "postFavs") + countField(derived.favorites, "likes") + countField(derived.favorites, "follows");
+    const histCount = countField(derived.history, "history") + countField(derived.history, "localHistory");
+    const groupCount = Array.isArray(derived.groups?.groups) ? derived.groups.groups.length : 0;
+    // 空库防覆盖：本地无源且收藏/历史/分组均为空时，不上传，避免用空数据冲掉云端旧备份。
+    if (srcList.length === 0 && favCount === 0 && histCount === 0 && groupCount === 0) {
+      webdavDiag("abort", { reason: "emptyGuard" });
+      writePublicConfig({ lastResult: "webdav.emptyGuard" });
+      return { ok: true, message: "webdav.emptyGuard", updatedAt: lastUploadOkAt };
+    }
+
     const cfg = buildConfig(input);
     webdavDiag("start", { dir: cfg.remoteDir, history: withHistory, manual: !!input.manual, certs: cfg.allowInvalidCerts ? "trust-all" : "strict" });
     const tTest0 = performance.now();
@@ -462,6 +495,14 @@ export async function uploadNow(input: {
       return { ok: false, message: msg, updatedAt: 0 };
     }
     const tUp0 = performance.now();
+    // 内容哈希去重：与上次成功上传一致则跳过 PUT（省流量）；仅在连通性测试通过后进行，保证不会掩盖离线错误。
+    const payloadHash = await sha256Hex(JSON.stringify({ keys, derived, sourceFingerprint }));
+    if (payloadHash && payloadHash === readWebdavPayloadHash()) {
+      webdavDiag("skip", { reason: "noChange", hash: payloadHash.slice(0, 12) });
+      writePublicConfig({ lastResult: "webdav.noChange" });
+      logWebdavTimings(uTimings);
+      return { ok: true, message: "webdav.noChange", updatedAt: lastUploadOkAt };
+    }
     const res: WebDavUploadResult = await webdavUpload(cfg, prefs);
     uTimings.push(`upload_rtt:${Math.round(performance.now() - tUp0)}ms`);
     if (Array.isArray(res.timings)) uTimings.push(...res.timings);
@@ -473,6 +514,7 @@ export async function uploadNow(input: {
     const failedItems = (res.items || []).filter((i) => !i.ok).map((i) => ({ name: i.name, status: i.status }));
     if (res.ok) {
       lastUploadOkAt = Date.now();
+      if (payloadHash) writeWebdavPayloadHash(payloadHash);
       writePublicConfig({ lastSyncAt: res.updatedAt, lastResult: "ok" });
       return {
         ok: true,

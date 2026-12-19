@@ -2466,6 +2466,11 @@
     "webdav.busy": "正在同步，請稍候…",
     "webdav.cooldown": "剛剛已同步，稍後再試",
     "webdav.noUrl": "請先填寫伺服器位址",
+    "webdav.noChange": "內容無變更，已跳過上傳",
+    "webdav.emptyGuard": "本地暫無可備份資料，已跳過以防覆蓋雲端備份",
+    "webdav.errUnauthorized": "認證失敗（401）：使用者名稱或應用密碼不正確",
+    "webdav.errForbidden": "無存取權限（403）：請確認遠端目錄已存在且有寫入權限（鈦果雲需先在網頁端建好該目錄並使用應用密碼），或稍後重試",
+    "webdav.errRateLimit": "請求過於頻繁（429），請稍後再試",
     "webdav.secureUnavailable": "目前裝置不支援安全儲存，僅 Android 端可用"
   }
 }

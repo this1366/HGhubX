@@ -2466,6 +2466,11 @@
     "webdav.busy": "Sync in progress, please wait…",
     "webdav.cooldown": "Just synced, retry shortly",
     "webdav.noUrl": "Please enter the server URL first",
+    "webdav.noChange": "No changes detected, upload skipped",
+    "webdav.emptyGuard": "Nothing to back up locally; skipped to avoid overwriting cloud backup",
+    "webdav.errUnauthorized": "Unauthorized (401): wrong username or app password",
+    "webdav.errForbidden": "Forbidden (403): make sure the remote folder exists and is writable (for Nutstore, create the folder on the web first and use an app password), or retry later",
+    "webdav.errRateLimit": "Too many requests (429), please retry later",
     "webdav.secureUnavailable": "Secure storage is unavailable on this device; Android only"
   }
 }

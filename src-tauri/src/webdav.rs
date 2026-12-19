@@ -217,21 +217,38 @@ pub fn category_file_name(category: &str) -> String {
 const WEBDAV_BACKUP_PREFIX: &str = "HGhubX-Android-";
 
 /// PUT 一段 UTF-8 文本到远端文件。
+/// 坚果云等服务器拒绝用 PUT 覆盖已存在资源（返回 403）：首次 403 时先 DELETE 目标再重试一次，
+/// 以消除固定名分项文件反复上传时的 put_403；仅在 403 触发，不产生常规额外请求。
 pub async fn put(cfg: &WebDavConfig, path: &str, body: String) -> Result<u16, String> {
     let client = build_client(cfg)?;
     let root = resolve_root(cfg)?;
     let url = join_url(&root, path);
     let resp = apply_auth(client.put(&url), cfg)
         .header(reqwest::header::CONTENT_TYPE, "application/json; charset=utf-8")
-        .body(body)
+        .body(body.clone())
         .send()
         .await
         .map_err(|e| format!("webdav:put_error:{e}"))?;
     let status = resp.status().as_u16();
-    if status >= 400 {
-        return Err(format!("webdav:put_{status}"));
+    if status < 400 {
+        return Ok(status);
     }
-    Ok(status)
+    if status == 403 {
+        // 先删除同名旧资源再覆盖写；DELETE 失败也继续重试（部分服务器 DELETE 受限但覆盖已解锁）。
+        let _ = apply_auth(client.delete(&url), cfg).send().await;
+        let resp2 = apply_auth(client.put(&url), cfg)
+            .header(reqwest::header::CONTENT_TYPE, "application/json; charset=utf-8")
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| format!("webdav:put_error:{e}"))?;
+        let s2 = resp2.status().as_u16();
+        if s2 < 400 {
+            return Ok(s2);
+        }
+        return Err(format!("webdav:put_{s2}"));
+    }
+    Err(format!("webdav:put_{status}"))
 }
 
 /// GET 远端文件文本。

@@ -26,6 +26,7 @@ export const STORAGE_KEYS = {
   sourceCoverAspect: "hghubx_source_cover_aspect_v1",
   portraitDock: "hghubx_portrait_dock",
   playbackRate: "hghubx_playback_rate_v1",
+  webdavPayloadHash: "hghubx_webdav_payload_hash_v1",
 } as const;
 
 type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS];
@@ -350,6 +351,26 @@ export function writePlaybackRate(rate: number): void {
     localStorage.setItem(STORAGE_KEYS.playbackRate, JSON.stringify(safe));
   } catch {
     /* 隐私模式或存储受限时保持内存态生效 */
+  }
+}
+
+/** 读取上次成功上传的备份内容 SHA-256（去重用）；无记录或异常返回空串。 */
+export function readWebdavPayloadHash(): string {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.webdavPayloadHash);
+    return typeof raw === "string" && /^[0-9a-f]{64}$/.test(raw) ? raw : "";
+  } catch {
+    return "";
+  }
+}
+
+/** 写入成功上传的备份内容 SHA-256；存储异常静默忽略。 */
+export function writeWebdavPayloadHash(hash: string): void {
+  if (!/^[0-9a-f]{64}$/.test(hash)) return;
+  try {
+    localStorage.setItem(STORAGE_KEYS.webdavPayloadHash, JSON.stringify(hash));
+  } catch {
+    /* ignore */
   }
 }
 
