@@ -2,7 +2,7 @@ import { Button, SegmentedControl, Surface } from "../../shared/ui/ios/controls"
 import { Loader } from "../../shared/ui/ios/effects";
 import { lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type UIEvent } from "react";
 import { createPortal } from "react-dom";
-import { api, fmt, fmtTime, isMobile } from "../../shared/api/api";
+import { api, fmt, fmtTime, isAndroid, isMobile } from "../../shared/api/api";
 import type { Detail, Post } from "../../shared/api/types";
 import {
   detailEpisodeCount, favoriteWatchState, filterFavoriteVideoIds, formatWatchProgress, resolveResumeTarget,
@@ -666,16 +666,57 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     if (openingGlobalRef.current) return;
     openingGlobalRef.current = true;
     try {
-      if (entry.sourceId && entry.sourceId !== activeSource?.id) {
-        await api.sourceActivate(entry.sourceId).catch(() => {});
-        refreshSourceState();
+      // 非 Android（iOS/共享）：保持原有跨源打开行为不变。
+      if (!isAndroid) {
+        if (entry.sourceId && entry.sourceId !== activeSource?.id) {
+          await api.sourceActivate(entry.sourceId).catch(() => {});
+          refreshSourceState();
+        }
+        if (entry.kind === "post") push({ kind: "post", id: entry.id });
+        else push({ kind: "feed", videoIds: [entry.id], index: 0, title: entry.sourceName });
+        return;
       }
-      if (entry.kind === "post") push({ kind: "post", id: entry.id });
-      else push({ kind: "feed", videoIds: [entry.id], index: 0, title: entry.sourceName });
+      // 跨源记录：先后台/静默切换到目标源并确认激活成功，失败则安全提示且不落入“我的收藏”。
+      if (entry.sourceId && entry.sourceId !== activeSource?.id) {
+        try {
+          const snap = await api.sourceActivate(entry.sourceId);
+          if (snap && snap.activeSourceId && snap.activeSourceId !== entry.sourceId) {
+            toast(tr("settings.couldNotConnectThisTime"), "info");
+            return;
+          }
+          refreshSourceState();
+        } catch {
+          toast(tr("settings.couldNotConnectThisTime"), "info");
+          return;
+        }
+      }
+      if (entry.kind === "post") {
+        push({ kind: "post", id: entry.id });
+        return;
+      }
+      // 跨源观看历史：直接拉起播放器并按进度续播，并携带同源历史队列作为上下文。
+      if (entry.kind === "history") {
+        const resume = resolveResumeTarget(entry.detail, entry.row);
+        const sameSourceIds = (globalLib?.historyOthers ?? [])
+          .filter((e) => e.sourceId === entry.sourceId && e.detail)
+          .map((e) => e.id);
+        const videoIds = sameSourceIds.includes(entry.id) ? sameSourceIds : [entry.id];
+        const index = Math.max(0, videoIds.indexOf(entry.id));
+        push({
+          kind: "feed",
+          videoIds,
+          index,
+          title: tr("account.watchHistory"),
+          startEp: resume.startEp,
+          startTime: resume.startTime,
+        });
+        return;
+      }
+      push({ kind: "feed", videoIds: [entry.id], index: 0, title: entry.sourceName });
     } finally {
       openingGlobalRef.current = false;
     }
-  }, [activeSource?.id, refreshSourceState, push]);
+  }, [activeSource?.id, refreshSourceState, push, toast, globalLib]);
   const refreshFavorites = tab === "fav" && !showingPosts;
   const selectionMode = managing || selectedIds.length > 0;
 
