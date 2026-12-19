@@ -43,7 +43,7 @@ import { IBack, IBoltF, IBroom, IChevR, ICompress, IDesignSpec, IFileText, IFilm
 import { formatLocaleOptionSummary, getLocaleMeta, N_, tr, trDynamic, useLocale } from "../../shared/i18n";
 import LanguageSettings from "./LanguageSettings";
 import { SourceSelect } from "../../shared/ui/SourceSelect";
-import { matchSettingGroups, matchesPlaybackControlSearch, matchesWebdavSearch, SETTING_GROUP_TITLES, type SettingGroup } from "./settingsSearch";
+import { matchSettingGroups, matchesDiagnosticsSearch, matchesPlaybackControlSearch, matchesWebdavSearch, SETTING_GROUP_TITLES, type SettingGroup } from "./settingsSearch";
 
 const LinePicker = lazy(() => import("./LinePicker"));
 const ProxySettings = lazy(() => import("./ProxySettings"));
@@ -220,6 +220,17 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
   const [clearLogError, setClearLogError] = useState("");
   const clearLogBusy = useRef(false);
   const [diagnosing, setDiagnosing] = useState(false);
+  // 「诊断与日志」伸缩栏（仅 Android）：默认折叠，折叠态持久化（不搜改搜索命中时的强制展开）。
+  const DIAG_EXPAND_KEY = "***";
+  const [diagOpen, setDiagOpen] = useState(() => {
+    try { return localStorage.getItem(DIAG_EXPAND_KEY) === "1"; } catch { return false; }
+  });
+  const toggleDiag = () => setDiagOpen((v) => {
+    const n = !v;
+    try { localStorage.setItem(DIAG_EXPAND_KEY, n ? "1" : "0"); } catch { /* ignore */ }
+    return n;
+  });
+  const diagOpenEff = diagOpen || matchesDiagnosticsSearch(normalizedSearch);
   const [diagReport, setDiagReport] = useState<string | null>(null);
   const [copyingReport, setCopyingReport] = useState(false);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -1083,10 +1094,15 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               </div>
               <IChevR size={15} className="text-mut" />
             </Button>
-            <div className="ios-settings-subhead">
-              <IFileText size={14} aria-hidden="true" />
-              <span>{tr("settings.group.diagnostics")}</span>
-            </div>
+            {(() => {
+              const diagHead = (
+                <div className="ios-settings-subhead">
+                  <IFileText size={14} aria-hidden="true" />
+                  <span>{tr("settings.group.diagnostics")}</span>
+                </div>
+              );
+              const diagBody = (
+                <>
             {/* 打不开时先点这里：把 DNS / 代理 / HTTP 结果复制给维护者 */}
             <Button disabled={diagnosing} onClick={async () => {
               setDiagnosing(true);
@@ -1212,6 +1228,39 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
             {playbackLog.path && <SettingsDisclosure title={tr("settings.logStorageLocation")} icon={<IFileText size={16} />}>
               {playbackLog.path}
             </SettingsDisclosure>}
+                </>
+              );
+              if (!isAndroid) return (<>{diagHead}{diagBody}</>);
+              return (
+                <>
+                  <div
+                    className="ios-settings-row items-center"
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={diagOpenEff}
+                    onClick={toggleDiag}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleDiag(); } }}
+                    style={{ cursor: "pointer" }}
+                  >
+                    <span className="ios-setting-icon" aria-hidden="true"><IFileText size={16} /></span>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[14px] text-on">{tr("settings.group.diagnostics")}</div>
+                      <div className="text-[12px] text-mut truncate">{diagSummary}</div>
+                    </div>
+                    <span
+                      aria-hidden="true"
+                      className="text-mut"
+                      style={{ display: "inline-flex", flexShrink: 0, transition: "transform 240ms ease", transform: diagOpenEff ? "rotate(90deg)" : "rotate(0deg)" }}
+                    >
+                      <IChevR size={18} />
+                    </span>
+                  </div>
+                  <div style={{ display: "grid", gridTemplateRows: diagOpenEff ? "1fr" : "0fr", transition: "grid-template-rows 280ms ease" }}>
+                    <div style={{ minHeight: 0, overflow: "hidden" }}>{diagBody}</div>
+                  </div>
+                </>
+              );
+            })()}
             {isAndroid && (
               <Suspense fallback={null}>
                 <WebDavSyncSettings forceOpen={matchesWebdavSearch(normalizedSearch)} />

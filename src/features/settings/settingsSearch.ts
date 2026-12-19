@@ -280,3 +280,20 @@ export function matchesWebdavSearch(query: string): boolean {
     .join("\n").toLowerCase();
   return tokens.every((token) => labels.includes(token));
 }
+
+/** 移动端：查询命中「诊断与日志」或其子项（网络诊断/播放诊断日志/导出诊断日志/日志上限/清理日志）时自动展开该伸缩栏并定位（仅 Android）。 */
+export function matchesDiagnosticsSearch(query: string): boolean {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return false;
+  const labels = [
+    N_("settings.group.diagnostics"), N_("settings.networkDiagnostics"), N_("settings.runningDiagnostics"),
+    N_("settings.playbackDiagnosticLog"), N_("settings.exportDiagnosticLog"), N_("settings.logLimit"),
+    N_("settings.clearLogs"), N_("settings.logStorageLocation"), N_("settings.detailedLogsOn"), N_("settings.basicLogsOnly"),
+  ].map((k) => tr(k))
+    .concat([
+      "diagnostic", "diagnostics", "log", "logs",
+      "诊断", "日志", "网络诊断", "播放诊断", "导出诊断", "导出日志", "日志上限", "清理日志", "日志存储位置",
+    ])
+    .join("\n").toLowerCase();
+  return tokens.every((token) => labels.includes(token));
+}
