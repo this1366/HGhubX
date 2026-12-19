@@ -25,6 +25,7 @@ export const STORAGE_KEYS = {
   autoPip: "hghubx_auto_pip_v1",
   sourceCoverAspect: "hghubx_source_cover_aspect_v1",
   portraitDock: "hghubx_portrait_dock",
+  playbackRate: "hghubx_playback_rate_v1",
 } as const;
 
 type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS];
@@ -322,6 +323,31 @@ export function writePortraitDockPref(pref: PortraitDockPref): void {
     : (side === "left" ? 0 : 1);
   try {
     localStorage.setItem(STORAGE_KEYS.portraitDock, JSON.stringify({ side, xRatio }));
+  } catch {
+    /* 隐私模式或存储受限时保持内存态生效 */
+  }
+}
+
+/** 允许持久化的倍速白名单（与播放设置面板一致）；无效值一律兜底为 1。 */
+const PLAYBACK_RATES: readonly number[] = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+
+/** 读取持久化的播放倍速；无记录、损坏或非法值时回退 1。 */
+export function readPlaybackRate(): number {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.playbackRate);
+    if (raw == null) return 1;
+    const parsed = Number(JSON.parse(raw) as unknown);
+    return PLAYBACK_RATES.includes(parsed) ? parsed : 1;
+  } catch {
+    return 1;
+  }
+}
+
+/** 写入播放倍速；非白名单值兜底为 1，存储异常静默忽略（保持内存态）。 */
+export function writePlaybackRate(rate: number): void {
+  const safe = PLAYBACK_RATES.includes(rate) ? rate : 1;
+  try {
+    localStorage.setItem(STORAGE_KEYS.playbackRate, JSON.stringify(safe));
   } catch {
     /* 隐私模式或存储受限时保持内存态生效 */
   }

@@ -1,7 +1,7 @@
 import { Button } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { cover, isMobile } from "../../shared/api/api";
+import { cover, isAndroid, isMobile } from "../../shared/api/api";
 import { useAccount, useNavigationActions, usePlaybackAudio, usePlaybackChrome, usePreferences, useSourceState, useStickyToast, useToast } from "../../shared/model/store";
 import { Img, registerRotatedToastHost } from "../../shared/ui/ui";
 import { registerOverlayBack } from "../../shared/lib/back";
@@ -9,6 +9,7 @@ import { PlaybackLock, VideoSurface, createPlaybackClock, preloadHls, useMediaSe
 import { LandscapeBrightnessOverlay, LandscapeGestureHud, usePlaybackQuality } from "../playback/LandscapeGestureHud";
 import { useLandscapeGestures } from "../playback/useLandscapeGestures";
 import { computeFeedWindow, useFeedMediaCache } from "./feedCache";
+import { readPlaybackRate, writePlaybackRate } from "../../shared/storage/storage";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { sourceDisplayName } from "../../shared/model/sourceOrganization";
 import { useSourceOrganization } from "../../shared/model/useSourceOrganization";
@@ -110,7 +111,8 @@ export default function Feed({
   const [vsize, setVsize] = useState({ key: "", scope: "", w: 0, h: 0 });
   const [paused, setPaused] = useState(false);
   const [controlsLocked, setControlsLocked] = useState(false);
-  const [rate, setRate] = useState(1);
+  // 倍速：Android 冷启动从持久化存储恢复（仅手动切换/无效兜底时变更），其余平台维持原有内存态默认 1x。
+  const [rate, setRate] = useState<number>(() => (isAndroid ? readPlaybackRate() : 1));
   const [waiting, setWaiting] = useState(false);
   const [err, setErr] = useState("");
   const [panel, setPanel] = useState<FeedPanel>(null);
@@ -313,6 +315,8 @@ export default function Feed({
   useEffect(() => { videoRef.current?.volume(effectiveVolume); }, [effectiveVolume]);
   /* 倍速同步（长按 2x / 锁定 2x / 基准倍速） */
   useEffect(() => { videoRef.current?.rate(effRate); }, [effRate, playKey]);
+  // Android：任何基础倍速变更（面板/快捷键/快捷档位）都即时持久化，供杀进程重启后恢复；长按/锁定临时倍速属 effRate 不计入。
+  useEffect(() => { if (isAndroid) writePlaybackRate(rate); }, [rate]);
 
   /* 键盘（面板打开时仍保留播控与面板切换快捷键） */
   const canPlayMedia = capabilities.playback.hls || capabilities.playback.mp4;
