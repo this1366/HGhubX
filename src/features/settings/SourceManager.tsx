@@ -1118,17 +1118,24 @@ export default function SourceManager({
             </>
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[13px] font-semibold text-on">{tr("common.importSource")}</span>
-                <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-                  <Button variant="secondary" disabled={sourceActionsBusy} onClick={() => { setLanTarget(null); setLanOpen(true); }} className={`${SOURCE_ACTION} inline-flex items-center gap-1.5`}>{tr("lan.quickTransfer")}</Button>
-                  {isMobile && <Button variant="secondary" disabled={sourceActionsBusy} onClick={() => setScanOpen(true)} className={`${SOURCE_ACTION} inline-flex items-center gap-1.5`}><IScan size={14} /> {tr("source.scan")}</Button>}
+              <div className="flex min-w-0 flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[13px] font-semibold text-on">{tr("common.importSource")}</span>
                   {isAndroid ? (
-                    <Button variant="secondary" onClick={() => setWebdavOpen((v) => !v)} aria-expanded={webdavOpen} className={`${SOURCE_ACTION} inline-flex items-center gap-1.5`}><IGlobe size={14} /> {tr("webdav.title")}</Button>
+                    <div className="grid w-full grid-cols-2 gap-2">
+                      <Button variant="secondary" disabled={sourceActionsBusy} onClick={() => { setLanTarget(null); setLanOpen(true); }} className="min-h-11 w-full px-3 rounded-(--r-ctl) text-[13px] font-medium inline-flex items-center justify-center gap-1.5 pressable disabled:opacity-50">{tr("lan.quickTransfer")}</Button>
+                      {isMobile && <Button variant="secondary" disabled={sourceActionsBusy} onClick={() => setScanOpen(true)} className="min-h-11 w-full px-3 rounded-(--r-ctl) text-[13px] font-medium inline-flex items-center justify-center gap-1.5 pressable disabled:opacity-50"><IScan size={14} /> {tr("source.scan")}</Button>}
+                      <Button variant="secondary" onClick={() => setWebdavOpen((v) => !v)} aria-expanded={webdavOpen} className="min-h-11 w-full px-3 rounded-(--r-ctl) text-[13px] font-medium inline-flex items-center justify-center gap-1.5 pressable disabled:opacity-50"><IGlobe size={14} /> {tr("webdav.title")}</Button>
+                      <Button variant="secondary" disabled={sourceActionsBusy} onClick={() => fileRef.current?.click()} className="min-h-11 w-full px-3 rounded-(--r-ctl) text-[13px] font-medium inline-flex items-center justify-center gap-1.5 pressable disabled:opacity-50">{tr("source.file")}</Button>
+                    </div>
                   ) : (
-                    <Button variant="secondary" onClick={pasteClipboard} className={SOURCE_ACTION}>{tr("source.paste")}</Button>
+                    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+                      <Button variant="secondary" disabled={sourceActionsBusy} onClick={() => { setLanTarget(null); setLanOpen(true); }} className={`${SOURCE_ACTION} inline-flex items-center gap-1.5`}>{tr("lan.quickTransfer")}</Button>
+                      {isMobile && <Button variant="secondary" disabled={sourceActionsBusy} onClick={() => setScanOpen(true)} className={`${SOURCE_ACTION} inline-flex items-center gap-1.5`}><IScan size={14} /> {tr("source.scan")}</Button>}
+                      <Button variant="secondary" onClick={pasteClipboard} className={SOURCE_ACTION}>{tr("source.paste")}</Button>
+                      <Button variant="secondary" disabled={sourceActionsBusy} onClick={() => fileRef.current?.click()} className={SOURCE_ACTION}>{tr("source.file")}</Button>
+                    </div>
                   )}
-                  <Button variant="secondary" disabled={sourceActionsBusy} onClick={() => fileRef.current?.click()} className={SOURCE_ACTION}>{tr("source.file")}</Button>
                   <input ref={fileRef} type="file" accept=".json,.hgsrc,.txt" className="hidden" onChange={(e) => void onFilePick(e.target.files?.[0])} />
                 </div>
                 {isAndroid && webdavOpen && (
