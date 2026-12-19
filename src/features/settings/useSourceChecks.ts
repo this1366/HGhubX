@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { api, type InstalledSourceSummary } from "../../shared/api/api";
+import { useEffect, useState } from "react";
+import { api, isAndroid, type InstalledSourceSummary } from "../../shared/api/api";
 import { classifyApiError } from "../../shared/api/errorFormat";
 import { STORAGE_KEYS } from "../../shared/storage/storage";
 
@@ -62,64 +62,72 @@ export function sourceCheckFor(
   return entry?.version === source.version && entry.installedAt === source.installedAt ? entry : undefined;
 }
 
-export function useSourceChecks(open: boolean) {
-  const [checks, setChecks] = useState<ReadonlyMap<string, SourceCheck>>(() => new Map());
-  const results = useRef(new Map<string, SourceCheck>());
-  const loaded = useRef(false);
-  const storageReadable = useRef(true);
-  const [storageError, setStorageError] = useState(false);
-  const run = useRef<{ stopped: boolean } | null>(null);
-  const [checkingIds, setCheckingIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [busy, setBusy] = useState(false);
-  const [batch, setBatch] = useState<SourceCheckBatch | null>(null);
+/**
+ * 应用级长生命周期单例：托管「一键检测」批量作业，使其脱离弹窗生命周期。
+ * 仅在用户点击“停止检测”或全部完成时结束；重进弹窗时由 Hook 重新订阅以回填实时进度与结果。
+ * 跨平台共享同一实现，但“关闭弹窗是否中止”的行为在 Hook 层按 isAndroid 区分（非 Android 保留原有“关闭即停”）。
+ */
+class SourceCheckController {
+  private results = new Map<string, SourceCheck>();
+  private checking = new Set<string>();
+  private loaded = false;
+  private storageReadable = true;
+  private stopRequested = false;
+  private showBatch = false;
+  private listeners = new Set<() => void>();
+  progress: SourceCheckBatch | null = null;
+  running = false;
+  storageError = false;
 
-  const stop = () => {
-    if (!run.current || run.current.stopped) return;
-    run.current.stopped = true;
-    setBatch(previous => previous ? { ...previous, phase: "stopping" } : null);
-  };
+  subscribe(listener: () => void) {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+  private emit() { this.listeners.forEach((l) => l()); }
 
-  useEffect(() => {
-    if (!open) { stop(); return; }
-    if (loaded.current) return;
-    loaded.current = true;
+  getResults() { return this.results; }
+  getChecking() { return this.checking; }
+
+  ensureLoaded() {
+    if (this.loaded) return;
+    this.loaded = true;
     try {
-      results.current = readChecks();
-      setChecks(results.current);
+      this.results = readChecks();
+      this.storageError = false;
     } catch {
-      storageReadable.current = false;
-      setStorageError(true);
+      this.storageReadable = false;
+      this.storageError = true;
     }
-  }, [open]);
+    this.emit();
+  }
 
-  useEffect(() => {
-    const events = ["hg:source-changed", "hg:line-changed", "hg:proxy-changed"];
-    events.forEach(event => window.addEventListener(event, stop));
-    return () => {
-      if (run.current) run.current.stopped = true;
-      events.forEach(event => window.removeEventListener(event, stop));
-    };
-  }, []);
+  requestStop() {
+    if (!this.running || this.stopRequested) return;
+    this.stopRequested = true;
+    if (this.progress) this.progress = { ...this.progress, phase: "stopping" };
+    this.emit();
+  }
 
-  const start = async (
+  async start(
     selected: readonly InstalledSourceSummary[],
     installed: readonly InstalledSourceSummary[],
     showBatch: boolean,
-  ) => {
-    if (run.current || !selected.length) return;
-    const task = { stopped: false };
-    run.current = task;
-    setBusy(true);
-    const ids = new Set<string>();
+  ) {
+    // 禁止并发重复启动同批检测
+    if (this.running || !selected.length) return;
+    this.running = true;
+    this.stopRequested = false;
+    this.showBatch = showBatch;
     const progress: SourceCheckBatch = { done: 0, total: selected.length, passed: 0, phase: "running" };
-    setBatch(showBatch ? { ...progress } : null);
+    this.progress = showBatch ? { ...progress } : null;
+    this.emit();
     let nextIndex = 0;
 
     const worker = async () => {
-      while (!task.stopped && nextIndex < selected.length) {
+      while (!this.stopRequested && nextIndex < selected.length) {
         const source = selected[nextIndex++];
-        ids.add(source.id);
-        setCheckingIds(new Set(ids));
+        this.checking.add(source.id);
+        this.emit();
         const startTime = Date.now();
         let verdict: Pick<SourceCheck, "result" | "ms" | "itemCount" | "reason" | "reasonCode">;
         try {
@@ -139,40 +147,92 @@ export function useSourceChecks(open: boolean) {
           // An IPC error is not evidence that the upstream host is unreachable.
           verdict = { result: "failed", ms: Date.now() - startTime, itemCount: 0 };
         }
-        ids.delete(source.id);
-        setCheckingIds(new Set(ids));
-        if (task.stopped) return;
-        const next = new Map(results.current);
+        this.checking.delete(source.id);
+        if (this.stopRequested) { this.emit(); return; }
+        const next = new Map(this.results);
         next.set(source.id, { ...verdict, version: source.version, installedAt: source.installedAt, checkedAt: Date.now() });
-        results.current = next;
-        setChecks(next);
+        this.results = next;
         progress.done++;
         if (verdict.result === "passed") progress.passed++;
-        if (showBatch) setBatch({ ...progress });
+        if (showBatch) this.progress = { ...progress };
+        this.emit();
       }
     };
 
     try {
       await Promise.all(Array.from({ length: Math.min(MAX_IN_FLIGHT, selected.length) }, worker));
     } finally {
-      run.current = null;
-      setBusy(false);
-      if (showBatch) setBatch({ ...progress, phase: task.stopped ? "stopped" : "finished" });
-      if (progress.done > 0 && storageReadable.current) {
-        const entries = installed.flatMap(source => {
-          const entry = results.current.get(source.id);
+      this.running = false;
+      if (showBatch) this.progress = { ...progress, phase: this.stopRequested ? "stopped" : "finished" };
+      if (progress.done > 0 && this.storageReadable) {
+        const entries = installed.flatMap((source) => {
+          const entry = this.results.get(source.id);
           return entry && entry.version === source.version && entry.installedAt === source.installedAt
             ? [[source.id, entry] as const] : [];
         });
         try {
           localStorage.setItem(STORAGE_KEYS.sourceChecks, JSON.stringify({ version: 1, results: Object.fromEntries(entries) }));
-          setStorageError(false);
-        } catch { setStorageError(true); }
+          this.storageError = false;
+        } catch { this.storageError = true; }
       }
+      this.emit();
     }
+  }
+}
+
+const sourceCheckController = new SourceCheckController();
+
+/** 供非 Hook 上下文（如全局事件）安全停止。 */
+export function stopSourceChecks() {
+  sourceCheckController.requestStop();
+}
+
+export function useSourceChecks(open: boolean) {
+  const [, force] = useState(0);
+
+  // 订阅单例：任何进度/结果变化都会触发本组件重渲染，从而在重进弹窗时实时回填。
+  useEffect(() => {
+    const unsubscribe = sourceCheckController.subscribe(() => force((v) => v + 1));
+    return () => { unsubscribe(); };
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      sourceCheckController.ensureLoaded();
+    } else if (!isAndroid) {
+      // 非 Android：保留原有“关闭即停”行为
+      sourceCheckController.requestStop();
+    }
+  }, [open]);
+
+  // 切源/切线/代理变化时停止检测（跨平台安全行为）。
+  useEffect(() => {
+    const events = ["hg:source-changed", "hg:line-changed", "hg:proxy-changed"];
+    const onStop = () => sourceCheckController.requestStop();
+    events.forEach((event) => window.addEventListener(event, onStop));
+    return () => events.forEach((event) => window.removeEventListener(event, onStop));
+  }, []);
+
+  // 非 Android 卸载即停（与旧行为一致）；Android 作业由单例托管、不随弹窗卸载而中止。
+  useEffect(() => () => { if (!isAndroid) sourceCheckController.requestStop(); }, []);
+
+  const checks = sourceCheckController.getResults();
+  const batch = sourceCheckController.progress;
+  const busy = sourceCheckController.running;
+  const storageError = sourceCheckController.storageError;
+  const checkingIds = sourceCheckController.getChecking();
+
+  return {
+    start: (
+      selected: readonly InstalledSourceSummary[],
+      installed: readonly InstalledSourceSummary[],
+      showBatch: boolean,
+    ) => sourceCheckController.start(selected, installed, showBatch),
+    stop: () => sourceCheckController.requestStop(),
+    busy,
+    batch,
+    checkingIds,
+    resultFor: (source: InstalledSourceSummary) => sourceCheckFor(checks, source),
+    storageError,
   };
-
-  const resultFor = (source: InstalledSourceSummary) => sourceCheckFor(checks, source);
-
-  return { start, stop, busy, batch, checkingIds, resultFor, storageError };
 }
