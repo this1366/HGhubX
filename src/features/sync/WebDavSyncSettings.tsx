@@ -169,6 +169,8 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
                     ? `${tr("webdav.partialFail")}: ${failed.map((f) => `${catLabel(f.name)}(${f.status || "?"})`).join(" ")}`
                     : tr("webdav.uploadFail");
       notify(label, r.ok);
+      // 手动上传成功（含“无变更跳过”，证明连通与鉴权可用）→ 通知后台同步解除鉴权/网络退避。
+      if (r.ok) window.dispatchEvent(new Event("hg:webdav-synced"));
     } finally {
       setBusy("");
     }
