@@ -1396,3 +1396,17 @@ html.native-pip [data-hg-pip-target="1"] > video {
 .src-action-soft { border-color: transparent; box-shadow: none; background: var(--p-s2); }
 .src-badge-ver-soft { opacity: .55; font-weight: 500; }
 .src-import-empty:disabled { opacity: .4; }
+
+/* Android: 锁定「严格安全模式」卡片高度——首次展开时 strictSecurityReady 异步就绪会使副标题在两条不同长度文案间切换、换行数变化，进而顶动下方「局域网互联」。
+   将副标题约束为恒定 3 行块并垂直居中，使首次与后续展开高度完全一致（类仅在 isAndroid 时挂载，不影响 iOS/共享）。 */
+.strict-security-row { align-items: center; }
+.strict-security-row .ios-strict-security-subtitle {
+  min-height: 4.35em;
+  max-height: 4.35em;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.strict-security-row .ios-switch { flex-shrink: 0; }

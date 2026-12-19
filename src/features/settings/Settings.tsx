@@ -979,7 +979,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                 <ProxySettings />
               </Suspense>
             )}
-            <div className="ios-settings-row">
+            <div className={`ios-settings-row${isAndroid ? " strict-security-row" : ""}`}>
               <span className="ios-setting-icon"><ILockF size={15} /></span>
               <div className="flex-1 min-w-0">
                 <div className="text-[14px] text-on">{tr("settings.strictSecurityMode")}</div>
