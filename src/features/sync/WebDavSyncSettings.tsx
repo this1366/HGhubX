@@ -1,9 +1,9 @@
 // Android 端手动 WebDAV 同步设置面板（仅在「设置 → 存储与诊断」内、isAndroid 时渲染）。
 import { useEffect, useState } from "react";
-import { useToast, useAccount, useSourceState } from "../../shared/model/store";
+import { useAccount, useSourceState } from "../../shared/model/store";
 import { tr } from "../../shared/i18n";
 import { Button, Input } from "../../shared/ui/ios/controls";
-import { IGlobe, IEye, IEyeOff, IChevR } from "../../shared/ui/icons";
+import { IGlobe, IEye, IEyeOff, IChevR, ICheck, IInfo } from "../../shared/ui/icons";
 import {
   buildConfig,
   readPublicConfig,
@@ -17,7 +17,9 @@ import { restoreNow, uploadNow } from "./webdavSync";
 import { ensureAutoSyncStarted } from "./webdavAutoSync";
 
 export default function WebDavSyncSettings({ defaultExpanded }: { defaultExpanded?: boolean } = {}) {
-  const toast = useToast();
+  // WebDAV 专属反馈：组件内自绘浅色 Material 3 卡片（替代全应用共享的黑底 ToastHost，仅本 Android 组件生效）。
+  const [feedback, setFeedback] = useState<{ msg: string; ok: boolean; nonce: number } | null>(null);
+  const notify = (msg: string, ok: boolean) => setFeedback({ msg, ok, nonce: Date.now() });
   // 复用实时 store 的多源收藏合并（与 LAN 同步同一通路），用于恢复后刷新“我的”。
   const { mergePeerLibraries, mergePeerLibrary } = useAccount();
   const { sourceState, refreshSourceState } = useSourceState();
@@ -71,6 +73,14 @@ export default function WebDavSyncSettings({ defaultExpanded }: { defaultExpande
     ensureAutoSyncStarted();
   }, []);
 
+  // 反馈卡自动消失（成功短停、失败多停留便于阅读）；仅控制显隐，不改变触发逻辑。
+  useEffect(() => {
+    if (!feedback) return;
+    const ms = feedback.ok ? 2600 : 4200;
+    const id = window.setTimeout(() => setFeedback((cur) => (cur && cur.nonce === feedback.nonce ? null : cur)), ms);
+    return () => window.clearTimeout(id);
+  }, [feedback]);
+
   // “同步观看历史”开关：即时持久化，自动同步器下次触发即读取新值。
   const toggleSyncHistory = (v: boolean) => {
     setSyncHistory(v);
@@ -82,7 +92,7 @@ export default function WebDavSyncSettings({ defaultExpanded }: { defaultExpande
     try {
       writePublicConfig({ baseUrl: baseUrl.trim(), remoteDir: remoteDir.trim(), allowInvalidCerts: allowInvalid });
       const ok = secureSaveCredentials(username, password);
-      toast(ok ? tr("webdav.saved") : tr("webdav.secureUnavailable"), ok ? "ok" : "info");
+      notify(tr(ok ? "webdav.saved" : "webdav.secureUnavailable"), ok);
     } finally {
       setBusy("");
     }
@@ -93,20 +103,20 @@ export default function WebDavSyncSettings({ defaultExpanded }: { defaultExpande
     try {
       const eff = applyCurrentDraft();
       if (!eff.baseUrl) {
-        toast(tr("webdav.noUrl"), "info");
+        notify(tr("webdav.noUrl"), false);
         return;
       }
       const res = await webdavTest(buildConfig(eff));
-      toast(
+      notify(
         res.ok
           ? tr("webdav.testOk")
           : res.status === 401 || res.status === 403
             ? tr("webdav.authFail")
             : tr("webdav.connFail"),
-        res.ok ? "ok" : "info",
+        res.ok,
       );
     } catch (e) {
-      toast(String((e as Error)?.message || e) || tr("webdav.connFail"), "info");
+      notify(String((e as Error)?.message || e) || tr("webdav.connFail"), false);
     } finally {
       setBusy("");
     }
@@ -142,7 +152,7 @@ export default function WebDavSyncSettings({ defaultExpanded }: { defaultExpande
             : failed.length
               ? `${tr("webdav.partialFail")}: ${failed.map((f) => `${catLabel(f.name)}(${f.status || "?"})`).join(" ")}`
               : tr("webdav.uploadFail");
-      toast(label, r.ok ? "ok" : "info");
+      notify(label, r.ok);
     } finally {
       setBusy("");
     }
@@ -181,7 +191,7 @@ export default function WebDavSyncSettings({ defaultExpanded }: { defaultExpande
           : r.message === "webdav.noUrl"
             ? tr("webdav.noUrl")
             : tr("webdav.restoreFail");
-      toast(label, r.ok ? "ok" : "info");
+      notify(label, r.ok);
     } finally {
       setBusy("");
     }
@@ -391,6 +401,34 @@ export default function WebDavSyncSettings({ defaultExpanded }: { defaultExpande
             {busy === "restore" ? tr("webdav.restoring") : tr("webdav.restoreNow")}
           </Button>
         </div>
+
+        {/* WebDAV 浅色 M3 反馈卡：置于按钮区下方，不遮挡操作按钮与右侧控件，自动消失 */}
+        {feedback && (
+          <div
+            role="status"
+            aria-live="polite"
+            style={{
+              marginTop: 2,
+              display: "flex",
+              alignItems: "flex-start",
+              gap: 8,
+              padding: "10px 12px",
+              borderRadius: 14,
+              fontSize: 13,
+              lineHeight: 1.4,
+              // 浅色 tonal surface，主题无关，避免深色黑条；成功/失败仅做克制图标与边框区分
+              background: feedback.ok ? "#F1F8F4" : "#FDF4F3",
+              color: feedback.ok ? "#183A2A" : "#4A1D1B",
+              border: `1px solid ${feedback.ok ? "rgba(28,120,84,0.34)" : "rgba(180,70,60,0.38)"}`,
+              boxShadow: "0 1px 3px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.06)",
+            }}
+          >
+            <span style={{ flexShrink: 0, marginTop: 1, display: "inline-flex", color: feedback.ok ? "#1C7854" : "#B4463C" }}>
+              {feedback.ok ? <ICheck size={16} /> : <IInfo size={16} />}
+            </span>
+            <span style={{ minWidth: 0, wordBreak: "break-word" }}>{feedback.msg}</span>
+          </div>
+        )}
 
         {/* 最近同步：紧贴按钮区下方，左对齐统一间距 */}
         <div className="text-[12px] text-mut" style={{ marginTop: 2, textAlign: "left" }}>{statusText}</div>
