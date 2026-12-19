@@ -31,6 +31,28 @@ function logWebdavTimings(lines: string[]): void {
   }
 }
 
+// 脱敏：隐去 URL 内 userinfo、authorization/password/token 等凭据，压缩换行与长度，供诊断日志落盘。
+function redactWebdav(input: unknown): string {
+  return String(input ?? "")
+    .replace(/\/\/[^/@\s]*@/g, "//***@")
+    .replace(/((?:authorization|password|passwd|token)\s*[:=]\s*)\S+/gi, "$1***")
+    .replace(/[\r\n\t]+/g, " ")
+    .slice(0, 200);
+}
+
+// 上传阶段结构化诊断（[webdav] 前缀），覆盖开始/建目录测试/PUT 响应码/异常，避免失败时“静默无日志”。
+function webdavDiag(event: string, fields?: Record<string, unknown>): void {
+  try {
+    const parts = [`[webdav] upload ${event}`];
+    if (fields) for (const [k, v] of Object.entries(fields)) parts.push(`${k}=${redactWebdav(v)}`);
+    const line = parts.join(" ");
+    console.debug(line);
+    void logLine(line);
+  } catch {
+    /* ignore */
+  }
+}
+
 const SYNCED_KEYS: string[] = [
   STORAGE_KEYS.sourceLibrary,
   STORAGE_KEYS.sourceOrganization,
@@ -408,9 +430,10 @@ export async function uploadNow(input: {
     return { ok: true, message: "webdav.cooldown", updatedAt: lastUploadOkAt, detail: { cooldown: true } };
   }
   const withHistory = input.syncHistory !== false;
+  const uTimings: string[] = [];
   try {
-    if (!secureAvailable()) return { ok: false, message: "webdav.secureUnavailable", updatedAt: 0 };
-    if (!input.baseUrl.trim()) return { ok: false, message: "webdav.noUrl", updatedAt: 0 };
+    if (!secureAvailable()) { webdavDiag("abort", { reason: "secureUnavailable" }); return { ok: false, message: "webdav.secureUnavailable", updatedAt: 0 }; }
+    if (!input.baseUrl.trim()) { webdavDiag("abort", { reason: "noUrl" }); return { ok: false, message: "webdav.noUrl", updatedAt: 0 }; }
 
     const keys: Record<string, string> = {};
     for (const k of SYNCED_KEYS) {
@@ -427,13 +450,15 @@ export async function uploadNow(input: {
     };
 
     const cfg = buildConfig(input);
-    const uTimings: string[] = [];
+    webdavDiag("start", { dir: cfg.remoteDir, history: withHistory, manual: !!input.manual, certs: cfg.allowInvalidCerts ? "trust-all" : "strict" });
     const tTest0 = performance.now();
     const test = await webdavTest(cfg);
     uTimings.push(`test:${Math.round(performance.now() - tTest0)}ms`);
+    webdavDiag("test", { ok: test.ok, status: test.status, reason: test.message });
     if (!test.ok) {
       const msg = test.status === 401 || test.status === 403 ? "webdav.authFail" : "webdav.connFail";
       writePublicConfig({ lastResult: msg });
+      logWebdavTimings(uTimings);
       return { ok: false, message: msg, updatedAt: 0 };
     }
     const tUp0 = performance.now();
@@ -441,6 +466,10 @@ export async function uploadNow(input: {
     uTimings.push(`upload_rtt:${Math.round(performance.now() - tUp0)}ms`);
     if (Array.isArray(res.timings)) uTimings.push(...res.timings);
     logWebdavTimings(uTimings);
+    webdavDiag("put", {
+      ok: res.ok, fileName: res.fileName, source: res.sourceCount, cookie: res.cookieCount, bytes: res.bytes,
+      items: (res.items || []).map((i) => `${i.name}:${i.ok ? "ok" : `code=${i.status} err=${redactWebdav(i.error)}`}`).join(" "),
+    });
     const failedItems = (res.items || []).filter((i) => !i.ok).map((i) => ({ name: i.name, status: i.status }));
     if (res.ok) {
       lastUploadOkAt = Date.now();
@@ -467,6 +496,8 @@ export async function uploadNow(input: {
   } catch (e) {
     const msg = String((e as Error)?.message || e || "webdav.uploadFail");
     writePublicConfig({ lastResult: msg });
+    webdavDiag("error", { type: (e as Error)?.name || "Error", message: redactWebdav(msg) });
+    logWebdavTimings(uTimings);
     return { ok: false, message: msg, updatedAt: 0 };
   } finally {
     release();
