@@ -97,7 +97,7 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
     try {
       writePublicConfig({ baseUrl: baseUrl.trim(), remoteDir: remoteDir.trim(), allowInvalidCerts: allowInvalid });
       const ok = secureSaveCredentials(username, password);
-      notify(tr(ok ? "webdav.saved" : "webdav.secureUnavailable"), ok);
+      notify(ok ? tr("webdav.saved") : tr("webdav.secureUnavailable"), ok);
     } finally {
       setBusy("");
     }
