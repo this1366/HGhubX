@@ -1,6 +1,6 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { PlaybackClock, VideoHandle } from "../playback";
-import { stepPlaybackRate } from "../playback/playbackRates";
+import { stepPlaybackRate, formatPlaybackRate } from "../playback/playbackRates";
 import { getFullscreenElement } from "../../shared/lib/fullscreen";
 import { getPortraitDockSnapshot, isDesktopPortraitDockSupported, togglePortraitDock } from "../../shared/model/portraitDock";
 import type { Toast } from "../../shared/model/store";
@@ -195,7 +195,7 @@ export function useFeedKeyboard(args: FeedKeyboardArgs) {
         const next = stepPlaybackRate(s.effRate, key === "]" ? 1 : -1);
         s.setRate(next);
         s.videoRef.current?.rate(next);
-        s.toast(tr("feed.speedXWithValue", next), "info", "playback-hint");
+        s.toast(tr("feed.speedXWithValue", formatPlaybackRate(next)), "info", "playback-hint");
         return;
       }
 

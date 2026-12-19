@@ -3,7 +3,7 @@ import { Button, SegmentedControl } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
 import { fmtTime } from "../../shared/api/api";
 import { PlaybackProgress, PlaybackTime, type PlaybackClock, type VideoHandle } from "../playback";
-import { nextQuickRate } from "../playback/playbackRates";
+import { nextQuickRate, formatPlaybackRate } from "../playback/playbackRates";
 import { IBoltF, IMore, IPauseF, IPlayF, IVol, IVolMute } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { DuoSeatedDeckContext } from "./fsIdle";
@@ -138,7 +138,7 @@ export function DuoSeatedDeck({
                 </Button>
                 <Button type="button" aria-label={tr("feed.rewind10Seconds")} onClick={() => seekBy(-10)} className="duo-seated-btn pressable">-10s</Button>
                 <Button type="button" aria-label={tr("feed.forward10Seconds")} onClick={() => seekBy(10)} className="duo-seated-btn pressable">+10s</Button>
-                <Button type="button" aria-label={tr("feed.switchSpeedCurrentX", effRate)}
+                <Button type="button" aria-label={tr("feed.switchSpeedCurrentX", formatPlaybackRate(effRate))}
                   onClick={() => {
                     onUnlockSpeed();
                     const next = nextQuickRate(effRate);
@@ -146,7 +146,7 @@ export function DuoSeatedDeck({
                     videoRef.current?.rate(next);
                   }}
                   className={`duo-seated-btn pressable ${effRate !== 1 ? "is-active" : ""}`}>
-                  <IBoltF size={12} />{effRate}x
+                  <IBoltF size={12} />{formatPlaybackRate(effRate)}x
                 </Button>
                 <Button type="button" aria-label={muted ? tr("feed.unmute") : tr("common.mute")} aria-pressed={muted}
                   onClick={() => setMuted(!muted)} className="duo-seated-btn pressable">

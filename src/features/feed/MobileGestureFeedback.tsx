@@ -2,6 +2,7 @@ import { tr } from "../../shared/i18n";
 import { IChevronUp, IChevR, ILockF } from "../../shared/ui/icons";
 import { Button } from "../../shared/ui/ios/controls";
 import type { MobileGestureCue } from "./mobileHold";
+import { formatPlaybackRate } from "../playback/playbackRates";
 
 export default function MobileGestureFeedback({ cue, lockedRate, onUnlock }: {
   cue: MobileGestureCue | null;
@@ -21,7 +22,7 @@ export default function MobileGestureFeedback({ cue, lockedRate, onUnlock }: {
         <div data-speed-lock-target data-armed={cue.armed} className="mobile-speed-pill" role="status"
           aria-label={`${tr("feed.temporaryXSpeed", cue.rate)} · ${cue.armed ? tr("feed.releaseToLock") : tr("feed.slideUpToLock")}`}>
           {!cue.armed && <IChevR size={14} className={`rotate-180 ${!cue.canDecrease ? "opacity-30" : ""}`} />}
-          <span className="mobile-speed-pick">{cue.rate}×</span>
+          <span className="mobile-speed-pick">{formatPlaybackRate(cue.rate)}×</span>
           {!cue.armed && <IChevR size={14} className={!cue.canIncrease ? "opacity-30" : ""} />}
           <span className="mobile-speed-lock-caption">
             {cue.armed ? <ILockF size={14} /> : <IChevronUp size={14} />}
@@ -31,7 +32,7 @@ export default function MobileGestureFeedback({ cue, lockedRate, onUnlock }: {
       ) : (
         <Button data-speed-lock-active className="mobile-speed-pill mobile-speed-lock-active mobile-idle-chrome"
           aria-label={tr("feed.unlockPlaybackSpeed")} onClick={onUnlock}>
-          <ILockF size={15} /><span className="mobile-speed-pick">{lockedRate}×</span>
+          <ILockF size={15} /><span className="mobile-speed-pick">{formatPlaybackRate(lockedRate)}×</span>
         </Button>
       )}
     </div>}

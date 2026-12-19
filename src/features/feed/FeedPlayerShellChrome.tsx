@@ -10,7 +10,7 @@ import { Sheet } from "../../shared/ui/ui";
 import { registerOverlayBack } from "../../shared/lib/back";
 import { useViewportLayout } from "../../shared/lib/viewportLayout";
 import { PlaybackProgress, PlaybackTime, PlayerControls, type PlaybackClock, type VideoHandle } from "../playback";
-import { nextQuickRate } from "../playback/playbackRates";
+import { nextQuickRate, formatPlaybackRate } from "../playback/playbackRates";
 import type { FeedMeta } from "./useFeedActions";
 import type { FeedPanel } from "./useFeedViewport";
 import { PlaybackSettingsPanel } from "./PlaybackSettingsPanel";
@@ -497,7 +497,7 @@ export function FeedPlayerShellChrome({
                 </Button>
               )}
               {!isHidden("rate") && <Button
-                aria-label={tr("feed.switchSpeedCurrentX", effRate)}
+                aria-label={tr("feed.switchSpeedCurrentX", formatPlaybackRate(effRate))}
                 onClick={() => {
                   onUnlockSpeed();
                   const next = nextQuickRate(effRate);
@@ -505,7 +505,7 @@ export function FeedPlayerShellChrome({
                   videoRef.current?.rate(next);
                 }}
                 className={`mobile-fs-pill shrink-0 flex items-center gap-1 px-3 h-9 rounded-full text-[13px] font-bold pressable ${effRate !== 1 ? "bg-white text-[#191919]" : "hg-chip hg-ink-2"}`}>
-                <IBoltF size={12} />{effRate}x
+                <IBoltF size={12} />{formatPlaybackRate(effRate)}x
               </Button>}
               {!isHidden("fullscreen") && <Button onClick={exitFs} aria-label={tr("feed.exitFullscreen")}
                 className="mobile-fs-exit mobile-fs-btn hg-chip shrink-0 w-9 h-9 rounded-full flex items-center justify-center pressable">

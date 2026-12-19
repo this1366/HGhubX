@@ -8,6 +8,7 @@ import {
 import { tr } from "../../shared/i18n";
 import { triggerHaptic } from "../../shared/lib/haptics";
 import type { ResolvedQualityOption } from "../playback/qualityPolicy";
+import { formatPlaybackRate } from "../playback/playbackRates";
 import { LanHandoffIcon } from "../settings/lan/lanIcons";
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
@@ -268,8 +269,8 @@ export function PlaybackSettingsPanel({
                 {RATES.map(value => (
                   <Button key={value} type="button"
                     className={`playback-rate-pill pressable${rate === value ? " is-active" : ""}`}
-                    aria-pressed={rate === value} aria-label={tr("feed.speedX", value)} onClick={() => onRate(value)}>
-                    {value}×
+                    aria-pressed={rate === value} aria-label={tr("feed.speedX", formatPlaybackRate(value))} onClick={() => onRate(value)}>
+                    {formatPlaybackRate(value)}×
                   </Button>
                 ))}
               </div>

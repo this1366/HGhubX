@@ -1,4 +1,14 @@
+import { isAndroid } from "../../shared/api/api";
+
 export const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
+
+/** 仅展示用的倍速文本格式化（不改底层数值）：Android 下将 2/3 显示为 2.0/3.0，其余及非 Android 保持原样。 */
+export function formatPlaybackRate(value: number): string {
+  if (!isAndroid) return String(value);
+  if (value === 2) return "2.0";
+  if (value === 3) return "3.0";
+  return String(value);
+}
 
 export const QUICK_CYCLE_RATES = [1, 1.25, 1.5, 2, 3] as const;
 
