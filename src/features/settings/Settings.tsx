@@ -43,7 +43,7 @@ import { IBack, IBoltF, IBroom, IChevR, ICompress, IDesignSpec, IFileText, IFilm
 import { formatLocaleOptionSummary, getLocaleMeta, N_, tr, trDynamic, useLocale } from "../../shared/i18n";
 import LanguageSettings from "./LanguageSettings";
 import { SourceSelect } from "../../shared/ui/SourceSelect";
-import { matchSettingGroups, matchesPlaybackControlSearch, SETTING_GROUP_TITLES, type SettingGroup } from "./settingsSearch";
+import { matchSettingGroups, matchesPlaybackControlSearch, matchesWebdavSearch, SETTING_GROUP_TITLES, type SettingGroup } from "./settingsSearch";
 
 const LinePicker = lazy(() => import("./LinePicker"));
 const ProxySettings = lazy(() => import("./ProxySettings"));
@@ -1214,7 +1214,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
             </SettingsDisclosure>}
             {isAndroid && (
               <Suspense fallback={null}>
-                <WebDavSyncSettings />
+                <WebDavSyncSettings forceOpen={matchesWebdavSearch(normalizedSearch)} />
               </Suspense>
             )}
           </>)}

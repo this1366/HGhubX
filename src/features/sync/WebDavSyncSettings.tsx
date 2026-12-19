@@ -16,7 +16,7 @@ import {
 import { restoreNow, uploadNow } from "./webdavSync";
 import { ensureAutoSyncStarted } from "./webdavAutoSync";
 
-export default function WebDavSyncSettings({ defaultExpanded }: { defaultExpanded?: boolean } = {}) {
+export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { defaultExpanded?: boolean; forceOpen?: boolean } = {}) {
   // WebDAV 专属反馈：组件内自绘浅色 Material 3 卡片（替代全应用共享的黑底 ToastHost，仅本 Android 组件生效）。
   const [feedback, setFeedback] = useState<{ msg: string; ok: boolean; nonce: number } | null>(null);
   const notify = (msg: string, ok: boolean) => setFeedback({ msg, ok, nonce: Date.now() });
@@ -39,9 +39,14 @@ export default function WebDavSyncSettings({ defaultExpanded }: { defaultExpande
   // WebDAV 区块折叠/展开：默认折叠，选择持久化（不影响草稿与同步状态）。
   const EXPAND_KEY = "hghubx_w…ded";
   const [expanded, setExpanded] = useState(() => {
+    if (forceOpen) return true;
     if (typeof defaultExpanded === "boolean") return defaultExpanded;
     try { return localStorage.getItem(EXPAND_KEY) === "1"; } catch { return false; }
   });
+  // 搜索命中时实时展开（不改折叠持久化与手动切换）。
+  useEffect(() => {
+    if (forceOpen) setExpanded(true);
+  }, [forceOpen]);
   const toggleExpanded = () => setExpanded((v) => {
     const n = !v;
     try { localStorage.setItem(EXPAND_KEY, n ? "1" : "0"); } catch { /* ignore */ }

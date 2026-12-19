@@ -113,8 +113,27 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
       N_("settings.logLimit"),
       N_("settings.clearLogs"),
       N_("settings.logStorageLocation"),
+      // WebDAV（仅 Android，位于存储与诊断）
+      N_("webdav.title"),
+      N_("webdav.desc"),
+      N_("webdav.serverUrl"),
+      N_("webdav.remoteDir"),
+      N_("webdav.username"),
+      N_("webdav.password"),
+      N_("webdav.allowInvalidCerts"),
+      N_("webdav.syncHistory"),
+      N_("webdav.save"),
+      N_("webdav.testConnection"),
+      N_("webdav.uploadNow"),
+      N_("webdav.restoreNow"),
+      N_("webdav.lastSync"),
     ],
-    raw: ["DNS", "HTTP", "Cookie", "Cookies"],
+    raw: [
+      "DNS", "HTTP", "Cookie", "Cookies",
+      // WebDAV 别名（大小写/中英文）
+      "webdav", "dav", "backup", "restore", "sync",
+      "备份", "恢复", "同步", "观看历史", "自签证书", "远端目录", "服务器地址", "合并",
+    ],
   },
   about: {
     localized: [
@@ -241,5 +260,23 @@ export function matchesPlaybackControlSearch(query: string): boolean {
     ...PLAYBACK_BUTTONS.map((button) => tr(button.label)),
     ...PLAYBACK_BUTTONS.map((button) => tr(button.hint)),
   ].join("\n").toLowerCase();
+  return tokens.every((token) => labels.includes(token));
+}
+
+/** 移动端：查询命中「WebDAV」子项（仅 Android、存储与诊断内）时应自动展开 WebDAV 伸缩卡片并定位。 */
+export function matchesWebdavSearch(query: string): boolean {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return false;
+  const labels = [
+    N_("webdav.title"), N_("webdav.desc"), N_("webdav.serverUrl"), N_("webdav.remoteDir"),
+    N_("webdav.username"), N_("webdav.password"), N_("webdav.allowInvalidCerts"), N_("webdav.syncHistory"),
+    N_("webdav.save"), N_("webdav.testConnection"), N_("webdav.uploadNow"), N_("webdav.restoreNow"),
+    N_("webdav.lastSync"),
+  ].map((k) => tr(k))
+    .concat([
+      "webdav", "dav", "backup", "restore", "sync",
+      "备份", "恢复", "同步", "观看历史", "自签证书", "远端目录", "服务器地址", "合并",
+    ])
+    .join("\n").toLowerCase();
   return tokens.every((token) => labels.includes(token));
 }
