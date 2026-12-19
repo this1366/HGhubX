@@ -1296,3 +1296,22 @@ html.theme-md3 .ios-button-primary.src-import-empty:disabled { opacity: .4; }
   }
   html.theme-md3 .ios-settings-fields > .diag-sync-panel:not(:last-child) { border-bottom: 0; }
 }
+
+@layer utilities {
+  /* 设置->播放：「播放控件」外层是 fields 子节点但为透明容器，其头部行（.ios-playback-controls-toggle）非 .ios-settings-fields>.ios-settings-row 直选目标，未获得同组 sibling（视频源/跳过片头片尾/启动时静音）的 M3 卡片样式，视觉上呈「裸行」。此处显式对齐：浅灰底 surface-container-low、extra-small 4 圆角、56 最小高、12/16 内边距、gap 16，与同组行一致；容器与 fields gap 2px、内部 flex gap 2px 保持不变，垂直节奏与 sibling 相同。展开态内部分段列表（heading + 按钮行 + actions）样式沿用原规则，交互与搜索索引不受影响。 */
+  html.theme-md3 .playback-control-settings > .ios-playback-controls-toggle {
+    min-height: 56px;
+    padding: 12px 16px;
+    gap: 16px;
+    background-color: var(--md-sys-color-surface-container-low, var(--p-s1));
+    border: 0;
+    border-radius: var(--md-sys-shape-corner-extra-small, 4px);
+    box-shadow: none;
+    overflow: hidden;
+  }
+  html.theme-md3 .playback-control-settings > .ios-playback-controls-toggle:focus-visible {
+    outline: 2px solid var(--md-sys-color-primary, var(--p-primary));
+    outline-offset: -2px;
+    border-radius: var(--md-sys-shape-corner-extra-small, 4px);
+  }
+}
