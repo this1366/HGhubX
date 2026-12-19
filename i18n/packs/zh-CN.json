@@ -1713,7 +1713,7 @@
     "settings.siteCookiesEmpty": "尚未保存站点 Cookie",
     "settings.siteCookiesSummary": "{0} 个视频源 · {1} 条 Cookie",
     "settings.skipIntro": "跳过片头",
-    "settings.skipIntroOutro": "跳过片头片尾",
+    "settings.skipIntroOutro": "跳过头尾",
     "settings.skipOutro": "跳过片尾",
     "settings.softlyExtendsVideoColorsIntoBlack": "画面颜色会轻微扩散到黑边，关闭可省电",
     "settings.sourceAlias": "备注名",

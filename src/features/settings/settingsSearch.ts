@@ -55,6 +55,7 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
   playback: {
     localized: [
       N_("settings.group.playback"),
+      N_("settings.skipIntroOutro"),
       N_("settings.muteOnStartup"),
       N_("common.mute"),
       N_("feed.preferHd"),
