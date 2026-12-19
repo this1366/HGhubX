@@ -100,7 +100,6 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
   storage: {
     localized: [
       N_("settings.group.storage"),
-      N_("settings.localLibrary"),
       N_("settings.cacheLimit"),
       N_("settings.clearCache"),
       N_("settings.siteCookies"),

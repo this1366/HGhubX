@@ -1654,7 +1654,6 @@
     "settings.languagePack": "语言包",
     "settings.light": "浅色",
     "settings.light2": "轻",
-    "settings.localLibrary": "本地片库",
     "settings.logLimit": "日志上限",
     "settings.logLimitSetTo": "日志上限已设为 {0}",
     "settings.logLimitSetToUnlimited": "日志上限已设为无上限",
