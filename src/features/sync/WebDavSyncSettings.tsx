@@ -48,7 +48,23 @@ export default function WebDavSyncSettings({ defaultExpanded }: { defaultExpande
 
   const secureOk = secureAvailable();
   const disabled = busy !== "" || !secureOk;
-  const scope = { baseUrl, remoteDir, allowInvalidCerts: allowInvalid };
+
+  // 点击测试/上传/恢复前调用：将当前输入框草稿（服务器/目录/账号/密码/两个开关）
+  // 先 trim、非空则走现有加密/公共存储落盘，返回已生效配置。修复"未点保存就读到旧/空凭据"。
+  const applyCurrentDraft = () => {
+    const cur = readPublicConfig();
+    const b = baseUrl.trim();
+    const rd = remoteDir.trim();
+    const eff = { baseUrl: b || cur.baseUrl, remoteDir: rd || cur.remoteDir, allowInvalidCerts: allowInvalid };
+    writePublicConfig({
+      baseUrl: eff.baseUrl,
+      remoteDir: eff.remoteDir,
+      allowInvalidCerts: allowInvalid,
+      syncHistory,
+    });
+    if (secureAvailable()) secureSaveCredentials(username, password);
+    return eff;
+  };
 
   // 启动 Android 后台自动同步调度（模块级单例，重复调用安全）。
   useEffect(() => {
@@ -75,7 +91,12 @@ export default function WebDavSyncSettings({ defaultExpanded }: { defaultExpande
   const test = async () => {
     setBusy("test");
     try {
-      const res = await webdavTest(buildConfig(scope));
+      const eff = applyCurrentDraft();
+      if (!eff.baseUrl) {
+        toast(tr("webdav.noUrl"), "info");
+        return;
+      }
+      const res = await webdavTest(buildConfig(eff));
       toast(
         res.ok
           ? tr("webdav.testOk")
@@ -100,7 +121,7 @@ export default function WebDavSyncSettings({ defaultExpanded }: { defaultExpande
   const doUpload = async () => {
     setBusy("upload");
     try {
-      const r = await uploadNow({ ...scope, syncHistory: true, manual: true });
+      const r = await uploadNow({ ...applyCurrentDraft(), syncHistory: true, manual: true });
       refreshStatus();
       const catLabel = (n: string) =>
         n === "favorites" ? tr("webdav.catFavorites")
@@ -133,7 +154,7 @@ export default function WebDavSyncSettings({ defaultExpanded }: { defaultExpande
       const installedIds =
         sourceState && sourceState !== "unsupported" ? sourceState.sources.map((s) => s.id) : undefined;
       const r = await restoreNow({
-        ...scope,
+        ...applyCurrentDraft(),
         applyFavorites: (buckets) => {
           try {
             mergePeerLibraries(buckets, installedIds, undefined);
