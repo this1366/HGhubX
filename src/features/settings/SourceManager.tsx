@@ -66,7 +66,7 @@ const SourceBatchRow = memo(function SourceBatchRow({
       <div className="flex-1 min-w-0">
         <div className="src-card-title-row">
           <span className="src-card-name" title={displayName !== src.name ? src.name : undefined}>{displayName}</span>
-          <span className="src-badge src-badge-ver">v{src.version}</span>
+          <span className={`src-badge src-badge-ver${VER_BADGE_SOFT}`}>v{src.version}</span>
           {src.active && (
             <span className="src-badge src-badge-active">
               <ICheck size={11} strokeWidth={2.4} /> {tr("common.active")}
@@ -141,7 +141,9 @@ type OrganizationView =
   | { kind: "source"; id: string; name: string }
   | { kind: "siteAccess"; id: string; name: string }
   | { kind: "share"; name: string; url: string };
-const SOURCE_ACTION = isMobile ? "min-h-11 text-[13px] font-medium" : "min-h-[38px] text-[13px] font-medium";
+const SOURCE_ACTION = `${isMobile ? "min-h-11 text-[13px] font-medium" : "min-h-[38px] text-[13px] font-medium"}${isAndroid ? " src-action-soft" : ""}`;
+// Android 专用：版本徽标降为低对比次要层，避免“v123”孤立数字抢眼。
+const VER_BADGE_SOFT = isAndroid ? " src-badge-ver-soft" : "";
 
 export default function SourceManager({
   open,
@@ -1158,7 +1160,7 @@ export default function SourceManager({
               />
               {error && <p role="alert" className="text-[12px] text-danger break-words">{error}</p>}
               <LiveSourceTransferProgress kind="import" active={busy} />
-              <Button variant="primary" disabled={busy || sourceActionsBusy || !draft.trim()} onClick={() => void doImport()} className={`${embedded ? `w-auto min-w-[148px] ${isMobile ? "min-h-11" : "min-h-9"}` : `w-full ${isMobile ? "min-h-11" : "min-h-10"}`} px-5 text-[13px] font-semibold`}>
+              <Button variant="primary" disabled={busy || sourceActionsBusy || !draft.trim()} onClick={() => void doImport()} className={`${embedded ? `w-auto min-w-[148px] ${isMobile ? "min-h-11" : "min-h-9"}` : `w-full ${isMobile ? "min-h-11" : "min-h-10"}`} px-5 text-[13px] font-semibold${isAndroid ? " src-import-empty" : ""}`}>
                 {busy ? (
                   <span className="inline-flex items-center justify-center gap-2">
                     <SourceTransferSpinner size="sm" tone="on-primary" />
@@ -1266,7 +1268,7 @@ export default function SourceManager({
                     options: organization.groups.map(group => ({ value: group.id, label: group.name })),
                   }] : []),
                 ]} />
-              {!managing && <Button variant="secondary" className={isMobile ? "min-h-12 text-[13px] font-medium" : "min-h-[38px] text-[13px] font-medium"} onClick={event => showOrganizationView({ kind: "groups" }, event.currentTarget)}>
+              {!managing && <Button variant="secondary" className={`${isMobile ? "min-h-12 text-[13px] font-medium" : "min-h-[38px] text-[13px] font-medium"}${isAndroid ? " src-action-soft" : ""}`} onClick={event => showOrganizationView({ kind: "groups" }, event.currentTarget)}>
                 {tr("source.manageGroups")}
               </Button>}
             </div>
@@ -1444,7 +1446,7 @@ export default function SourceManager({
                   <div className="src-card-id">
                     <div className="src-card-title-row">
                       <span className="src-card-name" title={entry.alias ? src.name : undefined}>{displayName}</span>
-                      <span className="src-badge src-badge-ver">v{src.version}</span>
+                      <span className={`src-badge src-badge-ver${VER_BADGE_SOFT}`}>v{src.version}</span>
                       {src.active && (
                         <span className="src-badge src-badge-active">
                           <ICheck size={11} strokeWidth={2.4} /> {tr("common.active")}

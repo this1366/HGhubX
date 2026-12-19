@@ -1276,3 +1276,8 @@
     }
   }
 }
+
+/* Android 视频源弹窗精简（md3 主题下提权覆盖，确保描边/阴影弱化生效） */
+html.theme-md3 .ios-button-secondary.src-action-soft { border-color: transparent; box-shadow: none; background: var(--p-s2); }
+html.theme-md3 .src-badge-ver-soft { opacity: .55; font-weight: 500; }
+html.theme-md3 .ios-button-primary.src-import-empty:disabled { opacity: .4; }

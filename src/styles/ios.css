@@ -1391,3 +1391,8 @@ html.native-pip [data-hg-pip-target="1"] > video {
   opacity:1 !important;
   transform:none !important;
 }
+
+/* Android 视频源弹窗下半截精简（仅 isAndroid 附加类生效，不影响其它平台） */
+.src-action-soft { border-color: transparent; box-shadow: none; background: var(--p-s2); }
+.src-badge-ver-soft { opacity: .55; font-weight: 500; }
+.src-import-empty:disabled { opacity: .4; }
