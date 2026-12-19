@@ -564,6 +564,8 @@ export async function uploadNow(input: {
     if (payloadHash && payloadHash === readWebdavPayloadHash()) {
       webdavDiag("skip", { reason: "noChange", hash: payloadHash.slice(0, 12) });
       writePublicConfig({ lastResult: "webdav.noChange" });
+      // 去重命中同样续 cooldown：内容已是最新，避免紧随其后的自动补传再发一次 test 探测（test 级连发残留）。
+      lastUploadOkAt = Date.now();
       logWebdavTimings(uTimings);
       return { ok: true, message: "webdav.noChange", updatedAt: lastUploadOkAt };
     }
