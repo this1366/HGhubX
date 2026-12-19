@@ -1410,3 +1410,15 @@ html.native-pip [data-hg-pip-target="1"] > video {
   overflow: hidden;
 }
 .strict-security-row .ios-switch { flex-shrink: 0; }
+
+/* Android 折叠子面板：「诊断与日志」「WebDAV」共用 .diag-sync-panel，收成单一 fields 子节点，
+   消除原 body 作为独立 fields>div 被强制 min-height:66px + border 造成的多余间距，并统一为浅灰圆角卡片。 */
+.ios-settings-fields > .diag-sync-panel {
+  min-height: 0;
+  padding: 0;
+  border-radius: var(--r-md);
+  background: var(--p-s1);
+  overflow: hidden;
+  margin-block: 4px;
+}
+.ios-settings-fields > .diag-sync-panel:not(:last-child) { border-bottom: 0; }

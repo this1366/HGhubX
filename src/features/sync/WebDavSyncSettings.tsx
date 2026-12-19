@@ -211,7 +211,7 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
     : `${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)}`;
 
   return (
-    <div className="ios-settings-column webdav-sync-panel" style={{ gap: 8, padding: "4px 0" }}>
+    <div className="diag-sync-panel">
       <div
         className="ios-settings-row items-center"
         role="button"

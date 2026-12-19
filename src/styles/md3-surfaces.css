@@ -1281,3 +1281,18 @@
 html.theme-md3 .ios-button-secondary.src-action-soft { border-color: transparent; box-shadow: none; background: var(--p-s2); }
 html.theme-md3 .src-badge-ver-soft { opacity: .55; font-weight: 500; }
 html.theme-md3 .ios-button-primary.src-import-empty:disabled { opacity: .4; }
+
+@layer utilities {
+  /* 存储与诊断内「诊断与日志」「WebDAV」折叠卡：浅灰圆角 M3 卡片，间距对齐同级行 */
+  html.theme-md3 .ios-settings-fields > .diag-sync-panel {
+    min-height: 0;
+    padding: 0;
+    background: var(--md-sys-color-surface-container-low, var(--p-s1));
+    border: 0;
+    border-radius: var(--md-sys-shape-corner-large, 16px);
+    box-shadow: none;
+    margin-block: 6px;
+    overflow: hidden;
+  }
+  html.theme-md3 .ios-settings-fields > .diag-sync-panel:not(:last-child) { border-bottom: 0; }
+}

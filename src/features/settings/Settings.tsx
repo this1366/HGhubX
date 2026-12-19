@@ -1232,7 +1232,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               );
               if (!isAndroid) return (<>{diagHead}{diagBody}</>);
               return (
-                <>
+                <div className="diag-sync-panel">
                   <div
                     className="ios-settings-row items-center"
                     role="button"
@@ -1258,7 +1258,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                   <div style={{ display: "grid", gridTemplateRows: diagOpenEff ? "1fr" : "0fr", transition: "grid-template-rows 280ms ease" }}>
                     <div style={{ minHeight: 0, overflow: "hidden" }}>{diagBody}</div>
                   </div>
-                </>
+                </div>
               );
             })()}
             {isAndroid && (
