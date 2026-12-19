@@ -2460,6 +2460,7 @@ fn acquire_webdav_lock() -> Result<WebDavSyncGuard, String> {
         .map_err(|_| "webdav:busy".to_string())
 }
 
+#[allow(dead_code)] // 常规同步已停用时间戳快照（只写固定 latest），保留以备兼容/排障。
 fn webdav_timestamp_name(now_ms: u64) -> String {
     // 纯 std 时间格式化（UTC），避免 chrono/time 新依赖：HHMMSS 由 epoch 推导。
     let secs = now_ms / 1000;
@@ -2665,8 +2666,6 @@ pub async fn webdav_upload(
     crate::webdav::ensure_dir(&cfg).await?;
     timings.push(format!("dir:{}ms", t_dir.elapsed().as_millis()));
 
-    let ts_name = webdav_timestamp_name(updated_at);
-
     // —— 优先级 1：视频源文件 ——
     let t_src = Instant::now();
     let sources_item = upload_category_item(&cfg, "sources", json!({
@@ -2698,10 +2697,10 @@ pub async fn webdav_upload(
         "updatedAt": updated_at, "platform": "android", "cookies": cookies_json,
     })).await;
     timings.push(format!("groups_cookies:{}ms", t_rest.elapsed().as_millis()));
-    // 权威合并文档（恢复以此为准）：失败直接返回带状态码错误；latest 副本失败不影响主结果。
+    // 权威合并文档：仅写固定 latest 槽位（停用带时间戳历史快照，避免网盘无限堆积并省流量）；
+    // 单次 PUT，失败直接返回带状态码错误（供前端 403/401 中文提示）。
     let t_comb = Instant::now();
-    let status = crate::webdav::put(&cfg, &ts_name, body.clone()).await?;
-    let _ = crate::webdav::put(&cfg, WEBDAV_LATEST_NAME, body).await;
+    let status = crate::webdav::put(&cfg, WEBDAV_LATEST_NAME, body).await?;
     timings.push(format!("put_combined_latest:{}ms", t_comb.elapsed().as_millis()));
 
     // 分项结果按优先级顺序汇总（视频源→收藏/历史→分组/Cookie）。
@@ -2714,7 +2713,7 @@ pub async fn webdav_upload(
     Ok(WebDavUploadResult {
         ok: status < 400 && failed.is_empty(),
         updated_at,
-        file_name: ts_name,
+        file_name: WEBDAV_LATEST_NAME.to_string(),
         source_count,
         cookie_count,
         bytes,
@@ -2745,49 +2744,49 @@ pub async fn webdav_restore(app: tauri::AppHandle, cfg: crate::webdav::WebDavCon
     let total0 = Instant::now();
     let mut timings: Vec<String> = Vec::new();
 
-    // 1) 定位最新备份：优先 PROPFIND 选最大时间戳名，回退 latest 文件。
-    let t_dir = Instant::now();
-    let mut file_name: Option<String> = None;
-    if let Ok(entries) = crate::webdav::propfind(&cfg, "").await {
-        let mut best: Option<(String, String)> = None;
-        for e in entries {
-            if e.is_dir {
-                continue;
-            }
-            let name = e
-                .href
-                .trim_end_matches('/')
-                .rsplit('/')
-                .next()
-                .unwrap_or("")
-                .to_string();
-            if name.starts_with(WEBDAV_FILE_PREFIX) && name.ends_with(".json") && name != WEBDAV_LATEST_NAME {
-                match &best {
-                    Some((b, _)) => {
-                        if name.as_str() > b.as_str() {
-                            best = Some((name.clone(), name));
-                        }
-                    }
-                    None => best = Some((name.clone(), name)),
-                }
-            }
-        }
-        file_name = best.map(|(n, _)| n);
-    }
-    timings.push(format!("propfind:{}ms", t_dir.elapsed().as_millis()));
-    // 下载权威备份分片。
+    // 1) 定位权威备份：优先固定 latest 槽位（常规同步只更新它）；
+    //    仅当 latest 缺失时回退 PROPFIND 选最大时间戳快照，兼容历史遗留备份。
     let t_get = Instant::now();
-    let raw = match file_name.as_deref() {
-        Some(f) => crate::webdav::get(&cfg, f).await.ok(),
-        None => None,
-    };
+    let raw = crate::webdav::get(&cfg, WEBDAV_LATEST_NAME).await.ok();
+    timings.push(format!("get_latest:{}ms", t_get.elapsed().as_millis()));
     let raw = match raw {
         Some(r) => r,
-        None => crate::webdav::get(&cfg, WEBDAV_LATEST_NAME)
-            .await
-            .map_err(|e| if e == "webdav:not_found" { "webdav:no_backup".to_string() } else { e })?,
+        None => {
+            let t_dir = Instant::now();
+            let mut best: Option<String> = None;
+            if let Ok(entries) = crate::webdav::propfind(&cfg, "").await {
+                for e in entries {
+                    if e.is_dir {
+                        continue;
+                    }
+                    let name = e
+                        .href
+                        .trim_end_matches('/')
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or("")
+                        .to_string();
+                    if name.starts_with(WEBDAV_FILE_PREFIX) && name.ends_with(".json") && name != WEBDAV_LATEST_NAME {
+                        match &best {
+                            Some(b) => {
+                                if name.as_str() > b.as_str() {
+                                    best = Some(name);
+                                }
+                            }
+                            None => best = Some(name),
+                        }
+                    }
+                }
+            }
+            timings.push(format!("propfind_fallback:{}ms", t_dir.elapsed().as_millis()));
+            match best {
+                Some(f) => crate::webdav::get(&cfg, &f)
+                    .await
+                    .map_err(|e| if e == "webdav:not_found" { "webdav:no_backup".to_string() } else { e })?,
+                None => return Err("webdav:no_backup".to_string()),
+            }
+        }
     };
-    timings.push(format!("download:{}ms", t_get.elapsed().as_millis()));
 
     // 2) 解析文档
     let t_parse = Instant::now();
