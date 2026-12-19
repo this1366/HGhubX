@@ -9,6 +9,7 @@ import { tr } from "../../shared/i18n";
 import { triggerHaptic } from "../../shared/lib/haptics";
 import type { ResolvedQualityOption } from "../playback/qualityPolicy";
 import { formatPlaybackRate } from "../playback/playbackRates";
+import { isAndroid } from "../../shared/api/api";
 import { LanHandoffIcon } from "../settings/lan/lanIcons";
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
@@ -266,13 +267,17 @@ export function PlaybackSettingsPanel({
             </div>
             <div className="playback-setting-rates scroll-x" role="group" aria-label={tr("feed.playbackSpeed")}>
               <div className="ios-segmented-items playback-rate-pills">
-                {RATES.map(value => (
-                  <Button key={value} type="button"
-                    className={`playback-rate-pill pressable${rate === value ? " is-active" : ""}`}
-                    aria-pressed={rate === value} aria-label={tr("feed.speedX", formatPlaybackRate(value))} onClick={() => onRate(value)}>
-                    {formatPlaybackRate(value)}×
-                  </Button>
-                ))}
+                {RATES.map(value => {
+                  // 仅本「播放设置倍速栏」将 1× 显示为 1.0×（Android）；不改动共享 formatPlaybackRate，避免波及快捷 pill/HUD 等其它选择器。
+                  const label = value === 1 && isAndroid ? "1.0" : formatPlaybackRate(value);
+                  return (
+                    <Button key={value} type="button"
+                      className={`playback-rate-pill pressable${rate === value ? " is-active" : ""}`}
+                      aria-pressed={rate === value} aria-label={tr("feed.speedX", label)} onClick={() => onRate(value)}>
+                      {label}×
+                    </Button>
+                  );
+                })}
               </div>
             </div>
           </div>
