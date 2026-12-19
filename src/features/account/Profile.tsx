@@ -26,6 +26,20 @@ import AppUpdateDot from "../../shared/ui/AppUpdateDot";
 import { MediaCard, VirtualMediaGrid } from "../../shared/ui/cards";
 import type { CornerBadge } from "../../shared/ui/cards";
 import { computeGlobalLibrary, type GlobalEntry } from "./globalLibrary";
+
+// 跨源历史直达播放时，ProfileContent 会因 key=activeSource.id 而重挂载重置 Tab；
+// 用 sessionStorage 跨重挂载传递“待落观看历史”意图（仅 Android 使用）。
+const PROFILE_PENDING_TAB_KEY = "***";
+const setProfilePendingTab = (v: "fav" | "history") => { try { sessionStorage.setItem(PROFILE_PENDING_TAB_KEY, v); } catch { /* ignore */ } };
+const clearProfilePendingTab = () => { try { sessionStorage.removeItem(PROFILE_PENDING_TAB_KEY); } catch { /* ignore */ } };
+const consumeProfilePendingTab = (): "fav" | "history" | null => {
+  try {
+    const v = sessionStorage.getItem(PROFILE_PENDING_TAB_KEY);
+    if (!v) return null;
+    sessionStorage.removeItem(PROFILE_PENDING_TAB_KEY);
+    return v === "history" ? "history" : v === "fav" ? "fav" : null;
+  } catch { return null; }
+};
 import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { CollectionLink, CollectionLinks } from "../../shared/ui/CollectionLink";
 import { ICheck, IChevR, IClock, IHeart, ILogout, IPlayF, IRefresh, IScan, ISearch, ISettingsF, IStar, IUser, IFilter } from "../../shared/ui/icons";
@@ -86,7 +100,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   /* source_state 未返回时不启动 hydration：既避免用兼容模式的假 favs 白发请求，
    * 也让快照在真实源就绪后的同一轮渲染里同步上屏（#386）。 */
   const sourceReady = sourceStateStatus !== "loading";
-  const [tab, setTab] = useState<"fav" | "history">("fav");
+  const [tab, setTab] = useState<"fav" | "history">(() => (isAndroid ? consumeProfilePendingTab() ?? "fav" : "fav"));
   const [scanOpen, setScanOpen] = useState(false);
   const [favKind, setFavKind] = useState<"video" | "post">("video");
   const [favFilter, setFavFilter] = useState<FavoriteWatchFilter>("all");
@@ -676,16 +690,21 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
         else push({ kind: "feed", videoIds: [entry.id], index: 0, title: entry.sourceName });
         return;
       }
-      // 跨源记录：先后台/静默切换到目标源并确认激活成功，失败则安全提示且不落入“我的收藏”。
-      if (entry.sourceId && entry.sourceId !== activeSource?.id) {
+      // 跨源观看历史：切源会使 ProfileContent 以 activeSource 为 key 重挂载并重置 Tab，
+      // 故先写入待落“观看历史”意图，确保切源重挂载后、以及起播失败/返回时均停留在观看历史（严禁跳回“我的收藏”）。
+      const willSwitch = Boolean(entry.sourceId && entry.sourceId !== activeSource?.id);
+      if (entry.kind === "history" && willSwitch) setProfilePendingTab("history");
+      if (willSwitch) {
         try {
           const snap = await api.sourceActivate(entry.sourceId);
           if (snap && snap.activeSourceId && snap.activeSourceId !== entry.sourceId) {
+            clearProfilePendingTab();
             toast(tr("settings.couldNotConnectThisTime"), "info");
             return;
           }
           refreshSourceState();
         } catch {
+          clearProfilePendingTab();
           toast(tr("settings.couldNotConnectThisTime"), "info");
           return;
         }
