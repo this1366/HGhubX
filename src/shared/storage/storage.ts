@@ -357,7 +357,15 @@ export function writePlaybackRate(rate: number): void {
 /** 读取上次成功上传的备份内容 SHA-256（去重用）；无记录或异常返回空串。 */
 export function readWebdavPayloadHash(): string {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.webdavPayloadHash);
+    let raw = localStorage.getItem(STORAGE_KEYS.webdavPayloadHash);
+    // 兼容历史遗留值：旧版曾以 JSON.stringify(hash) 写入（带首尾双引号），此处去引号还原裸 64-hex。
+    if (typeof raw === "string" && raw.startsWith('"') && raw.endsWith('"')) {
+      try {
+        raw = JSON.parse(raw) as string;
+      } catch {
+        /* 非合法 JSON 字符串则保留原值，交由下方正则判定 */
+      }
+    }
     return typeof raw === "string" && /^[0-9a-f]{64}$/.test(raw) ? raw : "";
   } catch {
     return "";
@@ -368,7 +376,8 @@ export function readWebdavPayloadHash(): string {
 export function writeWebdavPayloadHash(hash: string): void {
   if (!/^[0-9a-f]{64}$/.test(hash)) return;
   try {
-    localStorage.setItem(STORAGE_KEYS.webdavPayloadHash, JSON.stringify(hash));
+    // 直接存裸 64-hex，与 readWebdavPayloadHash 的正则校验对称（此前 JSON.stringify 包引号会使读取恒不匹配、去重永久失效）。
+    localStorage.setItem(STORAGE_KEYS.webdavPayloadHash, hash);
   } catch {
     /* ignore */
   }
