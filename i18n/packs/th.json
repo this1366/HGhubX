@@ -1626,7 +1626,6 @@
     "settings.versionNonCommercialUseOnly": "เวอร์ชัน {0} · สำหรับใช้ที่ไม่ใช่เชิงพาณิชย์เท่านั้น",
     "settings.versionPlatformActiveLineAndPlayback": "ระบบจะบันทึกเวอร์ชัน แพลตฟอร์ม เส้นทางที่ใช้งาน และข้อผิดพลาดในการเล่นเสมอ เมื่อเปิดใช้ จะบันทึกรายละเอียดการเลื่อนตำแหน่งและบัฟเฟอร์เพิ่มเติม",
     "settings.vibrationStrengthForButtonTapsAnd": "ระดับแรงสั่นเมื่อแตะปุ่มหรือใช้ท่าทาง",
-    "settings.viewFullAgreementAndMainlandChina": "ดูข้อตกลงฉบับเต็มและข้อจำกัดเกี่ยวกับจีนแผ่นดินใหญ่",
     "shared.accountIdentityMismatchPleaseSignIn": "ข้อมูลบัญชีไม่ตรงกัน โปรดเข้าสู่ระบบอีกครั้ง",
     "shared.accountReturnedByCurrentLineDoes": "บัญชีที่ได้รับจากเส้นทางปัจจุบันไม่ตรงกับเซสชันในเครื่อง โปรดเข้าสู่ระบบอีกครั้ง",
     "shared.accountSwitched": "เปลี่ยนบัญชีแล้ว",

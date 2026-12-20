@@ -1742,7 +1742,6 @@
     "settings.versionNonCommercialUseOnly": "Version {0} · Non-commercial use only",
     "settings.versionPlatformActiveLineAndPlayback": "Version, platform, active line, and playback errors are always logged; enabling this adds scrub and buffer details",
     "settings.vibrationStrengthForButtonTapsAnd": "Vibration strength for button taps and gestures",
-    "settings.viewFullAgreementAndMainlandChina": "View full agreement & Mainland China restrictions",
     "shared.accountIdentityMismatchPleaseSignIn": "Account identity mismatch; please sign in again",
     "shared.accountReturnedByCurrentLineDoes": "Account returned by current line does not match local session; please sign in again",
     "shared.accountSwitched": "Account switched",

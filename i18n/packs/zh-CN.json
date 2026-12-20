@@ -1742,7 +1742,6 @@
     "settings.versionNonCommercialUseOnly": "版本 {0} · 仅限非商业使用",
     "settings.versionPlatformActiveLineAndPlayback": "版本、平台、当前线路和播放失败原因始终记录；开关只额外记录拖动与缓冲细节",
     "settings.vibrationStrengthForButtonTapsAnd": "点击按键与手势操作时的触感反馈强度",
-    "settings.viewFullAgreementAndMainlandChina": "查看完整协议与中国大陆下载传播限制",
     "shared.accountIdentityMismatchPleaseSignIn": "账号资料身份不匹配，请重新登录",
     "shared.accountReturnedByCurrentLineDoes": "当前线路返回的账号与本地登录不一致，请手动重新登录",
     "shared.accountSwitched": "账号已切换",
