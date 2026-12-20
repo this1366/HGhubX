@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useAccount, useSourceState } from "../../shared/model/store";
 import { tr } from "../../shared/i18n";
 import { Button, Input } from "../../shared/ui/ios/controls";
+import { Toggle } from "../../shared/ui/ui";
 import { IGlobe, IEye, IEyeOff, IChevR, ICheck, IInfo } from "../../shared/ui/icons";
 import {
   buildConfig,
@@ -444,27 +445,27 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
 
         {/* 统一开关选项行：filled 行 + bodySmall/onSurfaceVariant 副说明，开关靠右 */}
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 16, padding: "12px 14px", cursor: "pointer" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 16, padding: "12px 14px" }}>
             <span style={{ minWidth: 0 }}>
               <span className="text-[13px] text-on" style={{ display: "block" }}>{tr("webdav.autoSyncTitle")}</span>
               <span style={{ display: "block", fontSize: 12, lineHeight: 1.35, color: "var(--md-sys-color-on-surface-variant, #5F6368)" }}>{tr("webdav.autoSyncToggleDesc")}</span>
             </span>
-            <input type="checkbox" checked={autoSync} disabled={disabled} onChange={(e) => toggleAutoSync(e.target.checked)} style={{ width: 20, height: 20, flexShrink: 0, accentColor: "var(--md-sys-color-primary, var(--p-primary))" }} />
-          </label>
-          <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 16, padding: "12px 14px", cursor: "pointer" }}>
+            <Toggle desktop on={autoSync} disabled={disabled} label={tr("webdav.autoSyncTitle")} onChange={toggleAutoSync} />
+          </div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 16, padding: "12px 14px" }}>
             <span style={{ minWidth: 0 }}>
               <span className="text-[13px] text-on" style={{ display: "block" }}>{tr("webdav.allowInvalidCerts")}</span>
               <span style={{ display: "block", fontSize: 12, lineHeight: 1.35, color: "var(--md-sys-color-on-surface-variant, #5F6368)" }}>{tr("webdav.allowInvalidCertsDesc")}</span>
             </span>
-            <input type="checkbox" checked={allowInvalid} disabled={disabled} onChange={(e) => setAllowInvalid(e.target.checked)} style={{ width: 20, height: 20, flexShrink: 0, accentColor: "var(--md-sys-color-primary, var(--p-primary))" }} />
-          </label>
-          <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 16, padding: "12px 14px", cursor: "pointer" }}>
+            <Toggle desktop on={allowInvalid} disabled={disabled} label={tr("webdav.allowInvalidCerts")} onChange={setAllowInvalid} />
+          </div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 16, padding: "12px 14px" }}>
             <span style={{ minWidth: 0 }}>
               <span className="text-[13px] text-on" style={{ display: "block" }}>{tr("webdav.syncHistory")}</span>
               <span style={{ display: "block", fontSize: 12, lineHeight: 1.35, color: "var(--md-sys-color-on-surface-variant, #5F6368)" }}>{tr("webdav.syncHistoryDesc")}</span>
             </span>
-            <input type="checkbox" checked={syncHistory} disabled={disabled} onChange={(e) => toggleSyncHistory(e.target.checked)} style={{ width: 20, height: 20, flexShrink: 0, accentColor: "var(--md-sys-color-primary, var(--p-primary))" }} />
-          </label>
+            <Toggle desktop on={syncHistory} disabled={disabled} label={tr("webdav.syncHistory")} onChange={toggleSyncHistory} />
+          </div>
         </div>
 
         {/* 按钮：2×2 等宽网格（第一行 上传/恢复，第二行 保存/测试） */}
