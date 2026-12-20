@@ -41,6 +41,7 @@ export type WebDavUploadResult = {
   failed?: string[];
   timings?: string[];
   catHashes?: Record<string, string>; // 各分项本次内容哈希，供下次上传做分项级去重
+  changed?: boolean; // 本次是否有任一分项真实 PUT（false=内容一致未改动远端）
 };
 
 export type WebDavRestoreResult = {

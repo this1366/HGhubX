@@ -2454,6 +2454,14 @@ fn backup_parseable(s: &str) -> bool {
     }
 }
 
+/// 判断 latest 是否为「内嵌 sources 全量数组」的旧格式（向后兼容）。新瘦身 latest 的 sources 是索引对象 → false → 走分项重组取源。
+fn latest_has_inline_sources(s: &str) -> bool {
+    serde_json::from_str::<Value>(s)
+        .ok()
+        .and_then(|v| v.get("sources").and_then(|x| x.as_array()).map(|a| !a.is_empty()))
+        .unwrap_or(false)
+}
+
 struct WebDavSyncGuard;
 impl Drop for WebDavSyncGuard {
     fn drop(&mut self) {
@@ -2604,6 +2612,8 @@ pub struct WebDavUploadResult {
     pub timings: Vec<String>,
     /// 各分项本次内容哈希（供前端持久化，下次上传回传做分项级去重）。
     pub cat_hashes: std::collections::HashMap<String, String>,
+    /// 本次是否有任何真实 PUT（任一分项未被跳过）。false=内容一致、未改动远端，前端应显示"已是最新"而非"已上传"。
+    pub changed: bool,
 }
 
 /// 立即上传：打包 prefs(透传) + 源文件 + Cookie，PUT 到远端（带时间戳 + latest 双写）。
@@ -2670,14 +2680,17 @@ pub async fn webdav_upload(
     // prefs.keys（localStorage 三键原文）单独成项，使分项文件集合本身即可完整重建恢复所需 prefs（灾时不依赖 combined latest）。
     let prefs_keys = prefs.get("keys").cloned().unwrap_or_else(|| json!({}));
 
+    // B: latest 瘦身为「prefs 全量 + sources/cookies 索引」。不再内嵌 sources/cookies 全量数组——
+    // 恢复端改从对应分项文件取（旧全量 latest 向后兼容，见 restore）。这样加收藏等小改动时
+    // latest 仅重写几 KB，不再每次把整段源数据（数 MB）重传一遍，真正削减流量大头。
     let doc = json!({
         "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION,
         "appVersion": env!("CARGO_PKG_VERSION"),
         "updatedAt": updated_at,
         "platform": "android",
         "prefs": prefs,
-        "sources": sources_json.clone(),
-        "cookies": cookies_json.clone(),
+        "sources": { "kind": "ref", "file": crate::webdav::category_file_name("sources"), "count": source_count },
+        "cookies": { "kind": "ref", "file": crate::webdav::category_file_name("cookies"), "count": cookie_count },
     });
     let body = serde_json::to_string(&doc).map_err(|e| format!("webdav:serialize:{e}"))?;
     let bytes = body.len();
@@ -2727,6 +2740,8 @@ pub async fn webdav_upload(
     let items: Vec<WebDavUploadItem> =
         vec![sources_item, favorites_item, history_item, keys_item, groups_item, cookies_item];
     let all_skipped = items.iter().all(|i| i.skipped);
+    // A: 本次是否有任一分项真正 PUT（未被去重跳过）；全 skip → 远端未改动 → 前端不应报"已上传"。
+    let changed = items.iter().any(|i| !i.skipped);
 
     // 清理早期「PUT .new → MOVE」方案在坚果云下可能滞留的临时替换文件（best-effort，幂等）。
     let tmp_new = format!("{WEBDAV_LATEST_NAME}.new");
@@ -2772,6 +2787,7 @@ pub async fn webdav_upload(
         failed,
         timings,
         cat_hashes,
+        changed,
     })
 }
 
@@ -2801,9 +2817,9 @@ pub async fn webdav_restore(app: tauri::AppHandle, cfg: crate::webdav::WebDavCon
     let t_get = Instant::now();
     let raw = crate::webdav::get(&cfg, WEBDAV_LATEST_NAME).await.ok();
     timings.push(format!("get_latest:{}ms", t_get.elapsed().as_millis()));
-    // latest 缺失、或内容损坏/非本应用备份（早期写失败残留的半截文件）→ 同样回退分项重组，避免盲信坏 latest。
+    // latest 缺失、损坏/非本应用备份、或为新「瘦身索引」格式（sources 非内嵌数组）→ 回退分项重组取全量数据，避免盲信坏 latest 或误用瘦身 latest 的空 sources。
     let raw = match raw {
-        Some(r) if backup_parseable(&r) => r,
+        Some(r) if backup_parseable(&r) && latest_has_inline_sources(&r) => r,
         _ => {
             // latest 缺失 → 优先从分项文件重组权威 combined（分项=恢复容灾，彻底消除 latest 单点丢备份）；
             // 分项也拿不到才退回旧版带时间戳快照的 PROPFIND 兼容路径（按 8 位日期段数值取最新，不再纯字典序）。

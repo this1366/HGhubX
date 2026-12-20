@@ -492,6 +492,7 @@ function stripHistoryKey(raw: string): string {
 let lastUploadOkAt = 0;
 const UPLOAD_COOLDOWN_MS = 12_000; // 自动同步上传冷却窗口
 const MANUAL_DEDUP_MS = 3_000;     // 手动“立即上传”连发去重窗口
+const UPLOAD_TIMEOUT_MS = 150_000; // C: 单次上传整体超时兜底（含分项+latest 多请求），超时必出失败提示，避免按钮卡“正在同步”
 
 export async function uploadNow(input: {
   baseUrl: string;
@@ -575,7 +576,10 @@ export async function uploadNow(input: {
       logWebdavTimings(uTimings);
       return { ok: true, message: "webdav.noChange", updatedAt: lastUploadOkAt };
     }
-    const res: WebDavUploadResult = await webdavUpload(cfg, prefs, readWebdavCatHashes(scope));
+    const res: WebDavUploadResult = await Promise.race([
+      webdavUpload(cfg, prefs, readWebdavCatHashes(scope)),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("webdav.timeout")), UPLOAD_TIMEOUT_MS)),
+    ]);
     uTimings.push(`upload_rtt:${Math.round(performance.now() - tUp0)}ms`);
     if (Array.isArray(res.timings)) uTimings.push(...res.timings);
     logWebdavTimings(uTimings);
@@ -589,10 +593,13 @@ export async function uploadNow(input: {
       if (payloadHash) writeWebdavPayloadHash(payloadHash, scope);
       // 持久化本次分项内容哈希表（绑定坐标），下次仅重传变化的分项（sources/cookies 大头不反复重传）。
       writeWebdavCatHashes(res.catHashes ?? {}, scope);
-      writePublicConfig({ lastSyncAt: res.updatedAt, lastResult: "ok" });
+      writeWebdavCatHashes(res.catHashes ?? {}, scope);
+      // A: 远端无真实 PUT（全分项 skip；旧 Rust 无 changed 字段时默认视为有变化以兼容）→ 报"已是最新"，不误显示"已上传"。
+      const anyChange = res.changed !== false;
+      writePublicConfig({ lastSyncAt: res.updatedAt, lastResult: anyChange ? "ok" : "webdav.noChange" });
       return {
         ok: true,
-        message: "webdav.uploadDone",
+        message: anyChange ? "webdav.uploadDone" : "webdav.noChange",
         updatedAt: res.updatedAt,
         detail: { sourceCount: res.sourceCount, cookieCount: res.cookieCount, timings: uTimings },
       };
@@ -610,7 +617,9 @@ export async function uploadNow(input: {
       detail: { sourceCount: res.sourceCount, cookieCount: res.cookieCount, timings: uTimings, failed: failedItems },
     };
   } catch (e) {
-    const msg = String((e as Error)?.message || e || "webdav.uploadFail");
+    const rawMsg = String((e as Error)?.message || e || "webdav.uploadFail");
+    // C: 超时兜底归一为"连接失败"，确保按钮不卡"正在同步"且有明确常驻结论。
+    const msg = rawMsg.includes("timeout") ? "webdav.connFail" : rawMsg;
     writePublicConfig({ lastResult: msg });
     webdavDiag("error", { type: (e as Error)?.name || "Error", message: redactWebdav(msg) });
     logWebdavTimings(uTimings);

@@ -225,6 +225,7 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
     ms > 0 ? new Date(ms).toLocaleString() : tr("webdav.neverSynced");
   // 将持久化的 lastResult 状态码映射为可读中文（尤其 403/401/429 与去重/空库跳过）。
   const resultLabel = (raw: string): string => {
+    if (raw === "ok" || raw === "webdav.uploadDone") return tr("webdav.uploadDone");
     if (raw === "webdav.noChange") return tr("webdav.noChange");
     if (raw === "webdav.emptyGuard") return tr("webdav.emptyGuard");
     if (raw === "webdav.busy") return tr("webdav.busy");
@@ -239,9 +240,7 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
     return raw;
   };
   const statusText = lastResult
-    ? lastResult === "ok"
-      ? `${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)}`
-      : `${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)} · ${resultLabel(lastResult)}`
+    ? `${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)} · ${resultLabel(lastResult)}`
     : `${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)}`;
 
   return (
