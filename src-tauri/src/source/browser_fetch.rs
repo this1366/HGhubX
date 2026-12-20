@@ -15,7 +15,7 @@
 //!   - Never auto-clicks or attempts to bypass interactive human verification; when a page remains
 //!     on an interactive verification screen and `allow_interactive` is true, surfaces the isolated
 //!     WebView so the user can complete verification directly in-app.
-//!   - Caps returned body to `MAX_RESPONSE_BYTES` (2 MiB exact UTF-8 bytes) and returns cookies
+//!   - Caps returned body to `MAX_RESPONSE_BYTES` (20 MiB exact UTF-8 bytes) and returns cookies
 //!     only for authorized same-origin business domains (`cookie_origins`).
 
 use super::fetch_trace::{self, Stage as ReadStage};
@@ -46,7 +46,7 @@ pub(crate) const INTERACTIVE_VERIFY_MAX_WAIT_MS: u64 = 90_000;
 pub(crate) const AUTO_SETTLE_GRACE_MS: u64 = 6_000;
 const RECURRENT_CHALLENGE_GRACE_MS: u64 = 800;
 const INTERACTIVE_SHOW_HEADROOM_MS: u64 = 1_500;
-pub(crate) const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_RESPONSE_BYTES: usize = 20 * 1024 * 1024;
 const FAST_FETCH_MAX_CONCURRENCY: usize = 2;
 const FAST_FETCH_COOLDOWN_SECS: u64 = 120;
 const CHALLENGE_CLEAR_STABLE_POLLS: u8 = 2;
