@@ -2440,6 +2440,7 @@
     "webdav.autoSyncBackoff": "重试中",
     "webdav.allowInvalidCertsDesc": "允许自签 / 内网 WebDAV 证书，仅在可信网络下开启",
     "webdav.syncHistoryDesc": "开启后一并同步观看历史，关闭仅同步其余数据",
+    "webdav.autoSyncToggleDesc": "改动后自动备份到 WebDAV；流量紧张可关闭，改手动「立即上传」",
     "webdav.desc": "手动将收藏、历史、视频源与站点验证信息备份到你的 WebDAV，并可恢复合并。",
     "webdav.serverUrl": "服务器地址",
     "webdav.remoteDir": "远端目录",

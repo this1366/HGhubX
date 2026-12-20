@@ -32,13 +32,15 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
   const [showPw, setShowPw] = useState(false);
   const [showAcc, setShowAcc] = useState(false);
   const [allowInvalid, setAllowInvalid] = useState(cfg0.allowInvalidCerts);
+  // 流量敏感的主开关：后台自动同步总闸（默认开），关闭后不再自动上传，仅手动「立即上传」。
+  const [autoSync, setAutoSync] = useState(cfg0.autoSync !== false);
   const [syncHistory, setSyncHistory] = useState(cfg0.syncHistory !== false);
   const [busy, setBusy] = useState<"" | "save" | "test" | "upload" | "restore">("");
   const [lastSyncAt, setLastSyncAt] = useState(cfg0.lastSyncAt);
   const [lastResult, setLastResult] = useState(cfg0.lastResult);
   // ③：后台自动同步可见状态（默认"已开启"待命），由 hg:webdav-autosync-status 事件驱动。
   const [autoSyncState, setAutoSyncState] = useState<AutoSyncState>("on");
-  const autoSyncOn = cfg0.autoSync !== false;
+  const autoSyncOn = autoSync;
   // WebDAV 区块折叠/展开：默认折叠，选择持久化（不影响草稿与同步状态）。
   const EXPAND_KEY = "hghubx_w…ded";
   const [expanded, setExpanded] = useState(() => {
@@ -100,6 +102,11 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
   }, [feedback]);
 
   // “同步观看历史”开关：即时持久化，自动同步器下次触发即读取新值。
+  // 即时落盘，无需点保存；关掉后 runAutoUpload 会因 !cfg.autoSync 直接跳过后台上传。
+  const toggleAutoSync = (v: boolean) => {
+    setAutoSync(v);
+    writePublicConfig({ autoSync: v });
+  };
   const toggleSyncHistory = (v: boolean) => {
     setSyncHistory(v);
     writePublicConfig({ syncHistory: v });
@@ -435,8 +442,15 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
           </div>
         </div>
 
-        {/* 统一开关选项行：filled 行 + bodySmall/onSurfaceVariant 副说明，开关靠右；仅样式整理，不改同步逻辑 */}
+        {/* 统一开关选项行：filled 行 + bodySmall/onSurfaceVariant 副说明，开关靠右 */}
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 16, padding: "12px 14px", cursor: "pointer" }}>
+            <span style={{ minWidth: 0 }}>
+              <span className="text-[13px] text-on" style={{ display: "block" }}>{tr("webdav.autoSyncTitle")}</span>
+              <span style={{ display: "block", fontSize: 12, lineHeight: 1.35, color: "var(--md-sys-color-on-surface-variant, #5F6368)" }}>{tr("webdav.autoSyncToggleDesc")}</span>
+            </span>
+            <input type="checkbox" checked={autoSync} disabled={disabled} onChange={(e) => toggleAutoSync(e.target.checked)} style={{ width: 20, height: 20, flexShrink: 0, accentColor: "var(--md-sys-color-primary, var(--p-primary))" }} />
+          </label>
           <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 16, padding: "12px 14px", cursor: "pointer" }}>
             <span style={{ minWidth: 0 }}>
               <span className="text-[13px] text-on" style={{ display: "block" }}>{tr("webdav.allowInvalidCerts")}</span>
