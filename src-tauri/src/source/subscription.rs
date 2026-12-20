@@ -23,8 +23,8 @@ use url::Url;
 pub const MAX_SUBSCRIPTION_ITEMS: usize = 200;
 const MAX_PROBED_CHANNELS: usize = 24;
 const MAX_PROBE_BYTES: usize = 256 * 1024;
-const MAX_BASE58_DECODED_BYTES: usize = 512 * 1024;
-const MAX_BASE58_INPUT_BYTES: usize = 768 * 1024;
+const MAX_BASE58_DECODED_BYTES: usize = 20 * 1024 * 1024; // 订阅口令解码后上限：与导入统一 20MB
+const MAX_BASE58_INPUT_BYTES: usize = 20 * 1024 * 1024; // 订阅口令输入上限：与导入统一 20MB
 const MAX_BASE64_INPUT_BYTES: usize = MAX_IMPORT_PAYLOAD_BYTES.div_ceil(3) * 4;
 const BASE58_ALPHABET: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const BASE58_DECODE_TABLE: [u8; 128] = {
