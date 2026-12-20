@@ -1,5 +1,6 @@
 import { LiquidIndicator, Loader } from "../shared/ui/ios/effects";
 import { Button } from "../shared/ui/ios/controls";
+import { useHideNavLabels } from "../shared/lib/navLabels";
 import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useAccount, useLoginModal, useNavigation, useNavigationActions, useNavigationStack, usePlaybackChrome, usePreferences, useSourceState, useToast, type Page, type Tab } from "../shared/model/store";
 import { PageCoveredContext } from "../shared/model/pageVisibility";
@@ -456,12 +457,13 @@ const TabBar = memo(function TabBar({ swipe, homeIdle, duoEdge = "bottom", navRa
   const previewIndex = dragState.active ? dragState.previewIndex : activeIndex;
   const overVideo = tab === "home";
   const md3 = useAndroidMd3Enabled();
+  const hideNavLabels = useHideNavLabels();
   const iconSize = md3 ? 24 : 22;
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const idlePhase = homeIdle && (keyboardFocus || dragState.active ? "visible" : homeIdle.phase);
   const hidden = idlePhase === "hidden";
 
-  return <nav className="hg-tabbar ios-mobile-nav" aria-label={tr("app.mainNavigation")} data-over-video={overVideo}
+  return <nav className="hg-tabbar ios-mobile-nav" aria-label={tr("app.mainNavigation")} data-over-video={overVideo} data-hide-labels={hideNavLabels ? "true" : undefined}
       data-md3-rail={navRail ? "true" : undefined}
       data-home-nav-idle={idlePhase || undefined} inert={hidden || undefined} aria-hidden={hidden || undefined}
       style={homeIdle ? { "--idle-controls-opacity": homeIdle.fadeOpacity } as CSSProperties : undefined}
@@ -526,7 +528,7 @@ const TabBar = memo(function TabBar({ swipe, homeIdle, duoEdge = "bottom", navRa
                 <Glyph size={iconSize} />
               )}
             </i>
-            <span className="md3-nav-label">{label}</span>
+            {!hideNavLabels && <span className="md3-nav-label">{label}</span>}
           </Button>;
         })}
       </div>

@@ -1609,6 +1609,8 @@
     "settings.diagnosticsCopied": "诊断已复制 · {0}",
     "settings.diagnosticsFinishedCopyFailedRetryFrom": "诊断已完成，复制失败，可在报告中重试",
     "settings.dynamicColor": "Material You 动态取色",
+    "settings.hideNavLabels": "隐藏底部导航文字",
+    "settings.hideNavLabelsDesc": "开启后首页/搜索/分类/我的仅保留图标，更适合窄屏",
     "settings.dynamicColorDesc": "开启后界面配色跟随系统壁纸主题",
     "settings.dynamicColorSpec": "色彩标准",
     "settings.dynamicColorStyle": "色彩风格",

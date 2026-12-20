@@ -1609,6 +1609,8 @@
     "settings.diagnosticsCopied": "Diagnostics copied · {0}",
     "settings.diagnosticsFinishedCopyFailedRetryFrom": "Diagnostics finished; copy failed, retry from the report dialog",
     "settings.dynamicColor": "Material You Dynamic Color",
+    "settings.hideNavLabels": "Hide bottom navigation labels",
+    "settings.hideNavLabelsDesc": "Show only icons for Home / Search / Categories / Me; better on narrow screens",
     "settings.dynamicColorDesc": "Match app colors to your system wallpaper theme",
     "settings.dynamicColorSpec": "Color spec",
     "settings.dynamicColorStyle": "Color style",

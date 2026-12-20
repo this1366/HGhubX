@@ -6,6 +6,7 @@ import { formatUserError } from "../../shared/api/errorFormat";
 import { useAccount, useHistory, useNavigationStack, usePreferences, useSourceState, useToast } from "../../shared/model/store";
 import { sourceDisplayName } from "../../shared/model/sourceOrganization";
 import { useSourceOrganization } from "../../shared/model/useSourceOrganization";
+import { useHideNavLabels, writeHideNavLabels } from "../../shared/lib/navLabels";
 import { PageCoveredContext } from "../../shared/model/pageVisibility";
 import { clearFavoriteSnapshots } from "../../shared/model/favoriteDetailCache";
 import { ConfirmDialog, DialogHeader, Empty, Modal, Sheet, Toggle } from "../../shared/ui/ui";
@@ -155,6 +156,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
   const initialGroup: SettingGroup | undefined = initialSection === "content" ? "playback" : undefined;
   const [openGroups, setOpenGroups] = useState(() => new Set<SettingGroup>(initialGroup ? [initialGroup] : []));
   const [activeGroup, setActiveGroup] = useState<SettingGroup>(initialGroup ?? "general");
+  const hideNavLabels = useHideNavLabels();
   const [contentOpen, setContentOpen] = useState(initialSection === "content");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchCollapsed, setSearchCollapsed] = useState(() => new Set<SettingGroup>());
@@ -748,6 +750,14 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                 </SegmentedControl>
               </div>
             )}
+            <div className="ios-settings-row">
+              <span className="ios-setting-icon"><IHome size={16} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] text-on">{tr("settings.hideNavLabels")}</div>
+                <div className="text-[12px] text-mut">{tr("settings.hideNavLabelsDesc")}</div>
+              </div>
+              <Toggle desktop on={hideNavLabels} onChange={writeHideNavLabels} label={tr("settings.hideNavLabels")} />
+            </div>
             {dynamicColorSupported && <div className="ios-settings-row">
               <span className="ios-setting-icon"><IPalette size={16} /></span>
               <div className="flex-1 min-w-0">

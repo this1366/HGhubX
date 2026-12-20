@@ -28,6 +28,7 @@ export const STORAGE_KEYS = {
   playbackRate: "hghubx_playback_rate_v1",
   webdavPayloadHash: "hghubx_webdav_payload_hash_v1",
   webdavCatHashes: "hghubx_webdav_cat_hashes_v1",
+  hideNavLabels: "hghubx_hide_nav_labels_v1",
 } as const;
 
 type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS];
