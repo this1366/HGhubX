@@ -1759,20 +1759,19 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     </SegmentedControl>
   );
 
-  const favKindPills = (
+  // 无图文能力时不渲染任何 kind 胶囊：避免孤立的“视频 X”纯数量胶囊(与上方“本机片库”统计重复)；有图文时才保留视频/图文切换。
+  const favKindPills = capabilities.posts ? (
     <div className={`flex ${compactDesktop ? "items-center shrink-0" : "flex-wrap items-center min-w-0"} gap-2`} role="group" aria-label={tr("account.favoriteContentType")}>
       <Button aria-pressed={favKind === "video"} onClick={() => { setFavKind("video"); setManaging(false); setSelectedIds([]); setLocalQuery(""); }} className="ios-filter-pill gap-1.5">
         <span>{tr("common.video")}</span>
         <span data-favorite-short-total className="text-[12px] opacity-80 tabular-nums">{favoriteFilterData.seriesCounts.all}</span>
       </Button>
-      {capabilities.posts && (
-        <Button aria-pressed={favKind === "post"} onClick={() => { setFavKind("post"); setFavFilter("all"); setFavSeriesFilter("all"); setManaging(false); setSelectedIds([]); setLocalQuery(""); }} className="ios-filter-pill gap-1.5">
-          <span>{tr("common.posts")}</span>
-          {postFavs.length > 0 && <span className="text-[12px] opacity-80 tabular-nums">{postFavs.length}</span>}
-        </Button>
-      )}
+      <Button aria-pressed={favKind === "post"} onClick={() => { setFavKind("post"); setFavFilter("all"); setFavSeriesFilter("all"); setManaging(false); setSelectedIds([]); setLocalQuery(""); }} className="ios-filter-pill gap-1.5">
+        <span>{tr("common.posts")}</span>
+        {postFavs.length > 0 && <span className="text-[12px] opacity-80 tabular-nums">{postFavs.length}</span>}
+      </Button>
     </div>
-  );
+  ) : null;
 
   const filterControl = favKind === "video" && favs.length > 0 ? (
     <div ref={filterWrapRef} className="relative" role="group" aria-label={tr("account.favoriteFilters")}>
@@ -2138,18 +2137,9 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
           <>
             {segmentedTabs}
 
-            {tab === "fav" && !favoriteStateUnknown && (showFavKindBar || !isMobile) && (
-              <div className="mt-2.5 shrink-0 flex flex-wrap items-center gap-x-2 gap-y-2">
-                {showFavKindBar && favKindPills}
-                <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 min-w-0">
-                  {showFavKindBar && filterControl}
-                  {desktopRefreshButton}
-                  {showFavKindBar && hasActiveFavItems && manageButton}
-                </div>
-              </div>
-            )}
             {tab === "fav" && !favoriteStateUnknown && hasActiveFavItems && (
-              <div className="mt-2.5 shrink-0">
+              <div className="mt-2.5 shrink-0 flex flex-wrap items-center gap-2" role="toolbar" aria-label={tr("account.favoriteFilters")}>
+                {showFavKindBar && favKindPills}
                 <LocalSearchInput
                   ref={localSearchRef}
                   value={localQuery}
@@ -2157,8 +2147,14 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
                   placeholder={tr("account.filterLoadedItemsPending")}
                   ariaLabel={tr("account.filterLoadedItems")}
                   clearLabel={tr("common.clearFilter")}
+                  className="flex-1 min-w-[180px]"
                   data-library-search=""
                 />
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {showFavKindBar && filterControl}
+                  {desktopRefreshButton}
+                  {showFavKindBar && hasActiveFavItems && manageButton}
+                </div>
               </div>
             )}
             {tab === "history" && history.length > 0 && (
