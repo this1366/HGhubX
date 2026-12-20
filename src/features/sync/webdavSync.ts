@@ -593,7 +593,6 @@ export async function uploadNow(input: {
       if (payloadHash) writeWebdavPayloadHash(payloadHash, scope);
       // 持久化本次分项内容哈希表（绑定坐标），下次仅重传变化的分项（sources/cookies 大头不反复重传）。
       writeWebdavCatHashes(res.catHashes ?? {}, scope);
-      writeWebdavCatHashes(res.catHashes ?? {}, scope);
       // A: 远端无真实 PUT（全分项 skip；旧 Rust 无 changed 字段时默认视为有变化以兼容）→ 报"已是最新"，不误显示"已上传"。
       const anyChange = res.changed !== false;
       writePublicConfig({ lastSyncAt: res.updatedAt, lastResult: anyChange ? "ok" : "webdav.noChange" });
@@ -758,8 +757,9 @@ export async function restoreNow(input: {
       const rHash = await sha256Hex(JSON.stringify({ keys: rk, derived: rDerived, sourceFingerprint: rFingerprint }));
       const rScope = webdavScope(cfg);
       if (rHash) writeWebdavPayloadHash(rHash, rScope);
-      // 恢复改变了本地集合→清空分项哈希（绑定当前坐标），下次若有真实改动由 Rust 全量重建分项表。
-      writeWebdavCatHashes({}, rScope);
+      // 恢复自云端备份→本地分项内容即“上次成功上传”内容，分项基线 catHashes 仍有效，故不再清空。
+      // （旧实现清空会迫使恢复后首次同步对 3.7MB 的 sources 整包全量重传。）
+      // 跨设备恢复使某分项哈希与本地不符时，下次该分项因哈希不等仍会正常 PUT，不会漏传。
     } catch {
       /* 重算失败不影响恢复结果；下次上传退化为一次全量重建 */
     }
