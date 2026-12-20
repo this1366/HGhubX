@@ -138,9 +138,7 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
   about: {
     localized: [
       N_("settings.group.about"),
-      N_("common.checkForUpdates"),
       N_("settings.aboutHghubx"),
-      N_("common.termsOfUseAndDisclaimer"),
     ],
     raw: ["HGhubX"],
   },

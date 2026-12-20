@@ -16,7 +16,6 @@ import { LanInterconnectIcon } from "./lan/lanIcons";
 import ContentPreferencesSettings from "./ContentPreferencesSettings";
 import SettingsSection from "./SettingsSection";
 import SettingsDisclosure from "./SettingsDisclosure";
-import AppUpdateSettings from "./AppUpdateSettings";
 import AboutView from "./AboutView";
 import { useAppUpdate } from "../../shared/model/appUpdater";
 import { USAGE_AGREEMENT_VERSION } from "../../shared/storage/usageAgreement";
@@ -1268,8 +1267,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               </Suspense>
             )}
           </>)}
-          {section("about", aboutSummary, () => <>
-            <AppUpdateSettings available={appUpdate} />
+          {section("about", aboutSummary, () => (
             <Button onClick={() => setAbout(true)} className="ios-settings-row text-left pressable">
               <span className="ios-setting-icon"><IInfo size={16} /></span>
               <div className="flex-1">
@@ -1278,15 +1276,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               </div>
               <IChevR size={15} className="text-mut" />
             </Button>
-            <Button onClick={() => setAgreementOpen(true)} className="ios-settings-row text-left pressable">
-              <span className="ios-setting-icon"><ILockF size={16} /></span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[14px] text-on">{tr("common.termsOfUseAndDisclaimer")}</div>
-                <div className="text-[12px] text-mut">{tr("settings.viewFullAgreementAndMainlandChina")}</div>
-              </div>
-              <IChevR size={15} className="text-mut" />
-            </Button>
-          </>)}
+          ))}
               </>}
             </div>
           </div>
