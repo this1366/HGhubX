@@ -355,44 +355,42 @@ export function writePlaybackRate(rate: number): void {
   }
 }
 
-/** 读取上次成功上传的备份内容 SHA-256（去重用）；无记录或异常返回空串。 */
-export function readWebdavPayloadHash(): string {
+/** 读取上次成功上传的备份内容 SHA-256（去重用）；仅当坐标指纹与当前一致才返回，否则空串（换盘/目录/账号→旧基线失效→放行）。 */
+export function readWebdavPayloadHash(scope: string): string {
   try {
-    let raw = localStorage.getItem(STORAGE_KEYS.webdavPayloadHash);
-    // 兼容历史遗留值：旧版曾以 JSON.stringify(hash) 写入（带首尾双引号），此处去引号还原裸 64-hex。
-    if (typeof raw === "string" && raw.startsWith('"') && raw.endsWith('"')) {
-      try {
-        raw = JSON.parse(raw) as string;
-      } catch {
-        /* 非合法 JSON 字符串则保留原值，交由下方正则判定 */
-      }
-    }
-    return typeof raw === "string" && /^[0-9a-f]{64}$/.test(raw) ? raw : "";
+    const raw = localStorage.getItem(STORAGE_KEYS.webdavPayloadHash);
+    if (!raw) return "";
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return ""; // 旧版裸 hex（无坐标）→ 不匹配
+    const o = parsed as { t?: unknown; hash?: unknown };
+    if (o.t !== scope || typeof o.hash !== "string") return "";
+    return /^[0-9a-f]{64}$/.test(o.hash) ? o.hash : "";
   } catch {
     return "";
   }
 }
 
-/** 写入成功上传的备份内容 SHA-256；存储异常静默忽略。 */
-export function writeWebdavPayloadHash(hash: string): void {
+/** 写入成功上传的备份内容 SHA-256（绑定坐标指纹；存储异常静默忽略）。 */
+export function writeWebdavPayloadHash(hash: string, scope: string): void {
   if (!/^[0-9a-f]{64}$/.test(hash)) return;
   try {
-    // 直接存裸 64-hex，与 readWebdavPayloadHash 的正则校验对称（此前 JSON.stringify 包引号会使读取恒不匹配、去重永久失效）。
-    localStorage.setItem(STORAGE_KEYS.webdavPayloadHash, hash);
+    localStorage.setItem(STORAGE_KEYS.webdavPayloadHash, JSON.stringify({ t: scope, hash }));
   } catch {
     /* ignore */
   }
 }
 
-/** 读取各分项上次成功上传的内容哈希表（损坏/缺失回空对象）。 */
-export function readWebdavCatHashes(): Record<string, string> {
+/** 读取各分项上次成功上传的内容哈希表；仅当坐标指纹与当前一致才返回，否则空对象（换盘/目录→分项基线隔离）。 */
+export function readWebdavCatHashes(scope: string): Record<string, string> {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.webdavCatHashes);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    if (!parsed || typeof parsed !== "object") return {};
+    const o = parsed as { t?: unknown; map?: unknown };
+    if (o.t !== scope || !o.map || typeof o.map !== "object" || Array.isArray(o.map)) return {};
     const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+    for (const [k, v] of Object.entries(o.map as Record<string, unknown>)) {
       if (typeof v === "string" && /^[0-9a-f]{64}$/.test(v)) out[k] = v;
     }
     return out;
@@ -401,10 +399,10 @@ export function readWebdavCatHashes(): Record<string, string> {
   }
 }
 
-/** 写入各分项本次内容哈希表（与读取同样基于 JSON 序列化，严格对称）。 */
-export function writeWebdavCatHashes(map: Record<string, string>): void {
+/** 写入各分项本次内容哈希表（绑定坐标指纹，与读取严格对称）。 */
+export function writeWebdavCatHashes(map: Record<string, string>, scope: string): void {
   try {
-    localStorage.setItem(STORAGE_KEYS.webdavCatHashes, JSON.stringify(map));
+    localStorage.setItem(STORAGE_KEYS.webdavCatHashes, JSON.stringify({ t: scope, map }));
   } catch {
     /* ignore quota */
   }

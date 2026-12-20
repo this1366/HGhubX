@@ -8,7 +8,9 @@ import {
   buildConfig,
   readPublicConfig,
   secureAvailable,
+  webdavHasCoreBackup,
   webdavRestore,
+  webdavScope,
   webdavUpload,
   webdavTest,
   writePublicConfig,
@@ -549,6 +551,7 @@ export async function uploadNow(input: {
     }
 
     const cfg = buildConfig(input);
+    const scope = webdavScope(cfg);
     webdavDiag("start", { dir: cfg.remoteDir, history: withHistory, manual: !!input.manual, certs: cfg.allowInvalidCerts ? "trust-all" : "strict" });
     const tTest0 = performance.now();
     const test = await webdavTest(cfg);
@@ -563,7 +566,8 @@ export async function uploadNow(input: {
     const tUp0 = performance.now();
     // 内容哈希去重：与上次成功上传一致则跳过 PUT（省流量）；仅在连通性测试通过后进行，保证不会掩盖离线错误。
     const payloadHash = await sha256Hex(JSON.stringify({ keys, derived, sourceFingerprint }));
-    if (payloadHash && payloadHash === readWebdavPayloadHash()) {
+    // 命中基线须同时满足：内容哈希匹配当前坐标，且目标目录确实已有核心备份（空盘/换目录兜底→放行补传）。
+    if (payloadHash && payloadHash === readWebdavPayloadHash(scope) && (await webdavHasCoreBackup(cfg))) {
       webdavDiag("skip", { reason: "noChange", hash: payloadHash.slice(0, 12) });
       writePublicConfig({ lastResult: "webdav.noChange" });
       // 去重命中同样续 cooldown：内容已是最新，避免紧随其后的自动补传再发一次 test 探测（test 级连发残留）。
@@ -571,7 +575,7 @@ export async function uploadNow(input: {
       logWebdavTimings(uTimings);
       return { ok: true, message: "webdav.noChange", updatedAt: lastUploadOkAt };
     }
-    const res: WebDavUploadResult = await webdavUpload(cfg, prefs, readWebdavCatHashes());
+    const res: WebDavUploadResult = await webdavUpload(cfg, prefs, readWebdavCatHashes(scope));
     uTimings.push(`upload_rtt:${Math.round(performance.now() - tUp0)}ms`);
     if (Array.isArray(res.timings)) uTimings.push(...res.timings);
     logWebdavTimings(uTimings);
@@ -582,9 +586,9 @@ export async function uploadNow(input: {
     const failedItems = (res.items || []).filter((i) => !i.ok).map((i) => ({ name: i.name, status: i.status }));
     if (res.ok) {
       lastUploadOkAt = Date.now();
-      if (payloadHash) writeWebdavPayloadHash(payloadHash);
-      // 持久化本次分项内容哈希表，下次仅重传变化的分项（sources/cookies 大头不反复重传）。
-      writeWebdavCatHashes(res.catHashes ?? {});
+      if (payloadHash) writeWebdavPayloadHash(payloadHash, scope);
+      // 持久化本次分项内容哈希表（绑定坐标），下次仅重传变化的分项（sources/cookies 大头不反复重传）。
+      writeWebdavCatHashes(res.catHashes ?? {}, scope);
       writePublicConfig({ lastSyncAt: res.updatedAt, lastResult: "ok" });
       return {
         ok: true,
@@ -743,9 +747,10 @@ export async function restoreNow(input: {
       const rFingerprint = rSrc.map((s) => `${s.id}@${s.version ?? ""}@${s.installedAt ?? ""}`).sort().join(",");
       const rDerived = { favorites: deriveFavorites(), history: withHistoryR ? deriveHistory() : {}, groups: deriveGroups() };
       const rHash = await sha256Hex(JSON.stringify({ keys: rk, derived: rDerived, sourceFingerprint: rFingerprint }));
-      if (rHash) writeWebdavPayloadHash(rHash);
-      // 恢复改变了本地集合→清空分项哈希，下次若有真实改动由 Rust 全量重建分项表。
-      writeWebdavCatHashes({});
+      const rScope = webdavScope(cfg);
+      if (rHash) writeWebdavPayloadHash(rHash, rScope);
+      // 恢复改变了本地集合→清空分项哈希（绑定当前坐标），下次若有真实改动由 Rust 全量重建分项表。
+      writeWebdavCatHashes({}, rScope);
     } catch {
       /* 重算失败不影响恢复结果；下次上传退化为一次全量重建 */
     }

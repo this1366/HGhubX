@@ -175,6 +175,33 @@ export function buildConfig(
   };
 }
 
+// ---- 目标坐标指纹 / 空盘兜底 ----
+/** 目标坐标指纹：规范化 baseUrl + 去首尾斜杠的 remoteDir + username，**不含密码**。
+ *  用于把去重基线绑定到具体盘/目录/账号：任一坐标变化→指纹变化→旧基线自动失效并放行补传；
+ *  仅密码/应用密码变化不改变指纹→不会触发强制全量重传（符合需求）。同步 FNV-1a → 8 位 hex（不把 URL/用户名明文写进 localStorage）。 */
+export function webdavScope(cfg: { baseUrl: string; remoteDir: string; username: string }): string {
+  const host = cfg.baseUrl.trim().replace(/\/+$/, "").toLowerCase();
+  const dir = cfg.remoteDir.trim().replace(/^\/+|\/+$/g, "");
+  const s = `${host}\n${dir}\n${cfg.username.trim()}`;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+/** 空盘兜底：命中去重前探测目标目录是否已有任一本应用备份文件（latest 或分项）；缺则视为需补传。
+ *  仅在连通测试已通过、内容判定未变时调用；list 报错保守返回 true（维持去重），避免网络抖动引发每次全量重传。 */
+export async function webdavHasCoreBackup(cfg: WebDavConfig): Promise<boolean> {
+  try {
+    const es = await webdavList(cfg);
+    return es.some((e) => !e.isDir && e.name.startsWith("HGhubX-Android-") && e.name.endsWith(".json"));
+  } catch {
+    return true;
+  }
+}
+
 // ---- Tauri 命令封装 ----
 export function webdavTest(cfg: WebDavConfig): Promise<WebDavTestResult> {
   return invoke<WebDavTestResult>("webdav_test", { cfg });
