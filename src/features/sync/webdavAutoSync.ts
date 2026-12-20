@@ -8,6 +8,8 @@ type Kind = "favorites" | "history" | "sources" | "groups" | "cookies";
 
 // 统一合并防抖窗口：任一品类改动都并入同一次后台上传，避免 5 个独立定时器各自到期造成短时连发。
 const DEBOUNCE_MS = 30_000;
+// ②：视频源为结构性变更且用户最关注，单独用更短窗口尽快同步；仍保留合并，避免逐条连发撞频控。
+const SOURCE_DEBOUNCE_MS = 10_000;
 // 切后台/退出播放时的快速补传窗口。
 const BACKGROUND_FLUSH_MS = 5_000;
 // 互斥锁被手动同步占用时的延后重试间隔（不丢弃本次待同步）。
@@ -28,6 +30,14 @@ let authBackoffUntil = 0;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingReason: Kind = "history";
 
+// ③：对外透出的自动同步可见状态，供设置页非阻断徽标订阅（不引入额外 store，走 window 事件）。
+export type AutoSyncState = "on" | "pending" | "uploading" | "ok" | "latest" | "backoff";
+
+function emitStatus(state: AutoSyncState): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent("hg:webdav-autosync-status", { detail: { state } }));
+}
+
 /** 抑制后台自动同步一段时间（默认 12s）并清空待上传定时器；用于 WebDAV 恢复完成后避免回流上传。 */
 export function suppressAutoSync(ms = 12_000): void {
   suppressUntil = Date.now() + ms;
@@ -44,20 +54,23 @@ async function runAutoUpload(reason: Kind): Promise<void> {
   if (Date.now() < authBackoffUntil) return; // 鉴权/网络退避窗口内不自动上传
   const cfg = readPublicConfig();
   if (!cfg.autoSync || !cfg.baseUrl.trim()) return;
+  emitStatus("uploading");
   const r = await uploadNow({
     baseUrl: cfg.baseUrl,
     remoteDir: cfg.remoteDir,
     allowInvalidCerts: cfg.allowInvalidCerts,
     syncHistory: cfg.syncHistory,
   });
-  // 成功（含“无变更已跳过”）→ 清除退避，恢复正常节奏。
+  // 成功（含“无变更已跳过”）→ 清除退避，恢复正常节奏；③透出 ok/latest 结论。
   if (r.ok) {
     authBackoffUntil = 0;
+    emitStatus(r.message === "webdav.uploadDone" ? "ok" : "latest");
     return;
   }
-  // 不跳过同步：互斥锁被占用则延后重试，而非丢弃。
+  // 不跳过同步：互斥锁被占用则延后重试，而非丢弃；③仍显示待同步。
   if (r.message === "webdav.busy") {
     pendingBusy = true;
+    emitStatus("pending");
     setTimeout(() => {
       pendingBusy = false;
       void runAutoUpload(reason);
@@ -67,11 +80,13 @@ async function runAutoUpload(reason: Kind): Promise<void> {
   // 鉴权失败（401/403）：进入较长退避，抑制凭据未就绪时的反复撞 401。
   if (r.message === "webdav.authFail") {
     authBackoffUntil = Date.now() + AUTH_BACKOFF_MS;
+    emitStatus("backoff");
     return;
   }
   // 连接/超时失败：进入较短退避，避免超时风暴；期间改动仍会合并到下次窗口后重试。
   if (r.message === "webdav.connFail") {
     authBackoffUntil = Date.now() + CONN_BACKOFF_MS;
+    emitStatus("backoff");
   }
 }
 
@@ -84,6 +99,7 @@ function schedule(reason: Kind, delay = DEBOUNCE_MS): void {
     flushTimer = null;
     void runAutoUpload(pendingReason);
   }, delay);
+  emitStatus("pending");
 }
 
 // 切后台/隐藏/退出播放：按较短窗口尽快补传一次。
@@ -102,7 +118,7 @@ export function ensureAutoSyncStarted(): void {
   started = true;
   window.addEventListener("hg:source-org-changed", () => schedule("groups"));
   window.addEventListener("hg:source-cookies-updated", () => schedule("cookies"));
-  window.addEventListener("hg:source-changed", () => schedule("sources"));
+  window.addEventListener("hg:source-changed", () => schedule("sources", SOURCE_DEBOUNCE_MS));
   window.addEventListener("hg:profile-reset", () => schedule("favorites"));
   document.addEventListener("visibilitychange", onVisibility);
   window.addEventListener("pagehide", onBackground);

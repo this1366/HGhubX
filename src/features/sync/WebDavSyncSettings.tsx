@@ -14,7 +14,7 @@ import {
   writePublicConfig,
 } from "./webdavApi";
 import { restoreNow, uploadNow } from "./webdavSync";
-import { ensureAutoSyncStarted } from "./webdavAutoSync";
+import { ensureAutoSyncStarted, type AutoSyncState } from "./webdavAutoSync";
 
 export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { defaultExpanded?: boolean; forceOpen?: boolean } = {}) {
   // WebDAV 专属反馈：组件内自绘浅色 Material 3 卡片（替代全应用共享的黑底 ToastHost，仅本 Android 组件生效）。
@@ -36,6 +36,9 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
   const [busy, setBusy] = useState<"" | "save" | "test" | "upload" | "restore">("");
   const [lastSyncAt, setLastSyncAt] = useState(cfg0.lastSyncAt);
   const [lastResult, setLastResult] = useState(cfg0.lastResult);
+  // ③：后台自动同步可见状态（默认"已开启"待命），由 hg:webdav-autosync-status 事件驱动。
+  const [autoSyncState, setAutoSyncState] = useState<AutoSyncState>("on");
+  const autoSyncOn = cfg0.autoSync !== false;
   // WebDAV 区块折叠/展开：默认折叠，选择持久化（不影响草稿与同步状态）。
   const EXPAND_KEY = "hghubx_w…ded";
   const [expanded, setExpanded] = useState(() => {
@@ -76,6 +79,16 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
   // 启动 Android 后台自动同步调度（模块级单例，重复调用安全）。
   useEffect(() => {
     ensureAutoSyncStarted();
+  }, []);
+
+  // ③：订阅后台自动同步状态变更，驱动非阻断徽标（仅显隐/文案，不参与上传逻辑）。
+  useEffect(() => {
+    const on = (e: Event) => {
+      const s = (e as CustomEvent<{ state?: AutoSyncState }>).detail?.state;
+      if (s) setAutoSyncState(s);
+    };
+    window.addEventListener("hg:webdav-autosync-status", on);
+    return () => window.removeEventListener("hg:webdav-autosync-status", on);
   }, []);
 
   // 反馈卡自动消失（成功短停、失败多停留便于阅读）；仅控制显隐，不改变触发逻辑。
@@ -242,6 +255,20 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
   const statusText = lastResult
     ? `${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)} · ${resultLabel(lastResult)}`
     : `${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)}`;
+  // ③：自动同步状态→小圆点颜色 + 可读文案（与上传逻辑解耦，纯展示）。
+  const autoSyncDot =
+    autoSyncState === "uploading" ? "#2F80ED"
+    : autoSyncState === "ok" || autoSyncState === "latest" ? "#1C7854"
+    : autoSyncState === "pending" ? "#C88A00"
+    : autoSyncState === "backoff" ? "#B4463C"
+    : "#9AA0A6";
+  const autoSyncLabel =
+    autoSyncState === "pending" ? tr("webdav.autoSyncPending")
+    : autoSyncState === "uploading" ? tr("webdav.autoSyncUploading")
+    : autoSyncState === "ok" ? tr("webdav.autoSyncDone")
+    : autoSyncState === "latest" ? tr("webdav.autoSyncLatest")
+    : autoSyncState === "backoff" ? tr("webdav.autoSyncBackoff")
+    : tr("webdav.autoSyncOn");
 
   return (
     <div className="diag-sync-panel">
@@ -470,6 +497,18 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
 
         {/* 最近同步：紧贴按钮区下方，左对齐统一间距 */}
         <div className="text-[12px] text-mut" style={{ marginTop: 2, textAlign: "left" }}>{statusText}</div>
+        {/* ③：后台自动同步非阻断状态徽标（仅在已配地址且开启自动同步时显示） */}
+        {autoSyncOn && baseUrl.trim() ? (
+          <div
+            className="text-[12px] text-mut"
+            role="status"
+            aria-live="polite"
+            style={{ marginTop: 4, display: "flex", alignItems: "center", gap: 6, textAlign: "left" }}
+          >
+            <span style={{ width: 8, height: 8, borderRadius: 999, background: autoSyncDot, display: "inline-block", flexShrink: 0 }} />
+            {`${tr("webdav.autoSyncTitle")}: ${autoSyncLabel}`}
+          </div>
+        ) : null}
       </div>
         </div>
       </div>
