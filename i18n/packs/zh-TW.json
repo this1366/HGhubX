@@ -2438,6 +2438,8 @@
     "webdav.autoSyncDone": "已同步",
     "webdav.autoSyncLatest": "已是最新",
     "webdav.autoSyncBackoff": "重試中",
+    "webdav.allowInvalidCertsDesc": "允許自簽 / 內網 WebDAV 憑證，僅在可信網絡下開啟",
+    "webdav.syncHistoryDesc": "開啟後一并同步觀看歷史，關閉僅同步其餘數據",
     "webdav.desc": "手動將收藏、歷史、影片來源與站台驗證資訊備份到你的 WebDAV，並可還原合併。",
     "webdav.serverUrl": "伺服器位址",
     "webdav.remoteDir": "遠端目錄",

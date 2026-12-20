@@ -2438,6 +2438,8 @@
     "webdav.autoSyncDone": "Synced",
     "webdav.autoSyncLatest": "Up to date",
     "webdav.autoSyncBackoff": "Retrying",
+    "webdav.allowInvalidCertsDesc": "Trust self-signed / intranet WebDAV certs; enable only on trusted networks",
+    "webdav.syncHistoryDesc": "Include watch history when on; skip it when off",
     "webdav.desc": "Manually back up favorites, history, sources and site credentials to your WebDAV, then restore and merge.",
     "webdav.serverUrl": "Server URL",
     "webdav.remoteDir": "Remote folder",

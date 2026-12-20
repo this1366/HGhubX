@@ -252,9 +252,8 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
     if (raw.startsWith("webdav.uploadFail")) return tr("webdav.uploadFail");
     return raw;
   };
-  const statusText = lastResult
-    ? `${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)} · ${resultLabel(lastResult)}`
-    : `${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)}`;
+  // 状态回显槽：仅呈现上一次结果结论（“最近同步”时间摘要保留在顶部 header，不再重复）。
+  const statusText = lastResult ? resultLabel(lastResult) : "";
   // ③：自动同步状态→小圆点颜色 + 可读文案（与上传逻辑解耦，纯展示）。
   const autoSyncDot =
     autoSyncState === "uploading" ? "#2F80ED"
@@ -271,7 +270,16 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
     : tr("webdav.autoSyncOn");
 
   return (
-    <div className="diag-sync-panel">
+    <div
+      className="diag-sync-panel"
+      style={{
+        background: "var(--md-sys-color-surface-container-low, var(--p-s1))",
+        borderRadius: 24,
+        border: "none",
+        boxShadow: "0 1px 4px rgba(0,0,0,0.10)",
+        overflow: "hidden",
+      }}
+    >
       <div
         className="ios-settings-row items-center"
         role="button"
@@ -279,7 +287,7 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
         aria-expanded={expanded}
         onClick={toggleExpanded}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleExpanded(); } }}
-        style={{ cursor: "pointer" }}
+        style={{ cursor: "pointer", border: "none" }}
       >
         <span className="ios-setting-icon" aria-hidden="true">
           <IGlobe size={16} />
@@ -308,10 +316,10 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
         </div>
       )}
 
-      <div style={{ padding: "2px 12px", display: "flex", flexDirection: "column", gap: 10 }}>
-        {/* 服务器地址：标签置上，输入框撑满宽度 */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <label className="text-[12px] text-mut">{tr("webdav.serverUrl")}</label>
+      <div style={{ padding: "4px 14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
+        {/* 服务器地址：M3 filled field，去硬描边靠色阶分层 */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 4, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 14, padding: "8px 14px" }}>
+          <label className="text-[12px]" style={{ color: "var(--md-sys-color-on-surface-variant, #5F6368)" }}>{tr("webdav.serverUrl")}</label>
           <Input
             aria-label={tr("webdav.serverUrl")}
             type="text"
@@ -321,14 +329,14 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
             spellCheck={false}
             value={baseUrl}
             disabled={disabled}
-            style={{ width: "100%", boxSizing: "border-box" }}
+            style={{ width: "100%", boxSizing: "border-box", background: "transparent", border: "none", boxShadow: "none" }}
             onChange={(e) => setBaseUrl(e.target.value)}
           />
         </div>
 
         {/* 远端目录 */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <label className="text-[12px] text-mut">{tr("webdav.remoteDir")}</label>
+        <div style={{ display: "flex", flexDirection: "column", gap: 4, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 14, padding: "8px 14px" }}>
+          <label className="text-[12px]" style={{ color: "var(--md-sys-color-on-surface-variant, #5F6368)" }}>{tr("webdav.remoteDir")}</label>
           <Input
             aria-label={tr("webdav.remoteDir")}
             type="text"
@@ -338,14 +346,14 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
             placeholder="HGhubX"
             value={remoteDir}
             disabled={disabled}
-            style={{ width: "100%", boxSizing: "border-box" }}
+            style={{ width: "100%", boxSizing: "border-box", background: "transparent", border: "none", boxShadow: "none" }}
             onChange={(e) => setRemoteDir(e.target.value)}
           />
         </div>
 
-        {/* 账号：复用密码同款右侧眼睛图标，默认遮罩，点击切换明文 */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <label className="text-[12px] text-mut">{tr("webdav.username")}</label>
+        {/* 账号：右侧眼睛图标切换明文；M3 filled field 去硬描边 */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 4, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 14, padding: "8px 14px" }}>
+          <label className="text-[12px]" style={{ color: "var(--md-sys-color-on-surface-variant, #5F6368)" }}>{tr("webdav.username")}</label>
           <div style={{ position: "relative", width: "100%" }}>
             <Input
               aria-label={tr("webdav.username")}
@@ -355,7 +363,7 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
               spellCheck={false}
               value={username}
               disabled={disabled}
-              style={{ width: "100%", boxSizing: "border-box", paddingRight: 48 }}
+              style={{ width: "100%", boxSizing: "border-box", paddingRight: 48, background: "transparent", border: "none", boxShadow: "none" }}
               onChange={(e) => setUsername(e.target.value)}
             />
             <button
@@ -377,7 +385,7 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
                 border: "none",
                 background: "transparent",
                 boxShadow: "none",
-                color: "var(--p-primary)",
+                color: "var(--md-sys-color-primary, var(--p-primary))",
                 cursor: "pointer",
               }}
             >
@@ -386,9 +394,9 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
           </div>
         </div>
 
-        {/* 密码：眼睛图标内嵌到输入框右侧（trailingIcon） */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <label className="text-[12px] text-mut">{tr("webdav.password")}</label>
+        {/* 密码：眼睛图标内嵌右侧；M3 filled field 去硬描边 */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 4, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 14, padding: "8px 14px" }}>
+          <label className="text-[12px]" style={{ color: "var(--md-sys-color-on-surface-variant, #5F6368)" }}>{tr("webdav.password")}</label>
           <div style={{ position: "relative", width: "100%" }}>
             <Input
               aria-label={tr("webdav.password")}
@@ -396,7 +404,7 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
               autoComplete="new-password"
               value={password}
               disabled={disabled}
-              style={{ width: "100%", boxSizing: "border-box", paddingRight: 48 }}
+              style={{ width: "100%", boxSizing: "border-box", paddingRight: 48, background: "transparent", border: "none", boxShadow: "none" }}
               onChange={(e) => setPassword(e.target.value)}
             />
             <button
@@ -418,7 +426,7 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
                 border: "none",
                 background: "transparent",
                 boxShadow: "none",
-                color: "var(--p-primary)",
+                color: "var(--md-sys-color-primary, var(--p-primary))",
                 cursor: "pointer",
               }}
             >
@@ -427,42 +435,36 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
           </div>
         </div>
 
-        {/* 证书开关：对齐 M3 主色（非默认亮蓝） */}
-        <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
-          <input
-            type="checkbox"
-            checked={allowInvalid}
-            disabled={disabled}
-            onChange={(e) => setAllowInvalid(e.target.checked)}
-            style={{ width: 18, height: 18, accentColor: "var(--p-primary)" }}
-          />
-          <span className="text-[13px] text-on">{tr("webdav.allowInvalidCerts")}</span>
-        </label>
-
-        {/* “同步观看历史”独立开关：默认开，关闭时自动同步跳过观看历史上传；样式对齐 M3 主色 */}
-        <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
-          <input
-            type="checkbox"
-            checked={syncHistory}
-            disabled={disabled}
-            onChange={(e) => toggleSyncHistory(e.target.checked)}
-            style={{ width: 18, height: 18, accentColor: "var(--p-primary)" }}
-          />
-          <span className="text-[13px] text-on">{tr("webdav.syncHistory")}</span>
-        </label>
+        {/* 统一开关选项行：filled 行 + bodySmall/onSurfaceVariant 副说明，开关靠右；仅样式整理，不改同步逻辑 */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 16, padding: "12px 14px", cursor: "pointer" }}>
+            <span style={{ minWidth: 0 }}>
+              <span className="text-[13px] text-on" style={{ display: "block" }}>{tr("webdav.allowInvalidCerts")}</span>
+              <span style={{ display: "block", fontSize: 12, lineHeight: 1.35, color: "var(--md-sys-color-on-surface-variant, #5F6368)" }}>{tr("webdav.allowInvalidCertsDesc")}</span>
+            </span>
+            <input type="checkbox" checked={allowInvalid} disabled={disabled} onChange={(e) => setAllowInvalid(e.target.checked)} style={{ width: 20, height: 20, flexShrink: 0, accentColor: "var(--md-sys-color-primary, var(--p-primary))" }} />
+          </label>
+          <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 16, padding: "12px 14px", cursor: "pointer" }}>
+            <span style={{ minWidth: 0 }}>
+              <span className="text-[13px] text-on" style={{ display: "block" }}>{tr("webdav.syncHistory")}</span>
+              <span style={{ display: "block", fontSize: 12, lineHeight: 1.35, color: "var(--md-sys-color-on-surface-variant, #5F6368)" }}>{tr("webdav.syncHistoryDesc")}</span>
+            </span>
+            <input type="checkbox" checked={syncHistory} disabled={disabled} onChange={(e) => toggleSyncHistory(e.target.checked)} style={{ width: 20, height: 20, flexShrink: 0, accentColor: "var(--md-sys-color-primary, var(--p-primary))" }} />
+          </label>
+        </div>
 
         {/* 按钮：2×2 等宽网格（第一行 上传/恢复，第二行 保存/测试） */}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-          <Button variant="secondary" disabled={disabled} onClick={() => void doUpload()} className="min-h-11 px-3" style={{ width: "100%" }}>
+          <Button variant="secondary" disabled={disabled} onClick={() => void doUpload()} className="min-h-11 px-3" style={{ width: "100%", borderRadius: 14, background: "var(--md-sys-color-primary-container, #D6E2FF)", color: "var(--md-sys-color-on-primary-container, #041E49)", border: "none", fontWeight: 600 }}>
             {busy === "upload" ? tr("webdav.uploading") : tr("webdav.uploadNow")}
           </Button>
-          <Button variant="secondary" disabled={disabled} onClick={() => void doRestore()} className="min-h-11 px-3" style={{ width: "100%" }}>
+          <Button variant="secondary" disabled={disabled} onClick={() => void doRestore()} className="min-h-11 px-3" style={{ width: "100%", borderRadius: 14 }}>
             {busy === "restore" ? tr("webdav.restoring") : tr("webdav.restoreNow")}
           </Button>
-          <Button variant="secondary" disabled={disabled} onClick={save} className="min-h-11 px-3" style={{ width: "100%" }}>
+          <Button variant="secondary" disabled={disabled} onClick={save} className="min-h-11 px-3" style={{ width: "100%", borderRadius: 14 }}>
             {busy === "save" ? tr("common.saving") : tr("webdav.save")}
           </Button>
-          <Button variant="secondary" disabled={disabled} onClick={() => void test()} className="min-h-11 px-3" style={{ width: "100%" }}>
+          <Button variant="secondary" disabled={disabled} onClick={() => void test()} className="min-h-11 px-3" style={{ width: "100%", borderRadius: 14 }}>
             {busy === "test" ? tr("webdav.testing") : tr("webdav.testConnection")}
           </Button>
         </div>
@@ -495,15 +497,17 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
           </div>
         )}
 
-        {/* 最近同步：紧贴按钮区下方，左对齐统一间距 */}
-        <div className="text-[12px] text-mut" style={{ marginTop: 2, textAlign: "left" }}>{statusText}</div>
+        {/* 状态回显槽：结果结论（去底部重复的“最近同步”时间） */}
+        {statusText ? (
+          <div style={{ marginTop: 4, fontSize: 12, color: "var(--md-sys-color-on-surface-variant, #5F6368)", textAlign: "left" }}>{statusText}</div>
+        ) : null}
         {/* ③：后台自动同步非阻断状态徽标（仅在已配地址且开启自动同步时显示） */}
         {autoSyncOn && baseUrl.trim() ? (
           <div
-            className="text-[12px] text-mut"
+            className="text-[12px]"
             role="status"
             aria-live="polite"
-            style={{ marginTop: 4, display: "flex", alignItems: "center", gap: 6, textAlign: "left" }}
+            style={{ marginTop: 4, display: "flex", alignItems: "center", gap: 6, textAlign: "left", color: "var(--md-sys-color-on-surface-variant, #5F6368)" }}
           >
             <span style={{ width: 8, height: 8, borderRadius: 999, background: autoSyncDot, display: "inline-block", flexShrink: 0 }} />
             {`${tr("webdav.autoSyncTitle")}: ${autoSyncLabel}`}
