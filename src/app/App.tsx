@@ -19,7 +19,7 @@ import {
   useSiteAccessOverlay,
 } from "../shared/model/quickOverlays";
 import { ActiveSourcePill } from "../shared/ui/ActiveSourcePill";
-import { api, APP_VERSION, isMobile, platform, selfTest, type SourceCookiesUpdatedEvent } from "../shared/api/api";
+import { api, APP_VERSION, isAndroid, isMobile, platform, selfTest, type SourceCookiesUpdatedEvent } from "../shared/api/api";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { exportSourceOrganizationMap } from "../shared/lan/merge";
@@ -1953,6 +1953,11 @@ const App = memo(function App() {
 
   useEffect(() => {
     const root = document.documentElement;
+    if (isAndroid) {
+      // 落地第一条：App 启动即注册 WebDAV 后台自动同步监听（ensureAutoSyncStarted 幂等），
+      // 不再依赖用户进过设置页才激活；动态 import 保持 WebDAV 模块不进主 bundle。
+      void import("../features/sync/webdavAutoSync").then((m) => m.ensureAutoSyncStarted());
+    }
     const syncPageHidden = () => {
       if (document.hidden) root.dataset.pageHidden = "true";
       else delete root.dataset.pageHidden;
