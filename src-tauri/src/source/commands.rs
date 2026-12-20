@@ -2682,42 +2682,37 @@ pub async fn webdav_upload(
 
     let lh = |c: &str| -> &str { last_cat_hashes.get(c).map(|s| s.as_str()).unwrap_or("") };
     let ser = |v: Value| -> Result<String, String> { serde_json::to_string(&v).map_err(|e| format!("webdav:serialize:{e}")) };
-    let av = env!("CARGO_PKG_VERSION");
+    // 分项 body 仅含稳定数据字段（不含 appVersion/updatedAt）——否则每次 now_millis 都会改变分项哈希，
+    // 使分项级内容去重永不命中、任一数据微变即全量重传 6 个文件。时间戳权威保留在 combined latest。
 
     // —— 分项：内容哈希与上次一致则跳过 PUT（仅变化分项上传），sources/cookies 等大头不再随无关微变反复重传 ——
     let t_src = Instant::now();
     let sources_item = upload_category_item(&cfg, "sources", ser(json!({
-        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": av,
-        "updatedAt": updated_at, "platform": "android", "sources": sources_json,
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "platform": "android", "sources": sources_json,
     }))?, lh("sources")).await;
     timings.push(format!("put_sources:{}ms", t_src.elapsed().as_millis()));
 
     let t_lib = Instant::now();
     let favorites_item = upload_category_item(&cfg, "favorites", ser(json!({
-        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": av,
-        "updatedAt": updated_at, "platform": "android", "favorites": favorites,
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "platform": "android", "favorites": favorites,
     }))?, lh("favorites")).await;
     let history_item = upload_category_item(&cfg, "history", ser(json!({
-        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": av,
-        "updatedAt": updated_at, "platform": "android", "history": history,
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "platform": "android", "history": history,
     }))?, lh("history")).await;
     timings.push(format!("put_fav_hist:{}ms", t_lib.elapsed().as_millis()));
 
     let t_keys = Instant::now();
     let keys_item = upload_category_item(&cfg, "keys", ser(json!({
-        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": av,
-        "updatedAt": updated_at, "platform": "android", "keys": prefs_keys,
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "platform": "android", "keys": prefs_keys,
     }))?, lh("keys")).await;
     timings.push(format!("put_keys:{}ms", t_keys.elapsed().as_millis()));
 
     let t_rest = Instant::now();
     let groups_item = upload_category_item(&cfg, "groups", ser(json!({
-        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": av,
-        "updatedAt": updated_at, "platform": "android", "groups": groups,
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "platform": "android", "groups": groups,
     }))?, lh("groups")).await;
     let cookies_item = upload_category_item(&cfg, "cookies", ser(json!({
-        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "appVersion": av,
-        "updatedAt": updated_at, "platform": "android", "cookies": cookies_json,
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "platform": "android", "cookies": cookies_json,
     }))?, lh("cookies")).await;
     timings.push(format!("groups_cookies:{}ms", t_rest.elapsed().as_millis()));
 
