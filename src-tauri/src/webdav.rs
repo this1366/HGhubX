@@ -257,25 +257,17 @@ pub async fn put(cfg: &WebDavConfig, path: &str, body: String) -> Result<u16, St
     Err(format!("webdav:put_{status}"))
 }
 
-/// MOVE 重命名/覆盖：先 `PUT` 到新临时名、再 MOVE 到权威名（Overwrite: T），
-/// 避免对权威 `latest` 直接做 DELETE→PUT 时「删了又写失败」的丢数据窗口。
-pub async fn move_overwrite(cfg: &WebDavConfig, from_path: &str, to_path: &str) -> Result<u16, String> {
+/// DELETE 远端资源（best-effort 清理用）：网络错误返回 Err，其余状态码（含 2xx/404）统一返回该码，
+/// 调用方 `.ok()` 即可幂等忽略（用于清理历史遗留的 latest 临时替换文件）。
+pub async fn delete(cfg: &WebDavConfig, path: &str) -> Result<u16, String> {
     let client = build_client(cfg)?;
     let root = resolve_root(cfg)?;
-    let from = join_url(&root, from_path);
-    let to = join_url(&root, to_path);
-    let res = apply_auth(client.request(Method::from_bytes(b"MOVE").unwrap(), &from), cfg)
-        .header("Destination", &to)
-        .header("Overwrite", "T")
+    let url = join_url(&root, path);
+    let res = apply_auth(client.delete(&url), cfg)
         .send()
         .await
-        .map_err(|e| format!("webdav:move_error:{e}"))?;
-    let status = res.status().as_u16();
-    if status < 400 {
-        Ok(status)
-    } else {
-        Err(format!("webdav:move_{status}"))
-    }
+        .map_err(|e| format!("webdav:delete_error:{e}"))?;
+    Ok(res.status().as_u16())
 }
 
 /// GET 远端文件文本。

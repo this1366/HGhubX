@@ -2446,6 +2446,14 @@ const WEBDAV_DOC_SCHEMA_VERSION: u32 = 1;
 const WEBDAV_FILE_PREFIX: &str = "HGhubX-Android-";
 const WEBDAV_LATEST_NAME: &str = "HGhubX-Android-latest.json";
 
+/// 判断 latest 文本是否为可解析且含关键字段的合法备份（用于在坏 latest 时回退分项重组）。
+fn backup_parseable(s: &str) -> bool {
+    match serde_json::from_str::<Value>(s) {
+        Ok(v) => v.get("prefs").is_some() || v.get("sources").is_some(),
+        Err(_) => false,
+    }
+}
+
 struct WebDavSyncGuard;
 impl Drop for WebDavSyncGuard {
     fn drop(&mut self) {
@@ -2720,17 +2728,17 @@ pub async fn webdav_upload(
         vec![sources_item, favorites_item, history_item, keys_item, groups_item, cookies_item];
     let all_skipped = items.iter().all(|i| i.skipped);
 
-    // 权威合并 latest：改为「先 PUT 临时名 → MOVE 覆盖 latest」的非破坏写，避免旧实现 403→DELETE→重试
-    // 在「删了旧 latest 又写回失败」窗口里丢掉云端唯一备份；全部分项内容未变时 combined 等价，跳过重写。
+    // 清理早期「PUT .new → MOVE」方案在坚果云下可能滞留的临时替换文件（best-effort，幂等）。
+    let tmp_new = format!("{WEBDAV_LATEST_NAME}.new");
+    let _ = crate::webdav::delete(&cfg, &tmp_new).await;
+    // 权威合并 latest：用普通覆盖 PUT（put 内含坚果云 403→DELETE→重试）。早期 MOVE 方案依赖服务器支持
+    // Overwrite 语义，坚果云下 MOVE 不落地 → latest 停旧、.new 残留，已废弃。丢数据窗口现由分项容灾覆盖：
+    // 即便 latest 写失败，分项仍是最新，恢复端会用分项重组，不再单点依赖 latest。全部分项未变时 combined 等价，跳过重写。
     let t_comb = Instant::now();
     let comb_ok = if all_skipped {
         true
     } else {
-        let tmp = format!("{WEBDAV_LATEST_NAME}.new");
-        match crate::webdav::put(&cfg, &tmp, body).await {
-            Ok(_) => crate::webdav::move_overwrite(&cfg, &tmp, WEBDAV_LATEST_NAME).await.is_ok(),
-            Err(_) => false,
-        }
+        crate::webdav::put(&cfg, WEBDAV_LATEST_NAME, body).await.is_ok()
     };
     timings.push(format!("put_combined_latest:{}ms", t_comb.elapsed().as_millis()));
 
@@ -2793,9 +2801,10 @@ pub async fn webdav_restore(app: tauri::AppHandle, cfg: crate::webdav::WebDavCon
     let t_get = Instant::now();
     let raw = crate::webdav::get(&cfg, WEBDAV_LATEST_NAME).await.ok();
     timings.push(format!("get_latest:{}ms", t_get.elapsed().as_millis()));
+    // latest 缺失、或内容损坏/非本应用备份（早期写失败残留的半截文件）→ 同样回退分项重组，避免盲信坏 latest。
     let raw = match raw {
-        Some(r) => r,
-        None => {
+        Some(r) if backup_parseable(&r) => r,
+        _ => {
             // latest 缺失 → 优先从分项文件重组权威 combined（分项=恢复容灾，彻底消除 latest 单点丢备份）；
             // 分项也拿不到才退回旧版带时间戳快照的 PROPFIND 兼容路径（按 8 位日期段数值取最新，不再纯字典序）。
             let t_cat = Instant::now();
