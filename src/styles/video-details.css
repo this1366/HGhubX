@@ -265,6 +265,13 @@ html[data-size-class="expanded"] .ios-overlay-sheet[data-sheet-variant="companio
   .playback-setting-qualities .playback-quality-pills>.ios-button.playback-rate-pill { min-height:30px !important; min-block-size:30px !important; }
   .playback-handoff-btn.ios-button { min-height:40px !important; min-block-size:40px !important; padding:6px 12px; border-radius:12px; font-size:13px; }
 }
+/* MD3/Android 首页 feed 竖屏：底栏为全宽实色栏（md3-chrome.css 的 padding-bottom 只吃 max(native-sab, env)），
+   而 App 注入的 --sab 还含 Android minBottom 24px。控制栏若沿用 --sab 会比底栏凭空多抬 24px，
+   在 dock 与底栏之间留下黑带。这里仅修正底栏可见的首页 feed（[data-tab-pane="home"]）；
+   栈页播放页（分类/搜索进入，无底栏）不在该祖先内，行为保持不变。用 portrait 与下方 landscape 规则互斥，避免特异性反向覆盖。 */
+@media(orientation:portrait) {
+  html.theme-md3 [data-tab-pane="home"] .player-root { --mobile-feed-sab:max(var(--native-sab,0px),env(safe-area-inset-bottom,0px)); }
+}
 @media(max-height:520px) and (orientation:landscape) {
   .player-root { --mobile-feed-sab:max(6px,var(--native-sab,0px),env(safe-area-inset-bottom,0px)); }
   .mobile-video-meta-copy { margin-right:0; padding-bottom:2px !important; padding-right:calc(var(--feed-sar,var(--sar,0px)) + 76px); }
