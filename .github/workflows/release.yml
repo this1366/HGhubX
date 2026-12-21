@@ -249,37 +249,90 @@ jobs:
           key: android-standard-${{ matrix.abi }}
       - name: 生成 Android 工程
         run: pnpm tauri android init --ci
+      - name: 还原固定签名 keystore（Secrets 齐全时启用，保证可覆盖安装）
+        id: keystore
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS_IN: ${{ secrets.ANDROID_KEYALIAS }}
+          KS_ALIAS_ALT: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ALIAS="${KS_ALIAS_IN:-${KS_ALIAS_ALT:-}}"
+          if [ -z "${KS_B64:-}" ] || [ -z "${KS_PASS:-}" ] || [ -z "$ALIAS" ] || [ -z "${KEY_PASS:-}" ]; then
+            echo "fixed=0" >> "$GITHUB_OUTPUT"
+            echo "::notice::固定 keystore Secrets 未配置齐全，保持原有临时自签名回退逻辑"
+            exit 0
+          fi
+          KS="$RUNNER_TEMP/hghubx-release.keystore"
+          rm -f "$KS"
+          printf '%s' "$KS_B64" | base64 -d > "$KS"
+          if ! keytool -list -keystore "$KS" -storepass:env KS_PASS -alias "$ALIAS" >/dev/null 2>&1; then
+            rm -f "$KS"
+            echo "fixed=0" >> "$GITHUB_OUTPUT"
+            echo "::warning::固定 keystore 校验失败（口令或别名不匹配），回退临时自签名 keystore"
+            exit 0
+          fi
+          cat > "$RUNNER_TEMP/keystore.properties" <<EOF
+          storeFile=$KS
+          storePassword=$KS_PASS
+          keyAlias=$ALIAS
+          keyPassword=$KEY_PASS
+          EOF
+          echo "fixed=1" >> "$GITHUB_OUTPUT"
+          echo "ks_path=$KS" >> "$GITHUB_OUTPUT"
+          echo "::notice::已还原固定 keystore，本次产物签名与历史覆盖安装兼容"
       - name: 编译 APK（${{ matrix.abi }}）
         run: pnpm tauri android build --apk --split-per-abi --target ${{ matrix.abi }}
       - name: 签名 APK
         env:
           VERSION: ${{ needs.preflight.outputs.version }}
+          FIXED_KS: ${{ steps.keystore.outputs.fixed }}
+          FIXED_KS_PATH: ${{ steps.keystore.outputs.ks_path }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS_IN: ${{ secrets.ANDROID_KEYALIAS }}
+          KS_ALIAS_ALT: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           PREFIX="HGhubX"
-          KS="/tmp/temp.keystore"
+          TEMP_KS="/tmp/temp.keystore"
           BT="$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
           APKSIGNER="$ANDROID_HOME/build-tools/$BT/apksigner"
           mkdir -p artifacts
           found=0
-          echo "::warning::统一使用 keytool 生成的临时自签名 keystore（固定别名/密码）签名，产物仅供本 fork 打包，不可用于正式发布或覆盖升级"
-          rm -f "$KS"
-          keytool -genkeypair -v -keystore /tmp/temp.keystore -storetype PKCS12 \
-            -alias tempkey -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass 123456 -keypass 123456 \
-            -dname "CN=Android, OU=Dev, O=Dev, L=City, S=State, C=CN"
+          KS="$TEMP_KS"
+          KS_ALIAS="tempkey"
+          export KS_SPASS="123456"
+          export KS_KPASS="123456"
+          if [ "${FIXED_KS:-0}" = "1" ] && [ -f "${FIXED_KS_PATH:-}" ]; then
+            KS="$FIXED_KS_PATH"
+            KS_ALIAS="${KS_ALIAS_IN:-$KS_ALIAS_ALT}"
+            export KS_SPASS="$KS_PASS"
+            export KS_KPASS="$KEY_PASS"
+            echo "::notice::使用 GitHub Secrets 还原的固定 keystore 签名（可覆盖安装）"
+          else
+            echo "::warning::统一使用 keytool 生成的临时自签名 keystore（固定别名/密码）签名，产物仅供本 fork 打包，不可用于正式发布或覆盖升级"
+            rm -f "$TEMP_KS"
+            keytool -genkeypair -v -keystore "$TEMP_KS" -storetype PKCS12 \
+              -alias tempkey -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass 123456 -keypass 123456 \
+              -dname "CN=Android, OU=Dev, O=Dev, L=City, S=State, C=CN"
+          fi
           for f in $(find src-tauri/gen/android/app/build/outputs/apk -name '*-release*.apk'); do
             abi="$(basename "$(dirname "$(dirname "$f")")")"
             out="artifacts/${PREFIX}_${VERSION}_${abi}.apk"
             "$APKSIGNER" sign \
-              --ks /tmp/temp.keystore --ks-key-alias tempkey \
-              --ks-pass pass:123456 --key-pass pass:123456 \
+              --ks "$KS" --ks-key-alias "$KS_ALIAS" \
+              --ks-pass env:KS_SPASS --key-pass env:KS_KPASS \
               --v4-signing-enabled false \
               --out "$out" "$f"
             "$APKSIGNER" verify --print-certs "$out" | head -3
             found=$((found+1))
           done
-          rm -f "$KS"
+          unset KS_SPASS KS_KPASS
+          rm -f "$TEMP_KS" "${FIXED_KS_PATH:-/dev/null}" "$RUNNER_TEMP/keystore.properties"
           if [ "$found" -eq 0 ]; then echo "::error::没有找到 release APK"; exit 1; fi
           AAPT2="$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
           for a in artifacts/*.apk; do "$AAPT2" dump badging "$a" | grep -m1 "^package:"; done
