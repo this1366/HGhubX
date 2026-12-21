@@ -427,6 +427,8 @@
     "content.preferenceAppliedForThisSessionBut": "本次偏好已生效，但本机保存失败；重启后可能恢复原设置。",
     "content.retrySave": "重试保存",
     "content.searchBlockedTags": "搜索已屏蔽标签",
+    "content.showPlayerTags": "显示视频标签",
+    "content.showPlayerTagsHint": "在播放页选集上方显示 # 标签",
     "content.tagsCanBeAtMostCharacters": "标签最多 {0} 个字符。",
     "content.thisTagIsAlreadyInYour": "该标签已在屏蔽列表中。",
     "content.unblock": "取消屏蔽 {0}",

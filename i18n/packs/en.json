@@ -427,6 +427,8 @@
     "content.preferenceAppliedForThisSessionBut": "Preference applied for this session but failed to persist locally; it may reset after restart.",
     "content.retrySave": "Retry Save",
     "content.searchBlockedTags": "Search blocked tags",
+    "content.showPlayerTags": "Show video tags",
+    "content.showPlayerTagsHint": "Show # tags above the episode bar",
     "content.tagsCanBeAtMostCharacters": "Tags can be at most {0} characters.",
     "content.thisTagIsAlreadyInYour": "This tag is already in your blocked list.",
     "content.unblock": "Unblock {0}",

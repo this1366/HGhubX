@@ -4,12 +4,12 @@ import { MAX_BLOCKED_TAGS, MAX_TAG_LENGTH, normalizeTag, useContentPreferences }
 import { Button, Form, Input } from "../../shared/ui/ios/controls";
 import { LocalSearchInput } from "../../shared/ui/LocalSearchInput";
 import { ConfirmDialog, Toggle } from "../../shared/ui/ui";
-import { IClose, IFilter, ITag } from "../../shared/ui/icons";
+import { IClose, IEye, IFilter, ITag } from "../../shared/ui/icons";
 import "../../styles/content-preferences.css";
 import { tr } from "../../shared/i18n";
 
 export default function ContentPreferencesSettings() {
-  const { preferences, storageError, blockTags, unblockTag, setPaused, setHideUntagged, clearBlockedTags, isTagBlocked } = useContentPreferences();
+  const { preferences, storageError, blockTags, unblockTag, setPaused, setHideUntagged, setShowPlayerTags, clearBlockedTags, isTagBlocked } = useContentPreferences();
   const [value, setValue] = useState("");
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
@@ -43,6 +43,15 @@ export default function ContentPreferencesSettings() {
         <p className="text-[12px] text-mut">{tr("content.alsoHideItemsWithoutTags")}</p>
       </div>
       <Toggle desktop label={tr("content.hideUntaggedVideos")} disabled={!enabled} on={preferences.hideUntagged} onChange={setHideUntagged} />
+    </div>
+    {/* 纯显示开关：与内容过滤解耦，不受「内容过滤」暂停态影响，也不参与 blockReason 判定。 */}
+    <div className="ios-settings-row">
+      <span className="ios-setting-icon" aria-hidden="true"><IEye size={16} /></span>
+      <div className="flex-1 min-w-0">
+        <h3 className="text-[14px] text-on">{tr("content.showPlayerTags")}</h3>
+        <p className="text-[12px] text-mut">{tr("content.showPlayerTagsHint")}</p>
+      </div>
+      <Toggle desktop label={tr("content.showPlayerTags")} on={preferences.showPlayerTags} onChange={setShowPlayerTags} />
     </div>
     <div className="content-preferences-settings">
       <Form className="space-y-2" onSubmit={event => { event.preventDefault(); add(); }}>

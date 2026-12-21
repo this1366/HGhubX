@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { tr } from "../i18n";
 import { mergeContentTagLists } from "../lan/merge";
 
-export type ContentPreferences = { blockedTags: string[]; pinnedTags: string[]; paused: boolean; hideUntagged: boolean };
+export type ContentPreferences = { blockedTags: string[]; pinnedTags: string[]; paused: boolean; hideUntagged: boolean; showPlayerTags: boolean };
 export const CONTENT_PREFERENCES_KEY = "hghubx_content_preferences_v1";
 export const MAX_BLOCKED_TAGS = 200;
 export const MAX_PINNED_TAGS = 24;
@@ -29,6 +29,8 @@ function normalizePreferences(value: unknown): ContentPreferences {
     pinnedTags: tagList(data.pinnedTags, MAX_PINNED_TAGS),
     paused: data.paused === true,
     hideUntagged: data.hideUntagged === true,
+    // 默认显示（历史快照无此字段时保持原有行为不变）。
+    showPlayerTags: data.showPlayerTags !== false,
   };
 }
 function readPreferences(): ContentPreferences {
@@ -131,6 +133,7 @@ const actions = {
   },
   setPaused(paused: boolean) { if (typeof paused === "boolean") update({ ...snapshot.preferences, paused }); },
   setHideUntagged(hideUntagged: boolean) { if (typeof hideUntagged === "boolean") update({ ...snapshot.preferences, hideUntagged }); },
+  setShowPlayerTags(showPlayerTags: boolean) { if (typeof showPlayerTags === "boolean") update({ ...snapshot.preferences, showPlayerTags }); },
   clearBlockedTags() { update({ ...snapshot.preferences, blockedTags: [] }); },
   isTagBlocked(tag: string) { return tagIndex(snapshot.preferences).has(normalizeTag(tag)); },
   isTagPinned(tag: string) { return pinnedSet(snapshot.preferences).has(normalizeTag(tag)); },
@@ -155,6 +158,10 @@ export function mergeContentPreferences(
       options?.overwriteBooleans === true && typeof incoming.hideUntagged === "boolean"
         ? incoming.hideUntagged
         : cur.hideUntagged,
+    showPlayerTags:
+      options?.overwriteBooleans === true && typeof incoming.showPlayerTags === "boolean"
+        ? incoming.showPlayerTags
+        : cur.showPlayerTags,
   });
 }
 

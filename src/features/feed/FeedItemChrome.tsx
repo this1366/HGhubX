@@ -4,6 +4,7 @@ import { Loader } from "../../shared/ui/ios/effects";
 import { fmt } from "../../shared/api/api";
 import type { Post } from "../../shared/api/types";
 import { useNavigationActions, usePreferences, useSourceState, type Toast } from "../../shared/model/store";
+import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { isPlaybackButtonAlwaysVisible, type PlaybackButton } from "../../shared/model/playbackControls";
 import { BufferingIndicator, PlaybackProgress, playbackLockRightInset, type PlaybackClock } from "../playback";
 import {
@@ -131,6 +132,7 @@ const FeedItemChrome = memo(function FeedItemChrome({
 }: Props) {
   const { capabilities, activeSource } = useSourceState();
   const { hiddenPlaybackButtons } = usePreferences();
+  const { preferences: contentPreferences } = useContentPreferences();
   const { push } = useNavigationActions();
   const isHidden = (button: PlaybackButton) => !isDesktop
     && !isPlaybackButtonAlwaysVisible(button)
@@ -398,8 +400,8 @@ const FeedItemChrome = memo(function FeedItemChrome({
                 ) : (
                   <div className="mobile-video-episode">{tr("feed.ep3", curEp)}</div>
                 ))}
-                <CurrentVideoTags tags={meta.tags} onOpen={openTag} onBlock={tag => openTagMenu([tag])} />
-                {meta.tags.length > 0 && <MobileTagHint />}
+                {contentPreferences.showPlayerTags && <CurrentVideoTags tags={meta.tags} onOpen={openTag} onBlock={tag => openTagMenu([tag])} />}
+                {contentPreferences.showPlayerTags && meta.tags.length > 0 && <MobileTagHint />}
               </div>
             </div>
           )}

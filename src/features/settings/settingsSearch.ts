@@ -67,6 +67,7 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
       N_("settings.group.content"),
       N_("content.contentFiltering"),
       N_("content.hideUntaggedVideos"),
+      N_("content.showPlayerTags"),
       N_("content.addBlockedTag"),
       N_("common.blockedTags"),
       N_("content.blockedTags"),

@@ -427,6 +427,8 @@
     "content.preferenceAppliedForThisSessionBut": "本次偏好已生效，但本機儲存失敗；重啟後可能恢復原設定。",
     "content.retrySave": "重試儲存",
     "content.searchBlockedTags": "搜尋已遮蔽標籤",
+    "content.showPlayerTags": "顯示影片標籤",
+    "content.showPlayerTagsHint": "在播放頁選集上方顯示 # 標籤",
     "content.tagsCanBeAtMostCharacters": "標籤最多 {0} 個字元。",
     "content.thisTagIsAlreadyInYour": "該標籤已在遮蔽列表中。",
     "content.unblock": "取消遮蔽 {0}",

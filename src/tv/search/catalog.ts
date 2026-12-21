@@ -414,7 +414,8 @@ export async function queryCatalog(origin: string, query: string, offset: number
     const res = await api.search(trimmed, pageNum, pageSize, "video");
     const items = res.items
       .map(videoMetadata)
-      .filter((item) => !blockReason(item.tags, { ...preferences, pinnedTags: [] }));
+      /* showPlayerTags 属纯显示开关，与 blockReason 过滤无关；LAN 检索载荷不携带它，此处补齐类型即可。 */
+      .filter((item) => !blockReason(item.tags, { ...preferences, pinnedTags: [], showPlayerTags: true }));
     const paging = res.pagination;
     const curPage = paging?.page ?? pageNum;
     const totalPages = paging?.pages ?? curPage;
