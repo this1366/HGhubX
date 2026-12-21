@@ -2446,7 +2446,7 @@
     "webdav.serverUrl": "Server URL",
     "webdav.remoteDir": "Remote folder",
     "webdav.username": "Username",
-    "webdav.password": "Password / app password",
+    "webdav.password": "Password",
     "webdav.showPassword": "Show password",
     "webdav.showAccount": "Show account",
     "webdav.allowInvalidCerts": "Allow untrusted certificates (self-signed / LAN)",

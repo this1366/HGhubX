@@ -2446,7 +2446,7 @@
     "webdav.serverUrl": "服务器地址",
     "webdav.remoteDir": "远端目录",
     "webdav.username": "账号",
-    "webdav.password": "密码 / 应用密码",
+    "webdav.password": "密码",
     "webdav.showPassword": "显示密码",
     "webdav.showAccount": "显示账号",
     "webdav.allowInvalidCerts": "允许不受信任的证书（自签 / 内网）",

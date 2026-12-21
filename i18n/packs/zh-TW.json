@@ -2446,7 +2446,7 @@
     "webdav.serverUrl": "伺服器位址",
     "webdav.remoteDir": "遠端目錄",
     "webdav.username": "帳號",
-    "webdav.password": "密碼 / 應用密碼",
+    "webdav.password": "密碼",
     "webdav.showPassword": "顯示密碼",
     "webdav.showAccount": "顯示帳號",
     "webdav.allowInvalidCerts": "允許不受信任的憑證（自簽 / 內網）",
