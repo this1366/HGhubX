@@ -97,6 +97,8 @@ html[data-cover-aspect="square"] .video-details-cover { --detail-cover-w:88px; b
 .mobile-fs-pill.ios-button { position:relative; min-height:36px; height:36px; }
 .mobile-fs-pill.ios-button::after { content:""; position:absolute; inset:-4px 0; }
 .mobile-clean-lock.ios-button { position:absolute; z-index:30; right:calc(var(--sar,0px) + 12px); top:50%; transform:translateY(-50%); width:44px; height:44px; padding:0; display:grid; place-items:center; border:1px solid rgb(255 255 255 / .2); border-radius:50%; background:rgb(12 15 22 / .68); color:rgb(255 255 255 / .92); box-shadow:0 4px 14px rgb(0 0 0 / .28); }
+/* 场景 B 自动隐藏：opacity 过渡沿用 .ios-button 自带的 opacity .16s ease，这里只定义隐藏态。 */
+.mobile-clean-lock.ios-button.is-auto-hidden { opacity:0; pointer-events:none; }
 .feed-current-quality { position:relative; display:inline-flex; align-items:center; justify-content:center; min-width:44px !important; min-inline-size:44px !important; max-width:92px; min-height:36px !important; min-block-size:36px !important; height:36px; padding:0 10px; border:1px solid rgb(255 255 255 / .24); border-radius:11px; background:rgb(12 15 22 / .68); color:#fff; font-size:12.5px; font-weight:800; letter-spacing:.03em; white-space:nowrap; overflow:visible; text-shadow:0 2px 8px rgb(0 0 0 / .65); box-shadow:none; }
 button.feed-current-quality::after { content:""; position:absolute; inset:-4px; }
 .feed-current-quality.is-hd { border-color:rgb(255 255 255 / .42); }

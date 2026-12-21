@@ -1,4 +1,4 @@
-import { memo, type Dispatch, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction } from "react";
+import { memo, useCallback, useEffect, useState, type Dispatch, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction } from "react";
 import { Button } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
 import { fmt } from "../../shared/api/api";
@@ -22,6 +22,9 @@ import { ErrorRecoveryActions } from "../../shared/ui/ErrorRecoveryActions";
 import { LanHandoffIcon } from "../settings/lan/lanIcons";
 
 const FEED_BUFFERING_INDICATOR_DELAY_MS = 750;
+
+/** 未锁屏、仅隐藏控件时，右侧悬浮锁屏入口的无操作自动隐藏时长。 */
+const CLEAN_LOCK_AUTO_HIDE_MS = 10000;
 
 function MobileTagHint() {
   const tagHint = useTagHint();
@@ -152,6 +155,27 @@ const FeedItemChrome = memo(function FeedItemChrome({
   const effectiveActive = isActive && pageActive;
   const progressActive = effectiveActive && (!idle || scrubbing);
 
+  /* 场景 B：未锁屏 + 单击隐藏控件（clean）后出现的悬浮锁屏入口。
+     此前它一旦显现就常驻，这里补上 10 秒无操作自动淡出。
+     注意：已锁屏（controlsLocked）后的解锁按钮由 PlaybackLock 负责，其显隐与自动隐藏逻辑完全不变。 */
+  const showCleanLock = !isDesktop && !fs && clean && (kind === "video" || !!post?.video_url)
+    && !controlsLocked && !isHidden("lockControls");
+  const [cleanLockAutoHidden, setCleanLockAutoHidden] = useState(false);
+  useEffect(() => {
+    if (!showCleanLock) {
+      // 控件重新显现、已锁屏或组件卸载：撤销定时器并复位，下次出现重新计时。
+      setCleanLockAutoHidden(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setCleanLockAutoHidden(true), CLEAN_LOCK_AUTO_HIDE_MS);
+    return () => window.clearTimeout(timer);
+  }, [showCleanLock, index, kind]);
+  const handleCleanLockClick = useCallback(() => {
+    // 点击锁屏按钮走原有 onLock，同时立即停止待触发的隐藏定时器，避免残留。
+    setCleanLockAutoHidden(false);
+    onLock();
+  }, [onLock]);
+
   return (
     <>
       {/* 图文帖：没有视频就给个正文入口 */}
@@ -199,8 +223,11 @@ const FeedItemChrome = memo(function FeedItemChrome({
         </span>
       )}
       {/* Non-fullscreen clean mode keeps the floating side lock; fullscreen lock lives in FeedMobileTopTools. */}
-      {!isDesktop && !fs && clean && (kind === "video" || !!post?.video_url) && !controlsLocked && !isHidden("lockControls") && (
-        <Button aria-label={tr("feed.lockScreen")} title={tr("feed.lockScreen")} onClick={onLock} className="mobile-clean-lock"
+      {showCleanLock && (
+        <Button aria-label={tr("feed.lockScreen")} title={tr("feed.lockScreen")} onClick={handleCleanLockClick}
+          className={`mobile-clean-lock${cleanLockAutoHidden ? " is-auto-hidden" : ""}`}
+          tabIndex={cleanLockAutoHidden ? -1 : undefined}
+          aria-hidden={cleanLockAutoHidden || undefined}
           style={{ right: playbackLockRightInset(rotated, false) }}>
           <ILockF size={19} />
         </Button>
