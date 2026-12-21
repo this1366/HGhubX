@@ -376,7 +376,7 @@ const FeedItemChrome = memo(function FeedItemChrome({
               </div>
             </div>
           )}
-          <div className="relative pt-1.5 pb-2.5">
+          <div className="relative pt-1.5 pb-1">
             {isActive && !playbackDisabled && <div ref={barRef} data-seek-bar data-scrubbing={scrubbing || undefined}
               className="-mt-0.5 -mb-2.5 relative pointer-events-auto"
               style={{

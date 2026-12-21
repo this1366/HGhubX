@@ -1168,7 +1168,9 @@ const AppBody = memo(function AppBody({ sourceOverlayOpen, onOpenSourceSwitcher 
     && duo.pose !== "inner-seated"
     && !duoSideNav;
   const showTabBar = !fs && !clean && !locked && stack.length === 0 && !hideSeatedTabBar;
-  const bottomInset = fs || clean || locked || duoSideNav || hideSeatedTabBar || androidNavRail ? 0 : (shortLandscape ? 56 : 78);
+  // 底栏让位量与 .hg-glass 可见高度同源(竖屏66/短横屏48) + 固定小气口 6;不再计入 .ios-mobile-nav 容器上下 padding(顶12/6)与 sab(sab 由 chrome 侧单独加),消除重复垫高导致的 dock↔底栏黑带。
+  const NAV_CLEARANCE = (shortLandscape ? 48 : 66) + 6;
+  const bottomInset = fs || clean || locked || duoSideNav || hideSeatedTabBar || androidNavRail ? 0 : NAV_CLEARANCE;
   /* 栈页（从搜索/分类/我的进入的播放页、图文页）没有底栏，
      底部只让出安全区。之前多留了 20px，视频底边会露出一条
      「底栏」似的窄缝（底部的压暗渐变到不了屏幕最底）。 */
