@@ -92,7 +92,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     clearHistory, removeHistory, accountSync, syncAccount, accountGeneration,
     accountScope, exportSourceLibraries,
   } = useAccount();
-  const { push, setTab: setAppTab } = useNavigationActions();
+  const { push, setTab: setAppTab, activateSourceAndPush } = useNavigationActions();
   const { lineEpoch, capabilities, accountFeatures, activeSource, sourceStateStatus, sourceState, refreshSourceState } = useSourceState();
   const toast = useToast();
   const history = useHistory(active);
@@ -694,48 +694,40 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       // 故先写入待落“观看历史”意图，确保切源重挂载后、以及起播失败/返回时均停留在观看历史（严禁跳回“我的收藏”）。
       const willSwitch = Boolean(entry.sourceId && entry.sourceId !== activeSource?.id);
       if (entry.kind === "history" && willSwitch) setProfilePendingTab("history");
-      if (willSwitch) {
-        try {
-          const snap = await api.sourceActivate(entry.sourceId);
-          if (snap && snap.activeSourceId && snap.activeSourceId !== entry.sourceId) {
-            clearProfilePendingTab();
-            toast(tr("settings.couldNotConnectThisTime"), "info");
-            return;
-          }
-          refreshSourceState();
-        } catch {
-          clearProfilePendingTab();
-          toast(tr("settings.couldNotConnectThisTime"), "info");
-          return;
-        }
-      }
+      // 构造目标页（post / 带续播上下文的历史 feed / 普通 fav feed）。
+      let page: Parameters<typeof push>[0];
       if (entry.kind === "post") {
-        push({ kind: "post", id: entry.id });
-        return;
-      }
-      // 跨源观看历史：直接拉起播放器并按进度续播，并携带同源历史队列作为上下文。
-      if (entry.kind === "history") {
+        page = { kind: "post", id: entry.id };
+      } else if (entry.kind === "history") {
         const resume = resolveResumeTarget(entry.detail, entry.row);
         const sameSourceIds = (globalLib?.historyOthers ?? [])
           .filter((e) => e.sourceId === entry.sourceId && e.detail)
           .map((e) => e.id);
         const videoIds = sameSourceIds.includes(entry.id) ? sameSourceIds : [entry.id];
         const index = Math.max(0, videoIds.indexOf(entry.id));
-        push({
+        page = {
           kind: "feed",
           videoIds,
           index,
           title: tr("account.watchHistory"),
           startEp: resume.startEp,
           startTime: resume.startTime,
-        });
-        return;
+        };
+      } else {
+        page = { kind: "feed", videoIds: [entry.id], index: 0, title: entry.sourceName };
       }
-      push({ kind: "feed", videoIds: [entry.id], index: 0, title: entry.sourceName });
+      // 交给 store 顶层：已激活则直接 push；否则切源落地后由源变化 effect 原子跳栈。
+      // （不再在将被卸载的 Profile 内 await+push，从根上消除抢栈竞态。）
+      try {
+        await activateSourceAndPush(entry.sourceId, page);
+      } catch {
+        clearProfilePendingTab();
+        toast(tr("settings.couldNotConnectThisTime"), "info");
+      }
     } finally {
       openingGlobalRef.current = false;
     }
-  }, [activeSource?.id, refreshSourceState, push, toast, globalLib]);
+  }, [activeSource?.id, refreshSourceState, push, activateSourceAndPush, toast, globalLib]);
   const refreshFavorites = tab === "fav" && !showingPosts;
   const selectionMode = managing || selectedIds.length > 0;
 

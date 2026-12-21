@@ -11,7 +11,7 @@ import {
 } from "../api/api";
 import { exitDocumentFullscreen, getFullscreenElement } from "../lib/fullscreen";
 import { setSiteOrigin } from "../lib/siteOrigin";
-import { applySourceCatalogChange, extractSourceChangedSnapshot, isSourceStateSnapshot, mergeSourceCatalogSnapshot, SOURCE_CATALOG_CHANGED_EVENT } from "../lib/sourceEvents";
+import { applySourceCatalogChange, extractSourceChangedSnapshot, isSourceStateSnapshot, mergeSourceCatalogSnapshot, notifySourceChanged, SOURCE_CATALOG_CHANGED_EVENT } from "../lib/sourceEvents";
 import { setActiveCoverAspectSource } from "../ui/coverFit";
 import { isStrictSecurity, setStrictSecurity as setHtmlStrictSecurity } from "../lib/securityMode";
 import {
@@ -423,6 +423,7 @@ type Store = {
   dynamicColorSpec: DynamicColorSpec; setDynamicColorSpec: (spec: DynamicColorSpec) => void;
   tab: Tab; setTab: (t: Tab) => void;
   stack: Page[]; push: (p: PageInput) => void; openRootPage: (p: PageInput) => void; pop: () => void;
+  activateSourceAndPush: (sourceId: string, page: PageInput) => Promise<void>;
   user: User | null; setUser: (u: User | null, origin?: string) => void;
   accountScope: string; accountSync: { busy: boolean; error: string; authError: boolean; lastSynced: number; favoritesKnown: boolean };
   accountGeneration: () => number;
@@ -565,7 +566,7 @@ function readTestFaceMask(): SuperResolutionTestFaceMask {
   return raw === "1" ? 1 : raw === "0.5" ? 0.5 : 0;
 }
 
-export type NavigationActions = Pick<Store, "setTab" | "push" | "openRootPage" | "pop">;
+export type NavigationActions = Pick<Store, "setTab" | "push" | "openRootPage" | "pop" | "activateSourceAndPush">;
 export type NavigationStackState = Pick<Store, "stack" | "push" | "openRootPage" | "pop">;
 export type NavigationState = Pick<Store, "tab" | "stack" | "setTab" | "push" | "openRootPage" | "pop">;
 export type PlaybackChromeState = Pick<Store, "theater" | "setTheater" | "fs" | "setFs" | "clean" | "setClean" | "locked" | "setLocked">;
@@ -1066,6 +1067,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const prevSourceIdRef = useRef<string | null | undefined>(undefined);
   const prevSourceSigRef = useRef<string | undefined>(undefined);
+  const activeSourceIdRef = useRef<string | null>(null);
+  activeSourceIdRef.current = activeSource?.id ?? null;
+  const pendingSourceNavRef = useRef<{ sourceId: string; page: PageInput; seq: number } | null>(null);
+  const pendingSourceNavSeqRef = useRef(0);
   const readBootRef = useRef<() => void>(() => {});
   const activeSourceSig = activeSource
     ? `${activeSource.id}@${activeSource.version}@${activeSource.installedAt}@${activeSource.origins.join(",")}`
@@ -1082,10 +1087,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const idChanged = prevSourceIdRef.current !== undefined && prevSourceIdRef.current !== nextId;
     const sigChanged = prevSourceSigRef.current !== undefined && prevSourceSigRef.current !== activeSourceSig;
     if (idChanged || sigChanged) {
-      setStack((s) => {
-        const kept = s.filter((p) => p.kind === "settings");
-        return kept.length === s.length ? s : kept;
-      });
+      const pendingNav = pendingSourceNavRef.current;
+      if (pendingNav && nextId && pendingNav.sourceId === nextId) {
+        // 切源落地：消费待起播意图，原子跳到目标页（不依赖被卸载的 Profile effect）。
+        pendingSourceNavRef.current = null;
+        exitNativeFs();
+        setFsState(false);
+        setCleanState(false);
+        setLockedState(false);
+        if (pendingNav.page.kind !== "feed") setTheaterState(false);
+        setStack([{ ...pendingNav.page, key: `p${++seq}` } as Page]);
+      } else {
+        setStack((s) => {
+          const kept = s.filter((p) => p.kind === "settings");
+          return kept.length === s.length ? s : kept;
+        });
+      }
       // Run app_boot AFTER useLayoutEffect has updated guestSourceId & generation,
       // so setGuestSource cannot invalidate restoreSession when switching back to a logged-in source.
       readBootRef.current();
@@ -1339,6 +1356,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return next.length > 8 ? next.slice(next.length - 8) : next;
     });
   }, [exitNativeFs]);
+  const activateSourceAndPush = useCallback(async (sourceId: string, page: PageInput) => {
+    const targetId = sourceId.trim();
+    if (!targetId) return;
+    if (activeSourceIdRef.current === targetId) {
+      push(page);
+      return;
+    }
+    // 关键：在 await 之前先把待起播意图存入不随切源卸载的顶层 ref；
+    // 切源落地后由源变化 layout effect 消费并跳栈，规避 Profile 重挂载竞态。
+    const navSeq = ++pendingSourceNavSeqRef.current;
+    pendingSourceNavRef.current = { sourceId: targetId, page, seq: navSeq };
+    try {
+      const next = await api.sourceActivate(targetId);
+      const resolvedActive =
+        next?.sources?.find((s) => s.active)?.id ?? next?.activeSourceId ?? null;
+      if (resolvedActive !== targetId) {
+        if (pendingSourceNavRef.current?.seq === navSeq) pendingSourceNavRef.current = null;
+        throw new Error("source-activate-mismatch");
+      }
+      notifySourceChanged(next);
+    } catch (error) {
+      if (pendingSourceNavRef.current?.seq === navSeq) pendingSourceNavRef.current = null;
+      throw error;
+    }
+  }, [push]);
   const openRootPage = useCallback((pg: PageInput) => {
     exitNativeFs();
     setFsState(false);
@@ -1474,8 +1516,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }), [lineEpoch, sourceState, sourceStateStatus, activeSource, capabilities, accountFeatures, refreshSourceState]);
 
   const navigationActionsValue = useMemo<NavigationActions>(() => ({
-    setTab, push, openRootPage, pop,
-  }), [setTab, push, openRootPage, pop]);
+    setTab, push, openRootPage, pop, activateSourceAndPush,
+  }), [setTab, push, openRootPage, pop, activateSourceAndPush]);
 
   const navigationStackValue = useMemo<NavigationStackState>(() => ({
     stack, push, openRootPage, pop,
@@ -1594,9 +1636,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ...playbackChromeValue,
     ...playbackAudioValue,
     ...sourceStateValue,
+    activateSourceAndPush,
     get history() { return getHistorySnapshot(); },
     get toasts() { return toastList; }, toast,
-  }), [preferencesValue, searchHistoryValue, navigationValue, accountValue, loginModalValue, playbackChromeValue, playbackAudioValue, sourceStateValue, toast]);
+  }), [preferencesValue, searchHistoryValue, navigationValue, accountValue, loginModalValue, playbackChromeValue, playbackAudioValue, sourceStateValue, activateSourceAndPush, toast]);
 
   return (
     <SourceStateCtx.Provider value={sourceStateValue}>
