@@ -512,8 +512,10 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
           </div>
         )}
 
-        {/* 状态回显槽：结果结论（去底部重复的“最近同步”时间） */}
-        {statusText ? (
+        {/* 状态回显槽：与上方反馈卡同源（均由本次结果派生），故仅在反馈卡不在场时回显，
+            避免“立即上传/恢复/保存/测试”四个按钮都渲染两份相同提示；
+            反馈卡自动消失后仍由本行保留上一次结果结论（“最近同步”时间在 header，不重复）。 */}
+        {!feedback && statusText ? (
           <div style={{ marginTop: 4, fontSize: 12, color: "var(--md-sys-color-on-surface-variant, #5F6368)", textAlign: "left" }}>{statusText}</div>
         ) : null}
         {/* ③：后台自动同步非阻断状态徽标（仅在已配地址且开启自动同步时显示） */}
