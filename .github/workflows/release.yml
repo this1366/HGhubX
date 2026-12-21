@@ -332,7 +332,10 @@ jobs:
             found=$((found+1))
           done
           unset KS_SPASS KS_KPASS
-          rm -f "$TEMP_KS" "${FIXED_KS_PATH:-/dev/null}" "$RUNNER_TEMP/keystore.properties"
+          rm -f "$TEMP_KS" "$RUNNER_TEMP/keystore.properties"
+          if [ -n "${FIXED_KS_PATH:-}" ] && [ -f "${FIXED_KS_PATH}" ]; then
+            rm -f "${FIXED_KS_PATH}"
+          fi
           if [ "$found" -eq 0 ]; then echo "::error::没有找到 release APK"; exit 1; fi
           AAPT2="$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
           for a in artifacts/*.apk; do "$AAPT2" dump badging "$a" | grep -m1 "^package:"; done
