@@ -1,4 +1,4 @@
-package com.hghubx.app
+package com.hghubz.app
 
 import android.content.Context
 import android.net.ConnectivityManager

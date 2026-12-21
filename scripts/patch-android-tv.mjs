@@ -148,10 +148,10 @@ if (!existsSync(sourceBrowserFetchSrcPath)) {
   fail("缺少 src-tauri/android/SourceBrowserFetchBridge.kt");
 }
 const sourceBrowserFetchRaw = readFileSync(sourceBrowserFetchSrcPath, "utf8");
-if (!/^package com\.hghubx\.app\r?\n/.test(sourceBrowserFetchRaw)) {
+if (!/^package com\.hghubz\.app\r?\n/.test(sourceBrowserFetchRaw)) {
   fail("SourceBrowserFetchBridge.kt 包声明与预期不一致");
 }
-const tvSourceBrowserFetch = sourceBrowserFetchRaw.replace(/^package com\.hghubx\.app\b/, "package com.hghubx.tv");
+const tvSourceBrowserFetch = sourceBrowserFetchRaw.replace(/^package com\.hghubz\.app\b/, "package com.hghubx.tv");
 const tvSourceBrowserFetchPath = join(dirname(activityPath), "SourceBrowserFetchBridge.kt");
 
 const lanNetworkSrcPath = join(root, "src-tauri", "android", "LanNetworkBridge.kt");
@@ -159,10 +159,10 @@ if (!existsSync(lanNetworkSrcPath)) {
   fail("缺少 src-tauri/android/LanNetworkBridge.kt");
 }
 const lanNetworkRaw = readFileSync(lanNetworkSrcPath, "utf8");
-if (!/^package com\.hghubx\.app\r?\n/.test(lanNetworkRaw)) {
+if (!/^package com\.hghubz\.app\r?\n/.test(lanNetworkRaw)) {
   fail("LanNetworkBridge.kt 包声明与预期不一致");
 }
-const tvLanNetwork = lanNetworkRaw.replace(/^package com\.hghubx\.app\b/, "package com.hghubx.tv");
+const tvLanNetwork = lanNetworkRaw.replace(/^package com\.hghubz\.app\b/, "package com.hghubx.tv");
 const tvLanNetworkPath = join(dirname(activityPath), "LanNetworkBridge.kt");
 
 const generatedActivity = readFileSync(activityPath, "utf8");

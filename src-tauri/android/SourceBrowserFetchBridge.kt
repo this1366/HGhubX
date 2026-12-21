@@ -1,4 +1,4 @@
-package com.hghubx.app
+package com.hghubz.app
 
 import android.app.Activity
 import android.app.Application

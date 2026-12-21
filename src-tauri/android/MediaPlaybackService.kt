@@ -1,4 +1,4 @@
-package com.hghubx.app
+package com.hghubz.app
 
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
@@ -710,14 +710,14 @@ class MediaPlaybackService : Service() {
     private const val DEFAULT_NEXT_LABEL = "Next"
     private const val DEFAULT_PREV_LABEL = "Previous"
 
-    private const val ACTION_SYNC = "com.hghubx.app.media.SYNC"
-    private const val ACTION_PLAY = "com.hghubx.app.media.PLAY"
-    private const val ACTION_PAUSE = "com.hghubx.app.media.PAUSE"
-    private const val ACTION_TOGGLE = "com.hghubx.app.media.TOGGLE"
-    private const val ACTION_NEXT = "com.hghubx.app.media.NEXT"
-    private const val ACTION_PREV = "com.hghubx.app.media.PREV"
-    private const val ACTION_STOP = "com.hghubx.app.media.STOP"
-    private const val EXTRA_FOREGROUND_START = "com.hghubx.app.media.FOREGROUND_START"
+    private const val ACTION_SYNC = "com.hghubz.app.media.SYNC"
+    private const val ACTION_PLAY = "com.hghubz.app.media.PLAY"
+    private const val ACTION_PAUSE = "com.hghubz.app.media.PAUSE"
+    private const val ACTION_TOGGLE = "com.hghubz.app.media.TOGGLE"
+    private const val ACTION_NEXT = "com.hghubz.app.media.NEXT"
+    private const val ACTION_PREV = "com.hghubz.app.media.PREV"
+    private const val ACTION_STOP = "com.hghubz.app.media.STOP"
+    private const val EXTRA_FOREGROUND_START = "com.hghubz.app.media.FOREGROUND_START"
 
     private val lock = Any()
     private val mainHandler = Handler(Looper.getMainLooper())

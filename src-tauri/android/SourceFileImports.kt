@@ -1,4 +1,4 @@
-package com.hghubx.app
+package com.hghubz.app
 
 import android.content.Context
 import android.content.Intent
@@ -36,7 +36,7 @@ object SourceFileImports {
   private const val MAX_BYTES = 20 * 1024 * 1024
   private const val MAX_PENDING = 8
   private const val DISPLAY_NAME_LIMIT = 120
-  private const val HANDLED_EXTRA = "com.hghubx.app.sourceFileHandled"
+  private const val HANDLED_EXTRA = "com.hghubz.app.sourceFileHandled"
   private const val CACHE_DIR_NAME = "pending-source-imports"
   private const val STALE_AGE_MS = 30L * 60L * 1000L
 

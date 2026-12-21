@@ -145,7 +145,7 @@ if (!existsSync(verifyThemePath) || readFileSync(verifyThemePath, "utf8") !== ve
   writeFileSync(verifyThemePath, verifyThemeXml);
 }
 
-const appActivityPath = join(root, "src-tauri", "gen", "android", "app", "src", "main", "java", "com", "hghubx", "app", "MainActivity.kt");
+const appActivityPath = join(root, "src-tauri", "gen", "android", "app", "src", "main", "java", "com", "hghubz", "app", "MainActivity.kt");
 const standardAndroid = existsSync(appActivityPath);
 
 // Also register hghubx://import deep-link, CAMERA and VIBRATE as before.
@@ -225,7 +225,7 @@ if (existsSync(manifestPath)) {
     const authority = "${applicationId}.hghubx_updates";
     const updateProvider = [
       '<provider',
-      '    android:name="com.hghubx.app.HgUpdateFileProvider"',
+      '    android:name="com.hghubz.app.HgUpdateFileProvider"',
       '    android:authorities="' + authority + '"',
       '    android:exported="false"',
       '    android:grantUriPermissions="true">',
@@ -233,9 +233,9 @@ if (existsSync(manifestPath)) {
       '        android:resource="@xml/hghubx_android_update_paths" />',
       '</provider>',
     ];
-    const existing = matches(updatedManifest, /<provider\b[^>]*\sandroid:name\s*=\s*["']com\.hghubx\.app\.HgUpdateFileProvider["'][^>]*>[\s\S]*?<\/provider\s*>/g);
+    const existing = matches(updatedManifest, /<provider\b[^>]*\sandroid:name\s*=\s*["']com\.hghubz\.app\.HgUpdateFileProvider["'][^>]*>[\s\S]*?<\/provider\s*>/g);
     if (existing.length === 0) {
-      if (matches(updatedManifest, /<provider\b[^>]*(?:com\.hghubx\.app\.HgUpdateFileProvider|\.hghubx_updates)/g).length) {
+      if (matches(updatedManifest, /<provider\b[^>]*(?:com\.hghubz\.app\.HgUpdateFileProvider|\.hghubx_updates)/g).length) {
         fail(manifestPath, "Android 更新文件 Provider 声明不完整");
       }
       const closing = matches(updatedManifest, /<\/application\s*>/g);
@@ -290,7 +290,7 @@ if (existsSync(manifestPath)) {
     ];
     const existingService = matches(
       updatedManifest,
-      /<service\b[^>]*\sandroid:name\s*=\s*["'](?:\.|com\.hghubx\.app\.)MediaPlaybackService["'][^>]*\/?>/g,
+      /<service\b[^>]*\sandroid:name\s*=\s*["'](?:\.|com\.hghubz\.app\.)MediaPlaybackService["'][^>]*\/?>/g,
     );
     if (existingService.length === 0) {
       const closing = matches(updatedManifest, /<\/application\s*>/g);
@@ -305,7 +305,7 @@ if (existsSync(manifestPath)) {
 
     // Remove legacy standalone SourceBrowserActivity declaration if present from an older build.
     updatedManifest = updatedManifest.replace(
-      /\s*<activity\b[^>]*\sandroid:name\s*=\s*["'](?:\.|com\.hghubx\.app\.)SourceBrowserActivity["'][^>]*\/?>/g,
+      /\s*<activity\b[^>]*\sandroid:name\s*=\s*["'](?:\.|com\.hghubz\.app\.)SourceBrowserActivity["'][^>]*\/?>/g,
       "",
     );
 
@@ -323,7 +323,7 @@ if (existsSync(manifestPath)) {
     ];
     const existingFetchService = matches(
       updatedManifest,
-      /<service\b[^>]*\sandroid:name\s*=\s*["'](?:\.|com\.hghubx\.app\.)SourceBrowserFetchService["'][^>]*\/?>/g,
+      /<service\b[^>]*\sandroid:name\s*=\s*["'](?:\.|com\.hghubz\.app\.)SourceBrowserFetchService["'][^>]*\/?>/g,
     );
     if (existingFetchService.length === 0) {
       const closing = matches(updatedManifest, /<\/application\s*>/g);
@@ -370,7 +370,7 @@ if (existsSync(manifestPath)) {
     ];
     const existingFetchActivity = matches(
       updatedManifest,
-      /<activity\b[^>]*\sandroid:name\s*=\s*["'](?:\.|com\.hghubx\.app\.)SourceBrowserFetchActivity["'][^>]*\/?>/g,
+      /<activity\b[^>]*\sandroid:name\s*=\s*["'](?:\.|com\.hghubz\.app\.)SourceBrowserFetchActivity["'][^>]*\/?>/g,
     );
     if (existingFetchActivity.length === 0) {
       const closing = matches(updatedManifest, /<\/application\s*>/g);
@@ -396,7 +396,7 @@ if (existsSync(manifestPath)) {
     // instantiate a second WebView-less MainActivity inside the caller's task.
     const mainActivityBlocks = matches(
       updatedManifest,
-      /(<activity\b[^>]*\sandroid:name\s*=\s*["'](?:\.|com\.hghubx\.app\.)MainActivity["'][^>]*>)([\s\S]*?)(<\/activity\s*>)/g,
+      /(<activity\b[^>]*\sandroid:name\s*=\s*["'](?:\.|com\.hghubz\.app\.)MainActivity["'][^>]*>)([\s\S]*?)(<\/activity\s*>)/g,
     );
     if (mainActivityBlocks.length !== 1) fail(manifestPath, "无法定位 Android MainActivity 完整声明");
     const mainBlock = mainActivityBlocks[0];
@@ -448,7 +448,7 @@ if (existsSync(manifestPath)) {
     ];
     const existingImportProxy = matches(
       updatedManifest,
-      /<activity\b[^>]*\sandroid:name\s*=\s*["'](?:\.|com\.hghubx\.app\.)SourceImportProxyActivity["'][^>]*>[\s\S]*?<\/activity\s*>/g,
+      /<activity\b[^>]*\sandroid:name\s*=\s*["'](?:\.|com\.hghubz\.app\.)SourceImportProxyActivity["'][^>]*>[\s\S]*?<\/activity\s*>/g,
     );
     if (existingImportProxy.length === 0) {
       const closing = matches(updatedManifest, /<\/application\s*>/g);
@@ -464,7 +464,7 @@ if (existsSync(manifestPath)) {
     // Standard Android only: enable native Picture-in-Picture and preserve WebView across PiP resizes.
     const mainActivities = matches(
       updatedManifest,
-      /<activity\b[^>]*\sandroid:name\s*=\s*["'](?:\.|com\.hghubx\.app\.)MainActivity["'][^>]*>/g,
+      /<activity\b[^>]*\sandroid:name\s*=\s*["'](?:\.|com\.hghubz\.app\.)MainActivity["'][^>]*>/g,
     );
     if (mainActivities.length !== 1) fail(manifestPath, "无法定位 Android MainActivity 声明");
     const actMatch = mainActivities[0];
@@ -527,12 +527,12 @@ if (existsSync(filePathsXml)) {
   }
 }
 
-// Standard edition (com.hghubx.app): keep edge-to-edge video while exposing
+// Standard edition (com.hghubz.app): keep edge-to-edge video while exposing
 // native system-bar, cutout and keyboard insets as CSS variables, plus hghubx:// deep links.
 // Old WebViews (e.g. Chromium 66 car headunits) lack CSS env(safe-area-inset-*)
 // and report zero cutout despite persistent status/dock bars (#138).
 if (standardAndroid) {
-  const templateActivity = `package com.hghubx.app
+  const templateActivity = `package com.hghubz.app
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge
 class MainActivity : TauriActivity() {
@@ -541,7 +541,7 @@ class MainActivity : TauriActivity() {
     super.onCreate(savedInstanceState)
   }
 }`;
-  const patchedActivity = `package com.hghubx.app
+  const patchedActivity = `package com.hghubz.app
 
 import android.Manifest
 import android.content.ClipData
@@ -600,7 +600,7 @@ class HgUpdateFileProvider : FileProvider()
 
 class MainActivity : TauriActivity() {
   companion object {
-    const val EXTRA_FORWARDED_DEEP_LINK = "com.hghubx.app.forwardedDeepLink"
+    const val EXTRA_FORWARDED_DEEP_LINK = "com.hghubz.app.forwardedDeepLink"
     private val activeLock = Any()
     private var primaryRef: WeakReference<MainActivity>? = null
     private val hapticExecutor = Executors.newSingleThreadExecutor { runnable ->
@@ -928,7 +928,7 @@ class MainActivity : TauriActivity() {
   @Suppress("DEPRECATION")
   private fun updatePackageStatus(file: File): Pair<String, String>? {
     if (!file.exists()) return "missing" to "file_missing"
-    if (packageName != "com.hghubx.app" || !file.isFile || file.canonicalFile != file ||
+    if (packageName != "com.hghubz.app" || !file.isFile || file.canonicalFile != file ||
         file.length() !in 4L..(512L * 1024L * 1024L)) return "invalid_package" to "file_invalid"
     // Android 9-10 (API 28-29) AOSP getPackageArchiveInfo() only collects certificates when
     // GET_SIGNATURES is set, leaving signingInfo null if only GET_SIGNING_CERTIFICATES is passed.
