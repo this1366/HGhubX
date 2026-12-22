@@ -49,11 +49,11 @@ export async function downloadEpisodes(o: BatchOpts): Promise<BatchResult> {
   let have = new Set<string>();
   try {
     const cur = await listOffline();
-    have = new Set(cur.map((j) => `${j.vid}:${j.ep}`));
+    have = new Set(cur.map((j) => `${j.source_id}:${j.vid}:${j.ep}`));
   } catch {
     // 列表读取失败时不去重，照常尝试
   }
-  const targets = o.eps.filter((ep) => !have.has(`${o.vid}:${ep}`));
+  const targets = o.eps.filter((ep) => !have.has(`${o.sourceId}:${o.vid}:${ep}`));
   const skipped = o.eps.length - targets.length;
   let queued = 0;
   let failed = 0;

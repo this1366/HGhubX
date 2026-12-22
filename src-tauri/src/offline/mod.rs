@@ -153,15 +153,22 @@ pub async fn offline_enqueue(app: AppHandle, request: EnqueueRequest) -> Result<
     };
     let id = sanitize_id(&raw_id);
 
-    // 同 id 已完成则直接返回，不重复下载。
+    // 确定性 id：同 id 若已完成或正在跑（排队/下载中）→ 复用现有任务，不重复下载、不重复起引擎、不生成重复卡片。
     if let Some(existing) = store::snapshot(&id) {
-        if existing.status == JobStatus::Done {
+        if matches!(
+            existing.status,
+            JobStatus::Done | JobStatus::Queued | JobStatus::Downloading
+        ) {
             return Ok(existing);
         }
+        // Paused / Failed / Canceled：落到下方用同一 id 复用续传（同目录保留已落盘分片）。
     }
 
     let stream: StreamSpec = request.stream;
     let conc = request.concurrency.clamp(1, 5);
+    // 关键：写 spec.json 前必须先建目录，否则首次入队 spec.json 静默写失败 →
+    // 暂停/失败/冷启动后「继续/重试」读不到 spec.json 而「无反应」。
+    let _ = std::fs::create_dir_all(store::job_dir(&id));
     // 持久化 {流地址, 并发数}，供杀进程重进后「继续」断点续传（无需前端重新解析地址），并保留并发设置。
     let persist = serde_json::json!({ "stream": &stream, "concurrency": conc });
     let _ = std::fs::write(
@@ -256,6 +263,8 @@ async fn resume_impl(app: AppHandle, mut job: JobInfo, override_conc: u8) -> Res
         let persist = serde_json::json!({ "stream": &stream, "concurrency": conc });
         let _ = std::fs::write(&spec_file, serde_json::to_vec(&persist).unwrap_or_default());
     }
+    // 唤醒前先清残留取消锁与旧错误码，避免 engine 一进入就被旧 CANCELED 标志打断（保留已落盘分片）。
+    store::reset_canceled(&job.id);
     job.status = JobStatus::Queued;
     job.error = None;
     store::upsert(job.clone());

@@ -3,14 +3,12 @@
 use super::model::{JobInfo, JobStatus};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
 static JOBS: Mutex<Vec<JobInfo>> = Mutex::new(Vec::new());
 static CANCELED: std::sync::LazyLock<std::sync::Mutex<HashSet<String>>> =
     std::sync::LazyLock::new(|| std::sync::Mutex::new(HashSet::new()));
-static ID_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn index_path() -> PathBuf {
     root()
@@ -71,13 +69,11 @@ pub fn job_dir(id: &str) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(id))
 }
 
+/// 任务 id = 源标识 + 视频/剧集标识 + 归一化集数（确定性、幂等）：
+/// 同源同集多次入队得到同一 id，`snapshot`/`upsert` 自然复用，不生成重复卡片；
+/// 目录名 = id，因此重复入队还天然复用已落盘分片目录。
 pub fn gen_id(source_id: &str, vid: &str, ep: u32) -> String {
-    let n = ID_SEQ.fetch_add(1, Ordering::Relaxed);
-    let millis = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    format!("{source_id}_{vid}_{ep}_{millis}_{n}")
+    format!("{source_id}_{vid}_{ep}")
 }
 
 fn persist_locked() {
