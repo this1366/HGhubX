@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Button, SegmentedControl, Surface } from "../../shared/ui/ios/controls";
 import { Toggle } from "../../shared/ui/ui";
 import {
-  IBoltF, IClock, IClose, IComment, ICompress, IExpand, IGlobe, IHeart, IHeartF,
+  IBoltF, IClock, IClose, IComment, IExpand, IHeart, IHeartF,
   IList, ILockF, IRefresh, IStar, IStarF, IVertSwap, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
@@ -78,125 +78,69 @@ export function PlaybackSettingsPanel({
   canSwipeEpisode = false, swipeEp = false, onToggleSwipe,
   canEpisodes = false, onOpenEpisodes,
   onDownload, downloadBusy = false,
-  canLines = false, onOpenLines,
-  onReplay, fs = false, fullscreenHidden = false, onToggleFullscreen,
+  onReplay,
   onOpenHandoff, onClose,
 }: PlaybackSettingsPanelProps) {
-  const tiles: QuickTile[] = [];
-  if (hasMedia && onToggleMuted) {
-    tiles.push({
-      id: "mute",
-      label: muted ? tr("feed.unmute") : tr("common.mute"),
-      icon: muted ? <IVolMute size={18} /> : <IVol size={18} />,
-      active: muted,
-      toggle: true,
-      disabled: playbackDisabled,
-      onClick: onToggleMuted,
-    });
-  }
-  if (hasMedia && !playbackDisabled && onLock) {
-    tiles.push({
-      id: "lockControls",
-      label: tr("feed.lockScreen"),
-      icon: <ILockF size={18} />,
-      onClick: onLock,
-    });
-  }
-  if (onFav) {
-    tiles.push({
-      id: "favorite",
-      label: collected ? tr("feed.savedToFavorites") : tr("common.favorites"),
-      icon: collected ? <IStarF size={18} /> : <IStar size={18} />,
-      active: collected,
-      tone: "gold",
-      toggle: true,
-      disabled: collectPending,
-      busy: collectPending,
-      onClick: () => { void onFav(); },
-    });
-  }
-  if (onLike) {
-    tiles.push({
-      id: "like",
-      label: liked ? tr("feed.liked") : tr("common.likes"),
-      ariaLabel: tr("common.likes"),
-      icon: liked ? <IHeartF size={18} /> : <IHeart size={18} />,
-      active: liked,
-      tone: "like",
-      toggle: true,
-      disabled: likePending,
-      busy: likePending,
-      onClick: () => { void onLike(); },
-    });
-  }
-  if (canComments && onOpenComments) {
-    tiles.push({
-      id: "comments",
-      label: tr("common.comments"),
-      icon: <IComment size={18} />,
-      onClick: onOpenComments,
-    });
-  }
-  if (onDownload) {
-    tiles.push({
-      id: "download",
-      label: tr("offline.download"),
-      icon: (
-        <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M12 3v11" />
-          <path d="m7 10 5 5 5-5" />
-          <path d="M5 21h14" />
-        </svg>
-      ),
-      disabled: downloadBusy,
-      busy: downloadBusy,
-      onClick: onDownload,
-    });
-  }
-  if (canSwipeEpisode && onToggleSwipe) {
-    tiles.push({
-      id: "swipeEpisode",
-      label: tr("feed.swipeEp"),
-      ariaLabel: swipeEp ? tr("feed.disableEpisodeSwipe") : tr("feed.enableEpisodeSwipe"),
-      icon: <IVertSwap size={18} />,
-      active: swipeEp,
-      toggle: true,
-      disabled: playbackDisabled,
-      onClick: onToggleSwipe,
-    });
-  }
-  if (canEpisodes && onOpenEpisodes) {
-    tiles.push({
-      id: "episodePicker",
-      label: tr("common.episodes"),
-      icon: <IList size={18} />,
-      onClick: onOpenEpisodes,
-    });
-  }
-  if (canLines && onOpenLines) {
-    tiles.push({
-      id: "lines",
-      label: tr("common.switchLine"),
-      icon: <IGlobe size={18} />,
-      onClick: onOpenLines,
-    });
-  }
-  if (hasMedia && !playbackDisabled && onReplay) {
-    tiles.push({
-      id: "replay",
-      label: tr("feed.replayEpisode"),
-      icon: <IRefresh size={18} />,
-      onClick: onReplay,
-    });
-  }
-  if (fullscreenHidden && hasMedia && !playbackDisabled && onToggleFullscreen) {
-    tiles.push({
-      id: "fullscreen",
-      label: fs ? tr("feed.exitFullscreen") : tr("common.fullscreen"),
-      icon: fs ? <ICompress size={18} /> : <IExpand size={18} />,
-      onClick: onToggleFullscreen,
-    });
-  }
+  // 每个功能槽构造为「有则给 tile、无则 null」；null 会被渲染为占位空格，保持 3×4 网格对齐。
+  const episodeTile: QuickTile | null =
+    canEpisodes && onOpenEpisodes
+      ? { id: "episodePicker", label: tr("common.episodes"), icon: <IList size={18} />, onClick: onOpenEpisodes }
+      : null;
+  const swipeTile: QuickTile | null =
+    canSwipeEpisode && onToggleSwipe
+      ? { id: "swipeEpisode", label: tr("feed.swipeEp"), ariaLabel: swipeEp ? tr("feed.disableEpisodeSwipe") : tr("feed.enableEpisodeSwipe"), icon: <IVertSwap size={18} />, active: swipeEp, toggle: true, disabled: playbackDisabled, onClick: onToggleSwipe }
+      : null;
+  const replayTile: QuickTile | null =
+    hasMedia && !playbackDisabled && onReplay
+      ? { id: "replay", label: tr("feed.replayEpisode"), icon: <IRefresh size={18} />, onClick: onReplay }
+      : null;
+  const muteTile: QuickTile | null =
+    hasMedia && onToggleMuted
+      ? { id: "mute", label: muted ? tr("feed.unmute") : tr("common.mute"), icon: muted ? <IVolMute size={18} /> : <IVol size={18} />, active: muted, toggle: true, disabled: playbackDisabled, onClick: onToggleMuted }
+      : null;
+  const commentsTile: QuickTile | null =
+    canComments && onOpenComments
+      ? { id: "comments", label: tr("common.comments"), icon: <IComment size={18} />, onClick: onOpenComments }
+      : null;
+  // 小窗播放（画中画）：当前分支未接入，固定保留可扩展占位；未来传入 onTogglePip 即可填充此槽。
+  const pipTile: QuickTile | null = null;
+  const lockTile: QuickTile | null =
+    hasMedia && !playbackDisabled && onLock
+      ? { id: "lockControls", label: tr("feed.lockScreen"), icon: <ILockF size={18} />, onClick: onLock }
+      : null;
+  const likeTile: QuickTile | null =
+    onLike
+      ? { id: "like", label: liked ? tr("feed.liked") : tr("common.likes"), ariaLabel: tr("common.likes"), icon: liked ? <IHeartF size={18} /> : <IHeart size={18} />, active: liked, tone: "like", toggle: true, disabled: likePending, busy: likePending, onClick: () => { void onLike(); } }
+      : null;
+  const favoriteTile: QuickTile | null =
+    onFav
+      ? { id: "favorite", label: collected ? tr("feed.savedToFavorites") : tr("common.favorites"), icon: collected ? <IStarF size={18} /> : <IStar size={18} />, active: collected, tone: "gold", toggle: true, disabled: collectPending, busy: collectPending, onClick: () => { void onFav(); } }
+      : null;
+  const downloadTile: QuickTile | null =
+    onDownload
+      ? {
+          id: "download",
+          label: tr("offline.download"),
+          icon: (
+            <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 3v11" />
+              <path d="m7 10 5 5 5-5" />
+              <path d="M5 21h14" />
+            </svg>
+          ),
+          disabled: downloadBusy,
+          busy: downloadBusy,
+          onClick: onDownload,
+        }
+      : null;
+
+  // 固定 3 列 × 4 行网格（12 格），行主序。null → 占位空格，便于后续填槽而不破坏对齐。
+  const slots: (QuickTile | null)[] = [
+    episodeTile, swipeTile, replayTile,    // 第 1 行：选集 / 划切集 / 重播本集
+    muteTile, commentsTile, pipTile,       // 第 2 行：取消静音 / 弹幕 / 小窗播放（预留）
+    lockTile, likeTile, favoriteTile,      // 第 3 行：锁定屏幕 / 点赞 / 收藏
+    downloadTile, null, null,              // 第 4 行：下载 + 2 个预留槽位
+  ];
 
   return <div className="playback-settings-sheet" data-sheet-body="">
     <header className="playback-settings-header">
@@ -204,9 +148,9 @@ export function PlaybackSettingsPanel({
       <Button aria-label={tr("feed.closePlaybackSettings")} className="ios-icon-button" onClick={onClose}><IClose size={18} /></Button>
     </header>
     <div className="playback-settings-list">
-      {tiles.length > 0 && (
-        <div className="playback-quick-grid" data-tile-count={tiles.length} role="group" aria-label={tr("feed.quickActions")}>
-          {tiles.map(tile => (
+      <div className="playback-quick-grid" data-tile-count={slots.length} role="group" aria-label={tr("feed.quickActions")}>
+        {slots.map((tile, i) =>
+          tile ? (
             <Button
               key={tile.id}
               type="button"
@@ -221,9 +165,11 @@ export function PlaybackSettingsPanel({
               <span className="playback-quick-tile-icon" aria-hidden="true">{tile.icon}</span>
               <span className="playback-quick-tile-label">{tile.label}</span>
             </Button>
-          ))}
-        </div>
-      )}
+          ) : (
+            <span key={`slot-empty-${i}`} data-quick-slot={i} aria-hidden="true" className="playback-quick-tile ios-button is-empty" />
+          )
+        )}
+      </div>
       {hasMedia && (
         <Surface className="ios-setting-group playback-settings-group">
           {qualityOptions && qualityOptions.length >= 2 && onSelectQuality && (
@@ -287,7 +233,7 @@ export function PlaybackSettingsPanel({
             <div className="playback-setting-rates scroll-x" role="group" aria-label={tr("feed.playbackSpeed")}>
               <div className="ios-segmented-items playback-rate-pills">
                 {RATES.map(value => {
-                  // 仅本「播放设置倍速栏」将 1× 显示为 1.0×（Android）；不改动共享 formatPlaybackRate，避免波及快捷 pill/HUD 等其它选择器。
+                  // 仅本「播放设置倍速栏」将 1× 显示为 1.0×(Android);不改动共享 formatPlaybackRate,避免波及快捷 pill/HUD 等其它选择器。
                   const label = value === 1 && isAndroid ? "1.0" : formatPlaybackRate(value);
                   return (
                     <Button key={value} type="button"

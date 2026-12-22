@@ -886,6 +886,12 @@
     box-shadow: none !important;
   }
 
+  html.theme-md3 .playback-quick-tile.ios-button.is-empty {
+    background: transparent !important;
+    box-shadow: none !important;
+    pointer-events: none;
+  }
+
   html.theme-md3 .playback-quick-tile.ios-button.is-on {
     background: var(--md-sys-color-secondary-container, var(--p-sec)) !important;
     color: var(--md-sys-color-on-secondary-container, var(--p-on-sec)) !important;
