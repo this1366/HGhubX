@@ -19,6 +19,7 @@ import SettingsSection from "./SettingsSection";
 import SettingsDisclosure from "./SettingsDisclosure";
 import { useAppUpdate } from "../../shared/model/appUpdater";
 import { USAGE_AGREEMENT_VERSION } from "../../shared/storage/usageAgreement";
+import { readDownloadConcurrency, writeDownloadConcurrency } from "../../shared/storage/storage";
 import { autoLineEnabled, setAutoLine } from "../../shared/network/autoLine";
 import { clearPlaybackLog, exportPlaybackLog, formatLogSize, initPlaybackLog, LOG_LIMIT_TIERS, refreshPlaybackLogStatus, setPlaybackLog, setPlaybackLogLimit, tracePlayback, usePlaybackLog } from "../../shared/diagnostics/playbackDiagnostics";
 import { formatNetDiag, shortVerdict } from "../../shared/diagnostics/netDiagReport";
@@ -212,6 +213,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
   const [coverLimit, setCoverLimit] = useState<number>(() => coverCache.getLimit());
   const [coverStats, setCoverStats] = useState<coverCache.CoverStats>({ count: 0, bytes: 0 });
   const [coverSaving, setCoverSaving] = useState(false);
+  const [dlConc, setDlConc] = useState<number>(() => readDownloadConcurrency());
   const [lineError, setLineError] = useState("");
   const [clearing, setClearing] = useState(false);
   const appUpdate = useAppUpdate();
@@ -952,6 +954,33 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                 <WebDavSyncSettings forceOpen={matchesWebdavSearch(normalizedSearch)} />
               </Suspense>
             )}
+            <div className="ios-settings-row flex-wrap">
+              <span className="ios-setting-icon"><ILayers size={16} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] text-on">{tr("settings.downloadConcurrency")}</div>
+                <div className="text-[12px] text-mut">{tr("settings.downloadConcurrencyHint")}</div>
+              </div>
+              <div className="basis-full pt-0.5">
+                <SettingsOptionPicker
+                  ariaLabel={tr("settings.downloadConcurrency")}
+                  desktopClassName={wideDesktop ? "is-compact" : "w-full"}
+                  activeIndex={[1, 2, 3, 4, 5].indexOf(dlConc)}
+                  options={[1, 2, 3, 4, 5].map((n) => ({
+                    key: n,
+                    label: tr("settings.linesUnit", n),
+                    active: dlConc === n,
+                    onSelect: () => {
+                      if (dlConc === n) return;
+                      try {
+                        writeDownloadConcurrency(n);
+                        setDlConc(n);
+                        toast(tr("settings.downloadConcurrencySet", n), "ok");
+                      } catch (e) { toast(formatUserError(e, N_("settings.failedToSavePleaseRetry")), "info"); }
+                    },
+                  }))}
+                />
+              </div>
+            </div>
             <div className="ios-settings-row flex-wrap">
               <span className="ios-setting-icon"><ICompress size={16} /></span>
               <div className="flex-1 min-w-0">

@@ -30,6 +30,7 @@ export const STORAGE_KEYS = {
   webdavPayloadHash: "hghubx_webdav_payload_hash_v1",
   webdavCatHashes: "hghubx_webdav_cat_hashes_v1",
   hideNavLabels: "hghubx_hide_nav_labels_v1",
+  downloadConcurrency: "hghubx_dl_concurrency_v1",
 } as const;
 
 type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS];
@@ -352,6 +353,37 @@ export function writePlaybackRate(rate: number): void {
   const safe = PLAYBACK_RATES.includes(rate) ? rate : 1;
   try {
     localStorage.setItem(STORAGE_KEYS.playbackRate, JSON.stringify(safe));
+  } catch {
+    /* 隐私模式或存储受限时保持内存态生效 */
+  }
+}
+
+/** 离线下载并发线数档位（1~5），默认 3 线。 */
+export const DOWNLOAD_CONCURRENCY_TIERS = [1, 2, 3, 4, 5] as const;
+export type DownloadConcurrency = (typeof DOWNLOAD_CONCURRENCY_TIERS)[number];
+export const DEFAULT_DOWNLOAD_CONCURRENCY: number = 3;
+
+/** 读取下载并发线数；非法或存储不可用时回退 3。 */
+export function readDownloadConcurrency(): number {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.downloadConcurrency);
+    if (raw == null) return DEFAULT_DOWNLOAD_CONCURRENCY;
+    const parsed = Number(JSON.parse(raw) as unknown);
+    return (DOWNLOAD_CONCURRENCY_TIERS as readonly number[]).includes(parsed)
+      ? parsed
+      : DEFAULT_DOWNLOAD_CONCURRENCY;
+  } catch {
+    return DEFAULT_DOWNLOAD_CONCURRENCY;
+  }
+}
+
+/** 写入下载并发线数；越界值钳制到 1~5（默认 3），存储异常静默忽略。 */
+export function writeDownloadConcurrency(n: number): void {
+  const safe = (DOWNLOAD_CONCURRENCY_TIERS as readonly number[]).includes(n)
+    ? n
+    : DEFAULT_DOWNLOAD_CONCURRENCY;
+  try {
+    localStorage.setItem(STORAGE_KEYS.downloadConcurrency, JSON.stringify(safe));
   } catch {
     /* 隐私模式或存储受限时保持内存态生效 */
   }

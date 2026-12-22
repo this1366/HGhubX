@@ -26,10 +26,33 @@ pub fn bind(dir: &Path) {
     // 恢复索引；进程重启后仍在“下载中/排队”的任务视为已暂停（保留已落盘分片与进度），等待用户点击「继续」断点续传。
     if let Ok(text) = std::fs::read_to_string(index_path()) {
         if let Ok(mut jobs) = serde_json::from_str::<Vec<JobInfo>>(&text) {
+            let mut resumed: Vec<JobInfo> = Vec::new();
             for j in jobs.iter_mut() {
                 if matches!(j.status, JobStatus::Downloading | JobStatus::Queued) {
                     j.status = JobStatus::Paused;
+                    resumed.push(j.clone());
                 }
+            }
+            // 冷启动恢复为「已暂停可续传」记 1 条事件（URL/代理脱敏在 log::transition 内）。
+            for j in resumed {
+                let resource = std::fs::read_to_string(job_dir(&j.id).join("spec.json"))
+                    .ok()
+                    .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                    .and_then(|v| {
+                        v.get("stream")
+                            .and_then(|s| s.get("url"))
+                            .and_then(|u| u.as_str())
+                            .map(|s| s.to_string())
+                    })
+                    .unwrap_or_default();
+                super::log::transition(
+                    &j.id,
+                    &j.source_id,
+                    "resumed",
+                    j.downloaded_bytes,
+                    &resource,
+                    None,
+                );
             }
             if let Ok(mut g) = JOBS.lock() {
                 *g = jobs;
@@ -99,31 +122,6 @@ pub fn remove_meta(id: &str) -> Option<JobInfo> {
         persist_locked();
     }
     removed
-}
-
-pub fn clear_canceled() -> usize {
-    let ids: Vec<String> = JOBS
-        .lock()
-        .map(|g| {
-            g.iter()
-                .filter(|j| j.status == JobStatus::Canceled)
-                .map(|j| j.id.clone())
-                .collect()
-        })
-        .unwrap_or_default();
-    for id in &ids {
-        let _ = std::fs::remove_dir_all(job_dir(id));
-    }
-    let mut n = 0usize;
-    if let Ok(mut g) = JOBS.lock() {
-        let before = g.len();
-        g.retain(|j| j.status != JobStatus::Canceled);
-        n = before - g.len();
-    }
-    if n > 0 {
-        persist_locked();
-    }
-    n
 }
 
 pub fn mark_canceled(id: &str) {

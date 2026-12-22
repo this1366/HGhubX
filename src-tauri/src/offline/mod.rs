@@ -4,6 +4,7 @@
 //! 断网时 WebView 通过 `/off` 直接读本地磁盘，实现完全离线播放。
 
 mod engine;
+mod log;
 mod model;
 mod store;
 
@@ -160,8 +161,13 @@ pub async fn offline_enqueue(app: AppHandle, request: EnqueueRequest) -> Result<
     }
 
     let stream: StreamSpec = request.stream;
-    // 持久化 StreamSpec，供杀进程重进后「继续」断点续传（无需前端重新解析地址）。
-    let _ = std::fs::write(store::job_dir(&id).join("spec.json"), serde_json::to_vec(&stream).unwrap_or_default());
+    let conc = request.concurrency.clamp(1, 5);
+    // 持久化 {流地址, 并发数}，供杀进程重进后「继续」断点续传（无需前端重新解析地址），并保留并发设置。
+    let persist = serde_json::json!({ "stream": &stream, "concurrency": conc });
+    let _ = std::fs::write(
+        store::job_dir(&id).join("spec.json"),
+        serde_json::to_vec(&persist).unwrap_or_default(),
+    );
     let job = JobInfo {
         id: id.clone(),
         source_id: request.source_id,
@@ -183,7 +189,7 @@ pub async fn offline_enqueue(app: AppHandle, request: EnqueueRequest) -> Result<
     let app_for_task = app.clone();
     let job_for_task = job.clone();
     tauri::async_runtime::spawn(async move {
-        engine::run(app_for_task, job_for_task, stream).await;
+        engine::run(app_for_task, job_for_task, stream, conc).await;
     });
     Ok(job)
 }
@@ -195,29 +201,61 @@ pub async fn offline_list(app: AppHandle) -> Result<Vec<JobInfo>, String> {
 }
 
 #[tauri::command]
-pub async fn offline_retry(app: AppHandle, id: String) -> Result<JobInfo, String> {
+pub async fn offline_retry(
+    app: AppHandle,
+    id: String,
+    concurrency: Option<u8>,
+) -> Result<JobInfo, String> {
     ensure_app_root(&app)?;
     let job = store::snapshot(&id).ok_or_else(|| "job not found".to_string())?;
-    resume_impl(app, job).await
+    resume_impl(app, job, concurrency.unwrap_or(0)).await
 }
 
-/// 「继续」：基于已落盘的 spec.json（流地址）与 state.json（已下分片）断点续传，跳过已完成分片、不覆盖已有数据。
+/// 「继续」：基于已落盘的 spec.json（流地址/并发）与 state.json（已下分片）断点续传，跳过已完成分片、不覆盖已有数据。
 #[tauri::command]
-pub async fn offline_resume(app: AppHandle, id: String) -> Result<JobInfo, String> {
+pub async fn offline_resume(
+    app: AppHandle,
+    id: String,
+    concurrency: Option<u8>,
+) -> Result<JobInfo, String> {
     ensure_app_root(&app)?;
     let job = store::snapshot(&id).ok_or_else(|| "job not found".to_string())?;
-    resume_impl(app, job).await
+    resume_impl(app, job, concurrency.unwrap_or(0)).await
 }
 
-async fn resume_impl(app: AppHandle, mut job: JobInfo) -> Result<JobInfo, String> {
+async fn resume_impl(app: AppHandle, mut job: JobInfo, override_conc: u8) -> Result<JobInfo, String> {
     // 正在下载/排队/已完成：不重复触发。
-    if matches!(job.status, JobStatus::Downloading | JobStatus::Queued | JobStatus::Done) {
+    if matches!(
+        job.status,
+        JobStatus::Downloading | JobStatus::Queued | JobStatus::Done
+    ) {
         return Ok(job);
     }
     let spec_file = store::job_dir(&job.id).join("spec.json");
     let spec_text = std::fs::read_to_string(&spec_file)
         .map_err(|_| "no saved stream to resume".to_string())?;
-    let stream: StreamSpec = serde_json::from_str(&spec_text).map_err(|e| e.to_string())?;
+    let v: serde_json::Value = serde_json::from_str(&spec_text).map_err(|e| e.to_string())?;
+    let saved_conc = v
+        .get("concurrency")
+        .and_then(|c| c.as_u64())
+        .unwrap_or(3) as u8;
+    // 兼容旧版（纯 StreamSpec）与新版（{stream, concurrency}）。
+    let stream: StreamSpec = if v.get("stream").is_some() {
+        serde_json::from_value(v["stream"].clone()).map_err(|e| e.to_string())?
+    } else {
+        serde_json::from_value(v).map_err(|e| e.to_string())?
+    };
+    let conc = if override_conc == 0 {
+        saved_conc
+    } else {
+        override_conc
+    }
+    .clamp(1, 5);
+    // 并发调整即时生效：回写 persist 供下次续传。
+    if override_conc != 0 && override_conc.clamp(1, 5) != saved_conc {
+        let persist = serde_json::json!({ "stream": &stream, "concurrency": conc });
+        let _ = std::fs::write(&spec_file, serde_json::to_vec(&persist).unwrap_or_default());
+    }
     job.status = JobStatus::Queued;
     job.error = None;
     store::upsert(job.clone());
@@ -225,7 +263,7 @@ async fn resume_impl(app: AppHandle, mut job: JobInfo) -> Result<JobInfo, String
     let app_for_task = app.clone();
     let job_for_task = job.clone();
     tauri::async_runtime::spawn(async move {
-        engine::run(app_for_task, job_for_task, stream).await;
+        engine::run(app_for_task, job_for_task, stream, conc).await;
     });
     Ok(job)
 }

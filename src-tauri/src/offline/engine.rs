@@ -2,12 +2,17 @@
 //! 并重写 m3u8 为本地 `/off` 索引，实现完全断网可播。
 
 use super::model::{JobInfo, JobState, JobStatus};
-use super::store;
+use super::{log, store};
 use crate::media::{load_segment_raw, LOCAL_ORIGIN};
 use crate::net::fetch_bytes;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::{AppHandle, Emitter};
+use tokio::sync::{Mutex, Semaphore};
+use tokio::task::JoinSet;
+use tokio::time::sleep;
 
 /// 离线服务 URL：`<LOCAL_ORIGIN>/off?k=<jobId>&f=<file>`。
 fn serve_url(id: &str, file: &str) -> String {
@@ -69,7 +74,8 @@ async fn fetch_resource(url: &str) -> Result<Arc<Vec<u8>>, String> {
     Ok(bytes)
 }
 
-pub async fn run(app: AppHandle, mut job: JobInfo, spec: super::model::StreamSpec) {
+pub async fn run(app: AppHandle, mut job: JobInfo, spec: super::model::StreamSpec, concurrency: u8) {
+    let conc = concurrency.clamp(1, 5);
     let dir = store::job_dir(&job.id);
     let _ = std::fs::create_dir_all(&dir);
     store::reset_canceled(&job.id);
@@ -87,10 +93,11 @@ pub async fn run(app: AppHandle, mut job: JobInfo, spec: super::model::StreamSpe
     emit_progress(&app, &job);
 
     let result = if spec.kind == "mp4" {
-        download_mp4(&app, &mut job, &dir, &spec).await
+        download_mp4(&app, &mut job, &dir, &spec, conc).await
     } else {
-        download_hls(&app, &mut job, &dir, &spec).await
+        download_hls(&app, &mut job, &dir, &spec, conc).await
     };
+    let resource = spec.url.clone();
 
     match result {
         Ok(local_file) => {
@@ -98,17 +105,25 @@ pub async fn run(app: AppHandle, mut job: JobInfo, spec: super::model::StreamSpe
             job.progress = 100;
             job.local_file = Some(local_file);
             job.error = None;
+            store::upsert(job.clone());
+            emit_progress(&app, &job);
+            log::transition(&job.id, &job.source_id, "completed", job.downloaded_bytes, &resource, None);
         }
         Err(e) if e == CANCELED => {
             job.status = JobStatus::Canceled;
+            store::upsert(job.clone());
+            emit_progress(&app, &job);
+            log::transition(&job.id, &job.source_id, "canceled", job.downloaded_bytes, &resource, None);
         }
         Err(e) => {
+            let err = e.clone();
             job.status = JobStatus::Failed;
             job.error = Some(e);
+            store::upsert(job.clone());
+            emit_progress(&app, &job);
+            log::transition(&job.id, &job.source_id, "failed", job.downloaded_bytes, &resource, Some(&err));
         }
     }
-    store::upsert(job.clone());
-    emit_progress(&app, &job);
 }
 
 const CANCELED: &str = "__canceled__";
@@ -126,6 +141,7 @@ async fn download_mp4(
     job: &mut JobInfo,
     dir: &Path,
     spec: &super::model::StreamSpec,
+    conc: u8,
 ) -> Result<String, String> {
     if spec.url.is_empty() {
         return Err("empty mp4 url".into());
@@ -133,23 +149,47 @@ async fn download_mp4(
     check_cancel(&job.id)?;
     let file = "episode.mp4";
     let target = dir.join(file);
-    // 简单续传：已存在且非空即视为完成。
-    if std::fs::metadata(&target)
-        .map(|m| m.len() > 0)
-        .unwrap_or(false)
-    {
+    // 已完整落盘（原子 rename 产物）即视为完成，不重复覆盖已有数据。
+    if std::fs::metadata(&target).map(|m| m.len() > 0).unwrap_or(false) {
         job.downloaded_bytes = std::fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
         job.total_bytes = job.downloaded_bytes;
+        job.progress = 100;
         return Ok(file.to_string());
     }
+    let part = dir.join("episode.mp4.part");
+    // 探 Range 支持且并发>1 且够大→分段并发；否则单线回退。
+    let segmented = if conc > 1 { probe_range_support(&spec.url).await } else { None };
+    if let Some(total) = segmented {
+        if total >= SEG_PART_MIN {
+            match download_mp4_segmented(app, job, url_of(spec), &part, &target, total, conc as usize).await {
+                Ok(bytes) => {
+                    job.downloaded_bytes = bytes;
+                    job.total_bytes = bytes;
+                    job.progress = 100;
+                    store::upsert(job.clone());
+                    emit_progress(app, job);
+                    return Ok(file.to_string());
+                }
+                Err(e) if e == CANCELED => return Err(CANCELED.into()),
+                Err(_) => {
+                    // 分段失败：清理残留 part，回退单线全量。
+                    let _ = std::fs::remove_file(&part);
+                }
+            }
+        }
+    }
+    // 回退：全量单线（走带完整 referer/cookie 的 fetch_bytes 路径）。
     let (_ctype, bytes) = fetch_bytes(&spec.url)
         .await
         .map_err(|e| format!("mp4 fetch: {e}"))?;
     check_cancel(&job.id)?;
     let written = bytes.len() as u64;
-    tokio::task::spawn_blocking(move || std::fs::write(&target, &bytes).map_err(|e| e.to_string()))
-        .await
-        .map_err(|e| format!("mp4 join: {e}"))??;
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        std::fs::write(&part, &bytes).map_err(|e| e.to_string())?;
+        std::fs::rename(&part, &target).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("mp4 join: {e}"))??;
     job.downloaded_bytes = written;
     job.total_bytes = written;
     job.progress = 100;
@@ -158,11 +198,175 @@ async fn download_mp4(
     Ok(file.to_string())
 }
 
+fn url_of(spec: &super::model::StreamSpec) -> &str {
+    &spec.url
+}
+
+/// 探测是否支持 Range 并取总长度；非 206 或拿不到 Content-Range 返回 None（触发单线回退）。
+async fn probe_range_support(url: &str) -> Option<u64> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let resp = crate::media_referer::get_with_fallback_for_range(
+        url, "", 1, Duration::from_secs(12), deadline, false, false, true,
+        Some("bytes=0-0"), None,
+    )
+    .await
+    .ok()?;
+    if resp.status().as_u16() != 206 {
+        return None;
+    }
+    let cr = resp.headers().get("content-range")?.to_str().ok()?;
+    // 形如 "bytes 0-0/123456789"；total 为 * 时不可分段。
+    let total = cr.rsplit('/').next()?.trim().parse::<u64>().ok()?;
+    if total > 0 {
+        Some(total)
+    } else {
+        None
+    }
+}
+
+/// 分段并发下载 mp4：预分配 .part，各段 Range 写入独立 offset，全部成功后原子 rename。
+async fn download_mp4_segmented(
+    app: &AppHandle,
+    job: &JobInfo,
+    url: &str,
+    part: &Path,
+    target: &Path,
+    total: u64,
+    conc: usize,
+) -> Result<u64, String> {
+    let p0 = part.to_path_buf();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        let f = std::fs::OpenOptions::new().write(true).create(true).open(&p0).map_err(|e| e.to_string())?;
+        f.set_len(total).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    // 分成 conc 段。
+    let mut ranges: Vec<(u64, u64)> = Vec::with_capacity(conc);
+    let per = ((total as usize) / conc).max(1) as u64;
+    let mut start = 0u64;
+    while start < total {
+        let end = (start + per - 1).min(total - 1);
+        ranges.push((start, end));
+        start = end + 1;
+    }
+    let sem = Arc::new(Semaphore::new(conc));
+    let done_bytes = Arc::new(AtomicU64::new(0));
+    let id = job.id.clone();
+    let app2 = app.clone();
+    let total_u = total as usize;
+    let mut set = JoinSet::new();
+    for (s, e) in ranges {
+        let sem = sem.clone();
+        let done_bytes = done_bytes.clone();
+        let id = id.clone();
+        let p = part.to_path_buf();
+        let url = url.to_string();
+        let app2 = app2.clone();
+        set.spawn(async move {
+            let _permit = sem.acquire().await.map_err(|_| CANCELED.to_string())?;
+            let bytes = fetch_range_bytes(&url, s, e, &id).await?;
+            let len = bytes.len() as u64;
+            let off = s;
+            let pp = p.clone();
+            tokio::task::spawn_blocking(move || -> Result<(), String> {
+                use std::io::{Seek, SeekFrom, Write};
+                let mut f = std::fs::OpenOptions::new().write(true).open(&pp).map_err(|e| e.to_string())?;
+                f.seek(SeekFrom::Start(off)).map_err(|e| e.to_string())?;
+                f.write_all(&bytes).map_err(|e| e.to_string())
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            let n = done_bytes.fetch_add(len, Ordering::Relaxed) + len;
+            // 节流：每完成约 5% 刷一次进度。
+            if (n as f64 / total_u as f64) * 100.0 - (n.saturating_sub(len) as f64 / total_u as f64) * 100.0 >= 0.0 {
+                let pct = ((n as f64 / total_u as f64) * 99.0) as u8;
+                if let Some(mut j) = store::snapshot(&id) {
+                    if j.progress != pct.min(99) {
+                        j.status = JobStatus::Downloading;
+                        j.progress = pct.min(99);
+                        j.downloaded_bytes = n;
+                        j.total_bytes = total_u as u64;
+                        store::upsert(j.clone());
+                        let _ = app2.emit("offline://progress", &j);
+                    }
+                }
+            }
+            Ok::<(), String>(())
+        });
+    }
+    let mut canceled = false;
+    let mut first_err: Option<String> = None;
+    while let Some(r) = set.join_next().await {
+        if canceled {
+            continue;
+        }
+        if let Err(e) = r {
+            let msg = e.to_string();
+            if msg.contains(CANCELED) {
+                canceled = true;
+            } else if first_err.is_none() {
+                first_err = Some(msg);
+            }
+        }
+    }
+    if canceled {
+        return Err(CANCELED.into());
+    }
+    if let Some(e) = first_err {
+        return Err(e);
+    }
+    std::fs::rename(part, target).map_err(|e| format!("mp4 rename: {e}"))?;
+    Ok(total)
+}
+
+/// 带退避重试的 Range 取段：429/503 等退避重试，不支持/致命错误直接返回。
+async fn fetch_range_bytes(url: &str, s: u64, e: u64, id: &str) -> Result<Vec<u8>, String> {
+    let range = format!("bytes={s}-{e}");
+    let mut tries = 0u32;
+    loop {
+        if store::is_canceled(id) {
+            return Err(CANCELED.into());
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        match crate::media_referer::get_with_fallback_for_range(
+            url, "", tries + 1, Duration::from_secs(45), deadline, false, false, true,
+            Some(&range), None,
+        )
+        .await
+        {
+            Ok(resp) => {
+                let code = resp.status().as_u16();
+                if code == 206 || code == 200 {
+                    return resp.bytes().await.map(|b| b.to_vec()).map_err(|er| format!("mp4 body: {er}"));
+                }
+                tries += 1;
+                if !is_retryable_status(code) || tries >= RETRY_MAX {
+                    return Err(format!("mp4 seg status {code}"));
+                }
+                sleep(backoff(tries)).await;
+            }
+            Err(er) => {
+                if er == CANCELED {
+                    return Err(er);
+                }
+                tries += 1;
+                if !is_retryable_err(&er) || tries >= RETRY_MAX {
+                    return Err(er);
+                }
+                sleep(backoff(tries)).await;
+            }
+        }
+    }
+}
+
 async fn download_hls(
     app: &AppHandle,
     job: &mut JobInfo,
     dir: &Path,
     spec: &super::model::StreamSpec,
+    conc: u8,
 ) -> Result<String, String> {
     let base = spec.base.clone().unwrap_or_default();
     let mut text = match (&spec.inline_playlist, spec.url.as_str()) {
@@ -192,101 +396,136 @@ async fn download_hls(
         }
     }
 
-    let mut state = load_state(dir);
-    let seg_total = text
-        .lines()
-        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
-        .count()
-        .max(1);
+    // 解析清单：按原行序生成 out_lines，并收集 (本地文件名, 绝对地址) 下载任务。
+    let state = load_state(dir);
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut tasks: Vec<(String, String)> = Vec::new();
     let mut seg_idx = 0usize;
     let mut key_idx = 0usize;
     let mut map_idx = 0usize;
-    let mut out_lines: Vec<String> = Vec::with_capacity(seg_total + 8);
-    let mut lines = text.lines().peekable();
-
-    while let Some(line) = lines.next() {
-        check_cancel(&job.id)?;
-        let t = line.trim_end();
+    for raw in text.lines() {
+        let t = raw.trim_end();
         if t.starts_with("#EXT-X-KEY") && t.contains("URI=\"") {
             let (method, _) = split_kv(t, "METHOD").unwrap_or(("".into(), 0));
             if !method.eq_ignore_ascii_case("NONE") {
-                let old = extract_uri(t).unwrap_or_default();
-                let abs = resolve(&base, &old);
+                let abs = resolve(&base, &extract_uri(t).unwrap_or_default());
                 let fname = format!("key_{key_idx}.bin");
                 key_idx += 1;
-                if !state.has(&fname) {
-                    match fetch_resource(&abs).await {
-                        Ok(b) => {
-                            write_if(&dir.join(&fname), &b[..])?;
-                            record(
-                                &mut state,
-                                dir,
-                                &fname,
-                                b.len() as u64,
-                                &mut job.downloaded_bytes,
-                            );
-                        }
-                        Err(e) => return Err(format!("key {abs}: {e}")),
-                    }
-                }
+                tasks.push((fname.clone(), abs));
                 out_lines.push(replace_uri(t, &serve_url(&job.id, &fname)));
                 continue;
             }
         }
         if t.starts_with("#EXT-X-MAP") && t.contains("URI=\"") {
-            let old = extract_uri(t).unwrap_or_default();
-            let abs = resolve(&base, &old);
+            let abs = resolve(&base, &extract_uri(t).unwrap_or_default());
             let fname = format!("init_{map_idx}.{}", ext_of(&abs));
             map_idx += 1;
-            if !state.has(&fname) {
-                match fetch_resource(&abs).await {
-                    Ok(b) => {
-                        write_if(&dir.join(&fname), &b[..])?;
-                        record(
-                            &mut state,
-                            dir,
-                            &fname,
-                            b.len() as u64,
-                            &mut job.downloaded_bytes,
-                        );
-                    }
-                    Err(e) => return Err(format!("init {abs}: {e}")),
-                }
-            }
+            tasks.push((fname.clone(), abs));
             out_lines.push(replace_uri(t, &serve_url(&job.id, &fname)));
             continue;
         }
         if !t.starts_with('#') && !t.trim().is_empty() {
             let abs = resolve(&base, t.trim());
             let fname = format!("seg_{seg_idx}.{}", ext_of(&abs));
-            if !state.has(&fname) {
-                match fetch_resource(&abs).await {
-                    Ok(b) => {
-                        write_if(&dir.join(&fname), &b[..])?;
-                        record(
-                            &mut state,
-                            dir,
-                            &fname,
-                            b.len() as u64,
-                            &mut job.downloaded_bytes,
-                        );
-                    }
-                    Err(e) => return Err(format!("seg {abs}: {e}")),
-                }
-            }
             seg_idx += 1;
-            job.progress = ((seg_idx as f64 / seg_total as f64) * 100.0).min(99.0) as u8;
-            if seg_idx % 5 == 0 {
-                store::upsert(job.clone());
-                emit_progress(app, job);
-            }
+            tasks.push((fname.clone(), abs));
             out_lines.push(serve_url(&job.id, &fname));
             continue;
         }
         out_lines.push(t.to_string());
     }
 
-    save_state(dir, &state);
+    let total = tasks.len().max(1);
+    // 续传：已在 state.done 的项视为已完成，先回填已下字节与进度。
+    let already = tasks.iter().filter(|(f, _)| state.has(f)).count();
+    job.downloaded_bytes = state.downloaded_bytes;
+    let done_count = Arc::new(AtomicUsize::new(already));
+    let state = Arc::new(Mutex::new(state));
+    let sem = Arc::new(Semaphore::new(conc as usize));
+    let app_c = app.clone();
+    let id = job.id.clone();
+    let dirp = dir.to_path_buf();
+    let mut set = JoinSet::new();
+    for (fname, abs) in tasks {
+        let sem = sem.clone();
+        let state = state.clone();
+        let app_c = app_c.clone();
+        let id = id.clone();
+        let dirp = dirp.clone();
+        let done_count = done_count.clone();
+        set.spawn(async move {
+            let _permit = sem.acquire().await.map_err(|_| CANCELED.to_string())?;
+            if store::is_canceled(&id) {
+                return Err(CANCELED.to_string());
+            }
+            // 跳过已完成分片：不重复覆盖已有数据。
+            if state.lock().await.has(&fname) {
+                let d = done_count.fetch_add(1, Ordering::Relaxed) + 1;
+                if d % 5 == 0 || d == total {
+                    let b = state.lock().await.downloaded_bytes;
+                    emit_hls_progress(&done_count, &app_c, &id, b, total);
+                }
+                return Ok(());
+            }
+            let bytes = fetch_resource_retry(&abs, &id)
+                .await
+                .map_err(|e| format!("{fname}: {e}"))?;
+            write_if(&dirp.join(&fname), &bytes[..])?;
+            let downloaded_now;
+            {
+                let mut st = state.lock().await;
+                if !st.has(&fname) {
+                    let len = std::fs::metadata(dirp.join(&fname))
+                        .map(|m| m.len())
+                        .unwrap_or(bytes.len() as u64);
+                    st.done.push(fname.clone());
+                    st.downloaded_bytes += len;
+                }
+                downloaded_now = st.downloaded_bytes;
+            }
+            save_state_periodic(&state, &dirp).await;
+            let d = done_count.fetch_add(1, Ordering::Relaxed) + 1;
+            if d % 5 == 0 || d == total {
+                emit_hls_progress(&done_count, &app_c, &id, downloaded_now, total);
+            }
+            Ok::<(), String>(())
+        });
+    }
+
+    let mut canceled = false;
+    let mut first_err: Option<String> = None;
+    while let Some(r) = set.join_next().await {
+        match r {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                if e.contains(CANCELED) {
+                    canceled = true;
+                } else if first_err.is_none() {
+                    first_err = Some(e);
+                }
+            }
+            Err(je) => {
+                if first_err.is_none() {
+                    first_err = Some(je.to_string());
+                }
+            }
+        }
+        if canceled {
+            set.abort_all();
+            while set.join_next().await.is_some() {}
+            break;
+        }
+    }
+
+    let final_state = state.lock().await;
+    save_state(dir, &final_state);
+    drop(final_state);
+    if canceled {
+        return Err(CANCELED.into());
+    }
+    if let Some(e) = first_err {
+        return Err(format!("seg fetch: {e}"));
+    }
     let out = out_lines.join("\n");
     std::fs::write(dir.join("playlist.m3u8"), out).map_err(|e| format!("write playlist: {e}"))?;
     Ok("playlist.m3u8".to_string())
@@ -295,17 +534,6 @@ async fn download_hls(
 /// 仅当目标文件缺失或长度不符时写入（避免覆盖已校验完成的分片）。
 fn write_if(path: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::write(path, bytes).map_err(|e| format!("write {}: {e}", path.display()))
-}
-
-fn record(state: &mut JobState, dir: &Path, name: &str, fallback_len: u64, downloaded: &mut u64) {
-    if !state.has(name) {
-        let len = std::fs::metadata(dir.join(name))
-            .map(|m| m.len())
-            .unwrap_or(fallback_len);
-        state.done.push(name.to_string());
-        state.downloaded_bytes += len;
-        *downloaded = state.downloaded_bytes;
-    }
 }
 
 fn extract_uri(line: &str) -> Option<String> {
@@ -351,3 +579,75 @@ fn pick_master_variant(master: &str, base: &str) -> Option<String> {
     }
     best_uri.map(|u| resolve(base, &u))
 }
+
+// ===== 并发下载辅助：退避重试 / 进度刷新 / 周期落盘 =====
+
+const RETRY_MAX: u32 = 3;
+const SEG_PART_MIN: u64 = 4 * 1024 * 1024;
+
+fn backoff(tries: u32) -> Duration {
+    Duration::from_millis((400u64 << tries.saturating_sub(1)).min(4000))
+}
+
+fn is_retryable_status(code: u16) -> bool {
+    matches!(code, 429 | 500 | 502 | 503)
+}
+
+fn is_retryable_err(e: &str) -> bool {
+    let l = e.to_lowercase();
+    l.contains("429")
+        || l.contains("503")
+        || l.contains("502")
+        || l.contains("500")
+        || l.contains("timed out")
+        || l.contains("timeout")
+        || l.contains("rate")
+        || l.contains("temporarily")
+        || l.contains("connection")
+        || l.contains("reset")
+}
+
+/// HLS 分片取资源（带取消检查与退避重试）。
+async fn fetch_resource_retry(url: &str, id: &str) -> Result<Arc<Vec<u8>>, String> {
+    let mut tries = 0u32;
+    loop {
+        if store::is_canceled(id) {
+            return Err(CANCELED.into());
+        }
+        match fetch_resource(url).await {
+            Ok(b) => return Ok(b),
+            Err(e) => {
+                if e == CANCELED {
+                    return Err(e);
+                }
+                tries += 1;
+                if !is_retryable_err(&e) || tries >= RETRY_MAX {
+                    return Err(e);
+                }
+                sleep(backoff(tries)).await;
+            }
+        }
+    }
+}
+
+/// 刷新 HLS 总进度（仅在变化时写 store + emit，避免高频刷屏）。
+fn emit_hls_progress(dc: &AtomicUsize, app: &AppHandle, id: &str, bytes: u64, total: usize) {
+    let d = dc.load(Ordering::Relaxed);
+    let pct = ((d as f64 / total as f64) * 100.0).min(99.0) as u8;
+    if let Some(mut j) = store::snapshot(id) {
+        if j.progress != pct || j.downloaded_bytes != bytes {
+            j.status = JobStatus::Downloading;
+            j.progress = pct;
+            j.downloaded_bytes = bytes;
+            store::upsert(j.clone());
+            let _ = app.emit("offline://progress", &j);
+        }
+    }
+}
+
+/// 下载过程中周期性落盘 state（崩溃/杀进程后可续传），不阻塞下载本身。
+async fn save_state_periodic(state: &Arc<Mutex<JobState>>, dir: &Path) {
+    let st = state.lock().await;
+    save_state(dir, &st);
+}
+

@@ -5,6 +5,7 @@ import {
   subscribeOfflineChanged, subscribeOfflineProgress,
   type OfflineJob, type OfflineStats,
 } from "./api";
+import { readDownloadConcurrency } from "../../shared/storage/storage";
 
 const EMPTY_STATS: OfflineStats = { done: 0, total: 0, usedBytes: 0, usedMb: 0 };
 
@@ -70,14 +71,14 @@ export function useOfflineDownloads() {
 
   const retry = useCallback(async (id: string) => {
     try {
-      const job = await retryOffline(id);
+      const job = await retryOffline(id, readDownloadConcurrency());
       setJobs((p) => p.map((x) => (x.id === id ? job : x)));
     } catch { /* ignore */ }
   }, []);
 
   const resume = useCallback(async (id: string) => {
     try {
-      const job = await resumeOffline(id);
+      const job = await resumeOffline(id, readDownloadConcurrency());
       setJobs((p) => p.map((x) => (x.id === id ? job : x)));
     } catch { /* ignore */ }
   }, []);

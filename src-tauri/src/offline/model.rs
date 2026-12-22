@@ -46,6 +46,9 @@ pub struct EnqueueRequest {
     #[serde(default)]
     pub quality_label: String,
     pub stream: StreamSpec,
+    /// 下载并发（1~5 线）；前端读设置传入，后端 clamp(1,5)，缺省 3。
+    #[serde(default)]
+    pub concurrency: u8,
 }
 
 /// 任务对外快照（列表/进度事件/持久化索引复用同一结构）。

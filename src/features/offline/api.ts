@@ -39,6 +39,8 @@ export type EnqueueInput = {
   cover: string;
   quality_label: string;
   stream: StreamSpec;
+  /** 下载并发线数（1~5），缺省由后端按 3 处理；实际值由调用方从设置读取注入。 */
+  concurrency?: number;
 };
 
 export type OfflineStats = { done: number; total: number; usedBytes: number; usedMb: number };
@@ -46,8 +48,10 @@ export type OfflineStats = { done: number; total: number; usedBytes: number; use
 export const enqueueOffline = (request: EnqueueInput) => invoke<OfflineJob>("offline_enqueue", { request });
 export const listOffline = () => invoke<OfflineJob[]>("offline_list");
 export const cancelOffline = (id: string) => invoke<OfflineJob>("offline_cancel", { id });
-export const retryOffline = (id: string) => invoke<OfflineJob>("offline_retry", { id });
-export const resumeOffline = (id: string) => invoke<OfflineJob>("offline_resume", { id });
+export const retryOffline = (id: string, concurrency?: number) =>
+  invoke<OfflineJob>("offline_retry", { id, concurrency: concurrency ?? null });
+export const resumeOffline = (id: string, concurrency?: number) =>
+  invoke<OfflineJob>("offline_resume", { id, concurrency: concurrency ?? null });
 export const deleteOffline = (id: string) => invoke<void>("offline_delete", { id });
 export const clearCompletedOffline = () => invoke<number>("offline_clear_completed");
 export const statsOffline = () => invoke<OfflineStats>("offline_stats");

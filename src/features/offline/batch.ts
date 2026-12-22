@@ -1,5 +1,6 @@
 // 批量下载：按集解析真实流地址（api.play → buildStreamSpec）后逐个入队，限并发，自动跳过已在队列/已完成的集。
 import { api } from "../../shared/api/api";
+import { readDownloadConcurrency } from "../../shared/storage/storage";
 import { buildStreamSpec, enqueueOffline, listOffline } from "./api";
 
 export type EnqueueOneResult = "ok" | "novideo" | "nostream" | "error";
@@ -22,6 +23,7 @@ export async function queueOneEpisode(o: {
       cover: o.cover || "",
       quality_label: built.qualityLabel,
       stream: built.stream,
+      concurrency: readDownloadConcurrency(),
     });
     return "ok";
   } catch {
@@ -76,6 +78,7 @@ export async function downloadEpisodes(o: BatchOpts): Promise<BatchResult> {
             cover: o.cover || "",
             quality_label: built.qualityLabel,
             stream: built.stream,
+            concurrency: readDownloadConcurrency(),
           });
           queued += 1;
         }
