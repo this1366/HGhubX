@@ -81,14 +81,23 @@ html.theme-dynamic .source-select-option.ios-button {
   font-weight:650;
 }
 .source-select-option.ios-button:focus-visible { outline-offset:-2px; }
+/* 方案1：色彩风格/色彩标准下拉——轻量无外框胶囊、贴边右对齐；仅改样式，不动配色计算/状态保存 */
 .hg-compact-select .source-select-trigger.ios-input {
-  min-height:32px;
-  min-width:104px;
-  padding:4px 9px;
+  min-height:33px;
+  height:33px;
+  min-width:0;
+  padding:0 12px;
   gap:6px;
-  font-size:12px;
-  border-radius:8px;
-  border-width:1px;
+  justify-content:flex-end;
+  font-size:13px;
+  font-weight:560;
+  border:none;
+  border-radius:999px;
+  background:var(--md-sys-color-surface-container-high, var(--p-s2));
+  box-shadow:none;
+}
+.hg-compact-select .source-select-trigger.ios-input:hover {
+  background:var(--md-sys-color-surface-variant, var(--p-s3));
 }
 .hg-compact-select .source-select-trigger.ios-input svg {
   width:13px;
