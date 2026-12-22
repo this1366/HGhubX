@@ -751,6 +751,23 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                 </SegmentedControl>
               </div>
             )}
+            <div className="ios-settings-row flex-wrap">
+              <span className="ios-setting-icon"><IHome size={16} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] text-on">{tr("settings.startupPage")}</div>
+              </div>
+              <SettingsOptionPicker
+                ariaLabel={tr("settings.startupPage")}
+                desktopClassName={wideDesktop ? "is-compact" : "w-full"}
+                activeIndex={Math.max(0, startupTabs.findIndex(([value]) => value === startupTab))}
+                options={startupTabs.map(([value, label]) => ({
+                  key: value,
+                  label,
+                  active: startupTab === value,
+                  onSelect: () => setStartupTab(value),
+                }))}
+              />
+            </div>
             <div className="ios-settings-row">
               <span className="ios-setting-icon"><IHome size={16} /></span>
               <div className="flex-1 min-w-0">
@@ -801,37 +818,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                 />
               </div>
             </>}
-            <div className="ios-settings-row flex-wrap">
-              <span className="ios-setting-icon"><IHome size={16} /></span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[14px] text-on">{tr("settings.startupPage")}</div>
-              </div>
-              <SettingsOptionPicker
-                ariaLabel={tr("settings.startupPage")}
-                desktopClassName={wideDesktop ? "is-compact" : "w-full"}
-                activeIndex={Math.max(0, startupTabs.findIndex(([value]) => value === startupTab))}
-                options={startupTabs.map(([value, label]) => ({
-                  key: value,
-                  label,
-                  active: startupTab === value,
-                  onSelect: () => setStartupTab(value),
-                }))}
-              />
-            </div>
-            <div className="ios-settings-row flex-wrap">
-              <span className="ios-setting-icon"><IGlobe size={16} /></span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[14px] text-on">{tr("settings.language.title")}</div>
-              </div>
-              <SettingsOptionPicker
-                ariaLabel={tr("settings.language.title")}
-                activeIndex={locale === "en" ? 1 : 0}
-                options={[
-                  { key: "zh-CN", label: "简体中文", active: locale === "zh-CN", onSelect: () => { if (locale !== "zh-CN") void setLocale("zh-CN"); } },
-                  { key: "en", label: "English", active: locale === "en", onSelect: () => { if (locale !== "en") void setLocale("en"); } },
-                ]}
-              />
-            </div>
           </>)}
 
           {section("playback", playbackSummary, () => <>
@@ -1281,6 +1267,20 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                   ))}
                 </SegmentedControl>
               </div>}
+              <div className="ios-settings-row flex-wrap">
+                <span className="ios-setting-icon"><IGlobe size={16} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[14px] text-on">{tr("settings.language.title")}</div>
+                </div>
+                <SettingsOptionPicker
+                  ariaLabel={tr("settings.language.title")}
+                  activeIndex={locale === "en" ? 1 : 0}
+                  options={[
+                    { key: "zh-CN", label: "简体中文", active: locale === "zh-CN", onSelect: () => { if (locale !== "zh-CN") void setLocale("zh-CN"); } },
+                    { key: "en", label: "English", active: locale === "en", onSelect: () => { if (locale !== "en") void setLocale("en"); } },
+                  ]}
+                />
+              </div>
             </>
           ))}
           {section("phSpareA", null, () => null)}

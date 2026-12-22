@@ -59,9 +59,6 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
       N_("settings.light"),
       N_("settings.dark"),
       N_("settings.startupPage"),
-      N_("settings.language.title"),
-      N_("i18n.interfaceLanguage"),
-      N_("settings.languagePack"),
     ],
   },
   playback: {
@@ -155,7 +152,16 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
     ],
     raw: ["HGhubX"],
   },
-  phGeneral: { localized: [N_("settings.group.phGeneral")] },
+  phGeneral: {
+    localized: [
+      N_("settings.group.phGeneral"),
+      N_("settings.hapticFeedback"),
+      N_("settings.vibrationStrengthForButtonTapsAnd"),
+      N_("settings.language.title"),
+      N_("i18n.interfaceLanguage"),
+      N_("settings.languagePack"),
+    ],
+  },
   phSpareA: { localized: [N_("settings.group.phSpareA")] },
   phSpareB: { localized: [N_("settings.group.phSpareB")] },
   phSpareC: { localized: [N_("settings.group.phSpareC")] },
@@ -174,9 +180,6 @@ function groupHaystack(group: SettingGroup, env: SettingsSearchEnv, summary?: st
     ...(spec.raw ?? []),
   ];
   if (group === "general") {
-    if (env.isMobile) {
-      parts.push(tr(N_("settings.hapticFeedback")));
-    }
     if (env.hasUiStyle) {
       parts.push(
         tr(N_("settings.uiStyle")),
