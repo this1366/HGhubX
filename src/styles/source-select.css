@@ -81,4 +81,17 @@ html.theme-dynamic .source-select-option.ios-button {
   font-weight:650;
 }
 .source-select-option.ios-button:focus-visible { outline-offset:-2px; }
+.hg-compact-select .source-select-trigger.ios-input {
+  min-height:32px;
+  min-width:104px;
+  padding:4px 9px;
+  gap:6px;
+  font-size:12px;
+  border-radius:8px;
+  border-width:1px;
+}
+.hg-compact-select .source-select-trigger.ios-input svg {
+  width:13px;
+  height:13px;
+}
 }

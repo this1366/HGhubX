@@ -39,8 +39,7 @@ import IdleControlsSetting from "./IdleControlsSetting";
 import PlaybackControlSettings from "./PlaybackControlSettings";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { IBack, IBoltF, IBroom, IChevR, ICompress, IDesignSpec, IFileText, IFilm, IFilter, IGlobe, IHeadphones, IHome, IInfo, ILayers, ILink, ILockF, IMoon, IPalette, IPip, IRefresh, ISearch, IShare, ISpark, ISun, ISwatchBook, IVol, IVolMute } from "../../shared/ui/icons";
-import { formatLocaleOptionSummary, getLocaleMeta, N_, tr, trDynamic, useLocale } from "../../shared/i18n";
-import LanguageSettings from "./LanguageSettings";
+import { formatLocaleOptionSummary, getLocaleMeta, N_, setLocale, tr, trDynamic, useLocale } from "../../shared/i18n";
 import { SourceSelect } from "../../shared/ui/SourceSelect";
 import { matchSettingGroups, matchesDiagnosticsSearch, matchesPlaybackControlSearch, matchesWebdavSearch, SETTING_GROUP_TITLES, type SettingGroup } from "./settingsSearch";
 
@@ -778,6 +777,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                   inline
                   mode="menu"
                   align="end"
+                  className="hg-compact-select"
                   label={tr("settings.dynamicColorStyle")}
                   value={dynamicColorStyle}
                   groups={DYNAMIC_COLOR_STYLE_GROUPS}
@@ -793,6 +793,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                   inline
                   mode="menu"
                   align="end"
+                  className="hg-compact-select"
                   label={tr("settings.dynamicColorSpec")}
                   value={dynamicColorSpec}
                   groups={DYNAMIC_COLOR_SPEC_GROUPS}
@@ -817,13 +818,20 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                 }))}
               />
             </div>
-            {!isMobile && (
-              <div className="ios-settings-subhead">
-                <IGlobe size={14} aria-hidden="true" />
-                <span>{tr("settings.language.title")}</span>
+            <div className="ios-settings-row flex-wrap">
+              <span className="ios-setting-icon"><IGlobe size={16} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] text-on">{tr("settings.language.title")}</div>
               </div>
-            )}
-            <LanguageSettings collapsible={isMobile} open={isGroupVisible("general")} />
+              <SettingsOptionPicker
+                ariaLabel={tr("settings.language.title")}
+                activeIndex={locale === "en" ? 1 : 0}
+                options={[
+                  { key: "zh-CN", label: "简体中文", active: locale === "zh-CN", onSelect: () => { if (locale !== "zh-CN") void setLocale("zh-CN"); } },
+                  { key: "en", label: "English", active: locale === "en", onSelect: () => { if (locale !== "en") void setLocale("en"); } },
+                ]}
+              />
+            </div>
           </>)}
 
           {section("playback", playbackSummary, () => <>
