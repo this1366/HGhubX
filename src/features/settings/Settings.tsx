@@ -720,7 +720,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                   onAction={() => { setSearchQuery(""); searchInputRef.current?.focus(); }}
                 />
               ) : <>
-          {section("general", generalSummary, () => <>
+          {section("general", null, () => <>
             <div className="ios-appearance-row items-center">
               <span className="ios-setting-icon">{themePreference === "system" ? <IRefresh size={16} /> : theme === "dark" ? <IMoon size={16} /> : <ISun size={16} />}</span>
               <div className="flex-1">
@@ -975,7 +975,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
             )}
           </>))}
 
-          {section("storage", storageSummary, () => <>
+          {section("storage", null, () => <>
             {isAndroid && (
               <Suspense fallback={null}>
                 <WebDavSyncSettings forceOpen={matchesWebdavSearch(normalizedSearch)} />
