@@ -1652,10 +1652,10 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       setManaging(true);
     }
   };
-  /* Re-tapping the active Profile tab restores the default favorites landing. */
+  /* 重复点击已激活的「我的」底栏：保持当前子 Tab（收藏 / 观看历史 / 离线播放）不被强制切回收藏，
+     仅回到顶部并清理临时态（多选 / 筛选 / 弹层）；从其他页切回时 pane keep-alive，选中态自然保留。 */
   useEffect(() => {
     const reset = () => {
-      setTab("fav");
       setFavKind("video");
       setFavFilter("all");
       setFavSeriesFilter("all");
