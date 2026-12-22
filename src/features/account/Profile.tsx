@@ -64,6 +64,9 @@ const PULL_TRIGGER_HEIGHT = 50;
 const PULL_MAX_HEIGHT = 88;
 const PULL_DAMPING_DISTANCE = 100;
 const PULL_SETTLE_MS = 220;
+// 下拉刷新最小展示时长：保证 refreshing 状态真正提交一帧，
+// 规避空列表/无网络往返时 setPullRefreshing(true→false) 被 React 同批合并成净无变化、收起 effect 不触发的 Bug。
+const MIN_PULL_SPIN_MS = 480;
 
 const getMediaItemKey = (item: { id: number }) => item.id;
 
@@ -381,6 +384,10 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     setFailedIds([]);
     continueHydrateFailedRef.current.clear();
     try {
+      // 关键修复：先提交一帧 refreshing 并维持最小展示时长；空列表时本函数原本全程无 await，
+      // 会让 true→false 被批处理合并、收起 effect 不触发，导致指示器卡在「本机片库」上方。
+      await new Promise<void>((done) => window.setTimeout(done, MIN_PULL_SPIN_MS));
+      if (!current()) return;
       const beforeCounts = new Map<number, number>();
       for (const id of favsRef.current) {
         const prevDetail = viewVideoCacheRef.current[id];
@@ -545,7 +552,15 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       }
     } finally {
       pullRefreshingRef.current = false;
-      if (mounted.current) setPullRefreshing(false);
+      if (mounted.current) {
+        setPullRefreshing(false);
+        // 兜底收起：即便复位 effect 因批处理未触发，也在下一帧显式收起，确保指示器必隐藏。
+        window.requestAnimationFrame(() => {
+          if (mounted.current && !pullRefreshingRef.current && pullDistanceRef.current > 0) {
+            applyPullVisualRef.current?.(0, true);
+          }
+        });
+      }
     }
   };
   const refreshFavoritesRef = useRef(refreshFavoritesForUpdates);
@@ -785,6 +800,9 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       }
     }
   }, []);
+
+  const applyPullVisualRef = useRef(applyPullVisual);
+  applyPullVisualRef.current = applyPullVisual;
 
   useEffect(() => () => window.clearTimeout(pullSettleTimerRef.current), []);
 
