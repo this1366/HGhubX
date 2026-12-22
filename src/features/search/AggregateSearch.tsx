@@ -45,11 +45,7 @@ type Aggregated = {
   sources: { id: string; name: string; card: AggregateVideoCard }[];
 };
 
-export function useAggregateSearch(
-  keyword: string,
-  active: boolean,
-  sourceIds?: ReadonlySet<string> | null,
-) {
+export function useAggregateSearch(keyword: string, active: boolean) {
   const { sourceState } = useSourceState();
   const [debounced, setDebounced] = useState("");
   const [merged, setMerged] = useState<Record<string, Aggregated>>({});
@@ -58,13 +54,11 @@ export function useAggregateSearch(
   const [running, setRunning] = useState(false);
   const seqRef = useRef(0);
 
-  // 源列表：已安装且声明 search 的源；若传入 sourceIds（如按分组）则进一步限定（仅读、不要求激活）。
+  // 源列表：已安装且声明 search 的源（聚合只读，不要求激活）。
   const searchSources = useMemo<InstalledSourceSummary[]>(() => {
     if (!sourceState || sourceState === "unsupported") return [];
-    return sourceState.sources.filter(
-      (s) => s.capabilities.search && (!sourceIds || sourceIds.has(s.id)),
-    );
-  }, [sourceState, sourceIds]);
+    return sourceState.sources.filter((s) => s.capabilities.search);
+  }, [sourceState]);
 
   // 输入防抖。
   useEffect(() => {
@@ -146,8 +140,8 @@ export function useAggregateSearch(
 }
 
 /** 「全部源」聚合搜索结果视图：增量渲染卡片，来源标签复用 subtitle，多源标角。 */
-export function AggregateResults({ keyword, active, wide, sourceIds }: { keyword: string; active: boolean; wide: boolean; sourceIds?: ReadonlySet<string> | null }) {
-  const { results, statuses, running, hasResults, failedCount, sourceCount } = useAggregateSearch(keyword, active, sourceIds);
+export function AggregateResults({ keyword, active, wide }: { keyword: string; active: boolean; wide: boolean }) {
+  const { results, statuses, running, hasResults, failedCount, sourceCount } = useAggregateSearch(keyword, active);
   const { push } = useNavigationActions();
   const { activeSource, refreshSourceState } = useSourceState();
   const switchingRef = useRef(false);

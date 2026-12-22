@@ -20,9 +20,6 @@ import { SearchTags } from "./SearchTags";
 import { SearchAuthors } from "../authors/SearchAuthors";
 import { SearchHistory } from "./SearchHistory";
 import { AggregateResults } from "./AggregateSearch";
-import { useSourceOrganization } from "../../shared/model/useSourceOrganization";
-import { organizationEntry } from "../../shared/model/sourceOrganization";
-import { readSearchScope, writeSearchScope, readSearchGroupId, writeSearchGroupId, type SearchScope } from "../../shared/storage/storage";
 import { useTabSwipe } from "../../shared/ui/hooks/useTabSwipe";
 import { IBack, IChevR, IClose, IFireF, IPlayF, IRefresh, ISearch, ITrophy } from "../../shared/ui/icons";
 import { tr, N_ } from "../../shared/i18n";
@@ -53,11 +50,7 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
   const [q, setQ] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [tab, setTab] = useState<"video" | "post">("video");
-  const organization = useSourceOrganization();
-  const [mode, setMode] = useState<SearchScope>(() => readSearchScope());
-  const [groupId, setGroupId] = useState<string>(() => readSearchGroupId());
-  const changeMode = useCallback((next: SearchScope) => { setMode(next); writeSearchScope(next); }, []);
-  const changeGroupId = useCallback((id: string) => { setGroupId(id); writeSearchGroupId(id); }, []);
+  const [mode, setMode] = useState<"current" | "all">("current");
   const [scrolled, setScrolled] = useState(false);
   const results = useSearchResults();
   const { result, request, loading, error: err } = results;
@@ -195,33 +188,7 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
   };
   resetSearchRef.current = resetSearch;
 
-  // 可参与分组搜索的源：已安装 + 支持搜索 + 未归档（排除归档源）。
-  const searchSourcesPool = useMemo(
-    () => (sourceState && sourceState !== "unsupported"
-      ? sourceState.sources.filter((s) => s.capabilities.search && !organizationEntry(organization, s.id).archived)
-      : []),
-    [sourceState, organization],
-  );
-  // 各分组内可搜索源（空分组隐藏，不报错）。
-  const groupOptions = useMemo(
-    () => organization.groups
-      .map((g) => {
-        const ids = searchSourcesPool
-          .filter((s) => organizationEntry(organization, s.id).groupId === g.id)
-          .map((s) => s.id);
-        return { id: g.id, name: g.name, ids, idSet: new Set(ids) as ReadonlySet<string> };
-      })
-      .filter((g) => g.ids.length > 0),
-    [organization, searchSourcesPool],
-  );
-  // 记住的选择优先；失效则回退首个非空分组；无任何可用分组时分组模式安全回退到全部源。
-  const chosenGroup = useMemo(
-    () => groupOptions.find((g) => g.id === groupId) ?? groupOptions[0] ?? null,
-    [groupOptions, groupId],
-  );
-  const effectiveMode: SearchScope = mode === "group" && !chosenGroup ? "all" : mode;
-  const aggregateSourceIds = effectiveMode === "group" ? chosenGroup?.idSet ?? null : null;
-  const searchingAll = (effectiveMode === "all" || effectiveMode === "group") && q.trim().length > 0;
+  const searchingAll = mode === "all" && q.trim().length > 0;
   const querying = submitted.length > 0;
   const searchableSourceCount = !sourceState || sourceState === "unsupported"
     ? 0
@@ -338,34 +305,16 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
           )}
         </div>
         {searchableSourceCount >= 2 && (
-          <SegmentedControl className="mt-3 is-compact" aria-label={tr("aggregate.scopeAria")} activeIndex={effectiveMode === "current" ? 0 : effectiveMode === "all" ? 1 : 2}>
-            <Button aria-pressed={effectiveMode === "current"} onClick={() => changeMode("current")}>{tr("aggregate.scopeCurrent")}</Button>
-            <Button aria-pressed={effectiveMode === "all"} onClick={() => changeMode("all")}>{tr("aggregate.scopeAll")}</Button>
-            {groupOptions.length > 0 && (
-              <Button aria-pressed={effectiveMode === "group"} onClick={() => changeMode("group")}>{tr("aggregate.scopeGroup")}</Button>
-            )}
+          <SegmentedControl className="mt-3 is-compact" aria-label={tr("aggregate.scopeAria")} activeIndex={mode === "current" ? 0 : 1}>
+            <Button aria-pressed={mode === "current"} onClick={() => setMode("current")}>{tr("aggregate.scopeCurrent")}</Button>
+            <Button aria-pressed={mode === "all"} onClick={() => setMode("all")}>{tr("aggregate.scopeAll")}</Button>
           </SegmentedControl>
-        )}
-        {mode === "group" && groupOptions.length > 0 && (
-          <div role="group" aria-label={tr("search.groupPickerAria")} className="mt-2.5 flex gap-2 overflow-x-auto pb-0.5 scroll-x">
-            {groupOptions.map((g) => {
-              const active = g.id === chosenGroup?.id;
-              return (
-                <Button key={g.id} type="button" aria-pressed={active} onClick={() => changeGroupId(g.id)}
-                  className="shrink-0 inline-flex items-center gap-1.5 rounded-full border border-(--ios-edge) px-3 min-h-9 text-[13px] pressable"
-                  style={{ background: active ? "var(--p-pc)" : "var(--p-s1)", color: active ? "var(--p-on-pc)" : "var(--p-on)" }}>
-                  <span>{g.name}</span>
-                  <span className="text-[11px] tabular-nums opacity-70">{g.ids.length}</span>
-                </Button>
-              );
-            })}
-          </div>
         )}
       </div>
 
       <div ref={scrollRef} {...tabSwipe} style={{ touchAction: "pan-y" }} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)} className={`flex-1 scroll-y pt-2 ${isMobile ? "pb-24" : "pb-8"}`}>
         {searchingAll ? (
-          <AggregateResults keyword={q} active={active} wide={wide} sourceIds={aggregateSourceIds} />
+          <AggregateResults keyword={q} active={active} wide={wide} />
         ) : !querying ? (
           <>
             {capabilities.catalog.rankings && (

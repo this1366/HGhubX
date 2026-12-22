@@ -31,8 +31,6 @@ export const STORAGE_KEYS = {
   webdavCatHashes: "hghubx_webdav_cat_hashes_v1",
   hideNavLabels: "hghubx_hide_nav_labels_v1",
   downloadConcurrency: "hghubx_dl_concurrency_v1",
-  searchScope: "hghubx_search_scope_v1",
-  searchGroupId: "hghubx_search_group_id_v1",
 } as const;
 
 type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS];
@@ -388,49 +386,6 @@ export function writeDownloadConcurrency(n: number): void {
     localStorage.setItem(STORAGE_KEYS.downloadConcurrency, JSON.stringify(safe));
   } catch {
     /* 隐私模式或存储受限时保持内存态生效 */
-  }
-}
-
-/** 搜索范围：当前源 / 全部源 / 按分组。 */
-export const SEARCH_SCOPES = ["current", "all", "group"] as const;
-export type SearchScope = (typeof SEARCH_SCOPES)[number];
-
-/** 读取上次搜索范围；非法或缺省回退 current。 */
-export function readSearchScope(): SearchScope {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.searchScope);
-    return (SEARCH_SCOPES as readonly string[]).includes(raw ?? "")
-      ? (raw as SearchScope)
-      : "current";
-  } catch {
-    return "current";
-  }
-}
-
-/** 写入搜索范围（存储异常静默忽略）。 */
-export function writeSearchScope(scope: SearchScope): void {
-  try {
-    localStorage.setItem(STORAGE_KEYS.searchScope, scope);
-  } catch {
-    /* ignore */
-  }
-}
-
-/** 读取上次选中的分组 id（未选/存储异常返回空串）。 */
-export function readSearchGroupId(): string {
-  try {
-    return localStorage.getItem(STORAGE_KEYS.searchGroupId) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-/** 写入选中的分组 id（存储异常静默忽略）。 */
-export function writeSearchGroupId(id: string): void {
-  try {
-    localStorage.setItem(STORAGE_KEYS.searchGroupId, id);
-  } catch {
-    /* ignore */
   }
 }
 
