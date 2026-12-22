@@ -7,6 +7,8 @@ import { resolveThemeColorMeta } from "../../shared/lib/dynamicColor";
 import { syncNativeSystemBarTheme } from "../../shared/lib/systemTheme";
 import { tr } from "../../shared/i18n";
 import { useAltMarkWindow } from "../../shared/ui/brandMark";
+// 冷启动页正式图标：直接引用 APP 当前使用的桌面图标成品（src-tauri/icons/icon.png 的高清拷贝），禁止自绘替代。
+import launchAppIcon from "./launch-app-icon.png";
 
 const DRIFT_SPECS: readonly [number, number, string, string, number, number, number, boolean][] = [
   [7, 3.2, "5.8s", "-0.8s", 10, -8, 0.45, false],
@@ -150,26 +152,8 @@ export function LaunchAnimation({
       <div className="hg-launch-stage" aria-hidden="true">
         <div className="hg-launch-halo" />
         <div className="hg-launch-mark">
-          <svg className="hg-launch-svg hg-launch-tile-layer" viewBox="0 0 64 64" fill="none">
-            <defs><linearGradient id={gradient} x1="4" y1="0" x2="60" y2="64" gradientUnits="userSpaceOnUse">
-              <stop stopColor="#06465b" /><stop offset="1" stopColor="#002837" />
-            </linearGradient></defs>
-            <rect width="64" height="64" rx="17.455" fill={`url(#${gradient})`} />
-            <rect x=".65" y=".65" width="62.7" height="62.7" rx="16.8" stroke="#60cdff" strokeOpacity=".16" strokeWidth=".8" />
-          </svg>
-          <svg className="hg-launch-svg hg-launch-glyph-layer" viewBox="0 0 64 64" fill="none">
-            {/* 方案4：左侧明亮青蓝 H 柱 */}
-            <g transform="translate(-2.909091 -2.909091) scale(1.4545455)" stroke="#38BDF8" strokeLinecap="round">
-              <path d="M14 13v22" strokeWidth="4.4" />
-              <path d="M14 24h10" strokeWidth="4.4" />
-              <path d="M24 13v22" strokeWidth="4.4" />
-            </g>
-          </svg>
-          <svg className="hg-launch-svg hg-launch-accent-layer" viewBox="0 0 64 64" fill="none">
-            {/* 方案4：中间微型播放三角（青） + 右侧叠层蓝 Z */}
-            <path d="M35.5 28.3 42 32 35.5 35.7Z" fill="#06B6D4" />
-            <path d="M45 22L56 22L45 42L56 42" stroke="#3B82F6" strokeWidth="4.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-          </svg>
+          {/* 正式桌面图标成品（含背景），铺满 mark 框；进入动画沿用 tile 层，扫光叠于其上。禁止自绘。 */}
+          <img className="hg-launch-icon hg-launch-tile-layer" src={launchAppIcon} alt="" draggable={false} />
           <div className="hg-launch-sheen-clip"><div className="hg-launch-sheen" /></div>
         </div>
         <div className="hg-launch-wordmark"><span>HGhub</span><span className="hg-launch-word-x">Z</span></div>
