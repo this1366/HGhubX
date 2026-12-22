@@ -1124,6 +1124,7 @@ pub fn run() {
             offline::offline_enqueue,
             offline::offline_list,
             offline::offline_retry,
+            offline::offline_resume,
             offline::offline_cancel,
             offline::offline_delete,
             offline::offline_clear_completed,

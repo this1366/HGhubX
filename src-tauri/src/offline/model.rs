@@ -9,6 +9,7 @@ use std::path::PathBuf;
 pub enum JobStatus {
     Queued,
     Downloading,
+    Paused,
     Done,
     Failed,
     Canceled,

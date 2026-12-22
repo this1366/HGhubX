@@ -2519,6 +2519,8 @@
     "offline.precacheSetting": "預快取下一 N 集",
     "offline.precacheCount": "預快取集數",
     "offline.precacheN": "{0} 集",
-    "offline.precacheQueued": "已預快取 {0} 集"
+    "offline.precacheQueued": "已預快取 {0} 集",
+    "offline.paused": "已暫停",
+    "offline.resume": "繼續"
   }
 }

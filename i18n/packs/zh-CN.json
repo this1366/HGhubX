@@ -2519,6 +2519,8 @@
     "offline.precacheSetting": "预缓存下一 N 集",
     "offline.precacheCount": "预缓存集数",
     "offline.precacheN": "{0} 集",
-    "offline.precacheQueued": "已预缓存 {0} 集"
+    "offline.precacheQueued": "已预缓存 {0} 集",
+    "offline.paused": "已暂停",
+    "offline.resume": "继续"
   }
 }

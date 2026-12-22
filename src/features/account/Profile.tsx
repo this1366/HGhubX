@@ -2282,7 +2282,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
                 : capabilities.catalog.categories ? () => setAppTab("category")
                 : undefined} />
           )}
-          {(() => {
+          {tab !== "offline" && (() => {
             const items = showingPosts
               ? (globalLib?.postFavOthers.filter((e) => !!e.post) ?? [])
               : tab === "history"

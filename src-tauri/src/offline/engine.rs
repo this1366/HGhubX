@@ -74,10 +74,13 @@ pub async fn run(app: AppHandle, mut job: JobInfo, spec: super::model::StreamSpe
     let _ = std::fs::create_dir_all(&dir);
     store::reset_canceled(&job.id);
 
+    let resumed = load_state(&dir);
     job.status = JobStatus::Downloading;
-    job.progress = 0;
-    job.downloaded_bytes = 0;
-    job.total_bytes = 0;
+    // 续传：保留已落盘分片的字节数与进度（不重置为 0），后续循环按分片数追平。
+    job.downloaded_bytes = resumed.downloaded_bytes;
+    if job.progress >= 100 {
+        job.progress = 0;
+    }
     job.error = None;
     job.dir = dir.clone();
     store::upsert(job.clone());
@@ -267,18 +270,15 @@ async fn download_hls(
                             b.len() as u64,
                             &mut job.downloaded_bytes,
                         );
-                        seg_idx += 1;
-                        job.progress =
-                            ((seg_idx as f64 / seg_total as f64) * 100.0).min(99.0) as u8;
-                        if seg_idx % 5 == 0 {
-                            store::upsert(job.clone());
-                            emit_progress(app, job);
-                        }
                     }
                     Err(e) => return Err(format!("seg {abs}: {e}")),
                 }
-            } else {
-                seg_idx += 1;
+            }
+            seg_idx += 1;
+            job.progress = ((seg_idx as f64 / seg_total as f64) * 100.0).min(99.0) as u8;
+            if seg_idx % 5 == 0 {
+                store::upsert(job.clone());
+                emit_progress(app, job);
             }
             out_lines.push(serve_url(&job.id, &fname));
             continue;

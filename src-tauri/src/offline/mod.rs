@@ -160,6 +160,8 @@ pub async fn offline_enqueue(app: AppHandle, request: EnqueueRequest) -> Result<
     }
 
     let stream: StreamSpec = request.stream;
+    // 持久化 StreamSpec，供杀进程重进后「继续」断点续传（无需前端重新解析地址）。
+    let _ = std::fs::write(store::job_dir(&id).join("spec.json"), serde_json::to_vec(&stream).unwrap_or_default());
     let job = JobInfo {
         id: id.clone(),
         source_id: request.source_id,
@@ -195,12 +197,36 @@ pub async fn offline_list(app: AppHandle) -> Result<Vec<JobInfo>, String> {
 #[tauri::command]
 pub async fn offline_retry(app: AppHandle, id: String) -> Result<JobInfo, String> {
     ensure_app_root(&app)?;
-    let mut job = store::snapshot(&id).ok_or_else(|| "job not found".to_string())?;
-    // 重试需要一个原始 StreamSpec；引擎从已落盘的 state.json 续传，URL 由前端重新解析后再次 enqueue。
-    // 这里仅把状态复位为已取消（待前端重新入队），避免在后台无地址时空转。
-    job.status = JobStatus::Canceled;
+    let job = store::snapshot(&id).ok_or_else(|| "job not found".to_string())?;
+    resume_impl(app, job).await
+}
+
+/// 「继续」：基于已落盘的 spec.json（流地址）与 state.json（已下分片）断点续传，跳过已完成分片、不覆盖已有数据。
+#[tauri::command]
+pub async fn offline_resume(app: AppHandle, id: String) -> Result<JobInfo, String> {
+    ensure_app_root(&app)?;
+    let job = store::snapshot(&id).ok_or_else(|| "job not found".to_string())?;
+    resume_impl(app, job).await
+}
+
+async fn resume_impl(app: AppHandle, mut job: JobInfo) -> Result<JobInfo, String> {
+    // 正在下载/排队/已完成：不重复触发。
+    if matches!(job.status, JobStatus::Downloading | JobStatus::Queued | JobStatus::Done) {
+        return Ok(job);
+    }
+    let spec_file = store::job_dir(&job.id).join("spec.json");
+    let spec_text = std::fs::read_to_string(&spec_file)
+        .map_err(|_| "no saved stream to resume".to_string())?;
+    let stream: StreamSpec = serde_json::from_str(&spec_text).map_err(|e| e.to_string())?;
+    job.status = JobStatus::Queued;
+    job.error = None;
     store::upsert(job.clone());
-    let _ = app.emit("offline://progress", &job);
+    let _ = app.emit("offline://progress", job.clone());
+    let app_for_task = app.clone();
+    let job_for_task = job.clone();
+    tauri::async_runtime::spawn(async move {
+        engine::run(app_for_task, job_for_task, stream).await;
+    });
     Ok(job)
 }
 

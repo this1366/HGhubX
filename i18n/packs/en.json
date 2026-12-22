@@ -2519,6 +2519,8 @@
     "offline.precacheSetting": "Precache next N episodes",
     "offline.precacheCount": "Precache count",
     "offline.precacheN": "{0}",
-    "offline.precacheQueued": "Precached {0} episode(s)"
+    "offline.precacheQueued": "Precached {0} episode(s)",
+    "offline.paused": "Paused",
+    "offline.resume": "Resume"
   }
 }

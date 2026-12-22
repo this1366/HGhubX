@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { PlayInfo, PlayQuality } from "../../shared/api/types";
 
-export type OfflineStatus = "queued" | "downloading" | "done" | "failed" | "canceled";
+export type OfflineStatus = "queued" | "downloading" | "paused" | "done" | "failed" | "canceled";
 
 export type StreamSpec = {
   kind: "hls" | "mp4";
@@ -47,6 +47,7 @@ export const enqueueOffline = (request: EnqueueInput) => invoke<OfflineJob>("off
 export const listOffline = () => invoke<OfflineJob[]>("offline_list");
 export const cancelOffline = (id: string) => invoke<OfflineJob>("offline_cancel", { id });
 export const retryOffline = (id: string) => invoke<OfflineJob>("offline_retry", { id });
+export const resumeOffline = (id: string) => invoke<OfflineJob>("offline_resume", { id });
 export const deleteOffline = (id: string) => invoke<void>("offline_delete", { id });
 export const clearCompletedOffline = () => invoke<number>("offline_clear_completed");
 export const statsOffline = () => invoke<OfflineStats>("offline_stats");

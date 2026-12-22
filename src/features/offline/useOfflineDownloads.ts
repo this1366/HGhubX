@@ -1,7 +1,7 @@
 // 离线下载状态 hook：拉列表 + 订阅进度/变更事件 + 操作。
 import { useCallback, useEffect, useState } from "react";
 import {
-  cancelOffline, clearCompletedOffline, deleteOffline, listOffline, retryOffline, statsOffline,
+  cancelOffline, clearCompletedOffline, deleteOffline, listOffline, retryOffline, resumeOffline, statsOffline,
   subscribeOfflineChanged, subscribeOfflineProgress,
   type OfflineJob, type OfflineStats,
 } from "./api";
@@ -75,5 +75,12 @@ export function useOfflineDownloads() {
     } catch { /* ignore */ }
   }, []);
 
-  return { jobs, stats, refresh, cancel, remove, clear, retry };
+  const resume = useCallback(async (id: string) => {
+    try {
+      const job = await resumeOffline(id);
+      setJobs((p) => p.map((x) => (x.id === id ? job : x)));
+    } catch { /* ignore */ }
+  }, []);
+
+  return { jobs, stats, refresh, cancel, remove, clear, retry, resume };
 }

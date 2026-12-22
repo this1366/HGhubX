@@ -63,19 +63,16 @@ function push() {
     return;
   }
 
-  let downloaded = 0;
-  let bytes = 0;
-  let unknown = false;
-  for (const job of active) {
-    if (job.total_bytes > 0 && job.status === "downloading") {
-      downloaded += job.downloaded_bytes;
-      bytes += job.total_bytes;
-    } else {
-      unknown = true;
-    }
+  // 进度优先取引擎已计算的各活跃任务 progress（0..100）均值：
+  // HLS 不填 total_bytes，旧版按字节比会永远 indeterminate，通知栏卡在空进度条。
+  const downloading = active.filter((j) => j.status === "downloading");
+  let progress = -1;
+  let indeterminate = true;
+  if (downloading.length > 0) {
+    const sum = downloading.reduce((acc, j) => acc + Math.max(0, Math.min(100, j.progress || 0)), 0);
+    progress = Math.min(99, Math.round(sum / downloading.length));
+    indeterminate = false;
   }
-  const indeterminate = unknown || bytes <= 0;
-  const progress = indeterminate ? -1 : Math.min(100, Math.round((downloaded / bytes) * 100));
 
   const payload: Record<string, unknown> = {
     active: true,
@@ -84,9 +81,9 @@ function push() {
     channel: tr("offline.keepAliveChannel"),
     indeterminate,
     progress,
-    // done = 已完成数，total = 当前活跃队列长度（原生副文本展示 done/total）。
+    // done = 已完成数，total = done + 当前活跃队列长度（原生副文本展示 done/total）。
     done,
-    total,
+    total: done + total,
   };
 
   const json = JSON.stringify(payload);

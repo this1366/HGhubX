@@ -13,7 +13,7 @@ const mb = (b: number) => (b / 1048576).toFixed(1);
 const img = (u: string) => (u ? `${LOCAL}/img?u=${encodeURIComponent(u)}` : "");
 
 export function OfflinePanel() {
-  const { jobs, stats, cancel, remove, clear } = useOfflineDownloads();
+  const { jobs, stats, cancel, remove, clear, resume } = useOfflineDownloads();
   const pc = usePrecacheSetting();
   const [filter, setFilter] = useState<"all" | "downloading" | "done">("all");
   const [playing, setPlaying] = useState<OfflineJob | null>(null);
@@ -21,7 +21,7 @@ export function OfflinePanel() {
   const shown = useMemo(
     () =>
       jobs.filter((j) =>
-        filter === "all" ? true : filter === "downloading" ? j.status === "downloading" || j.status === "queued" : j.status === "done",
+        filter === "all" ? true : filter === "downloading" ? j.status === "downloading" || j.status === "queued" || j.status === "paused" : j.status === "done",
       ),
     [jobs, filter],
   );
@@ -49,6 +49,7 @@ export function OfflinePanel() {
       </div>
 
       <div className="mt-2.5 shrink-0 flex flex-wrap items-center gap-2">
+        <span className="text-[13px] text-on/90">{tr("offline.precacheSetting")}</span>
         <Toggle on={pc.enabled} onChange={(v: boolean) => updatePrecache(v, pc.count)} label={tr("offline.precacheSetting")} />
         {pc.enabled && (
           <div className="flex items-center gap-1 ml-auto" role="group" aria-label={tr("offline.precacheCount")}>
@@ -78,13 +79,13 @@ export function OfflinePanel() {
                   {tr("offline.episodeLabel", j.ep)}
                   {j.quality_label ? ` · ${j.quality_label}` : ""}
                 </div>
-                {j.status === "downloading" || j.status === "queued" ? (
+                {j.status === "downloading" || j.status === "queued" || j.status === "paused" ? (
                   <div className="mt-1.5">
                     <div className="h-1.5 rounded bg-s1 overflow-hidden">
-                      <div className="h-full bg-primary transition-[width]" style={{ width: `${j.progress}%` }} />
+                      <div className={`h-full transition-[width] ${j.status === "paused" ? "bg-mut" : "bg-primary"}`} style={{ width: `${j.progress}%` }} />
                     </div>
                     <div className="text-[11px] text-mut mt-1 tabular-nums">
-                      {j.status === "queued" ? tr("offline.queued") : `${j.progress}% · ${mb(j.downloaded_bytes)} MB`}
+                      {j.status === "queued" ? tr("offline.queued") : j.status === "paused" ? `${tr("offline.paused")} · ${j.progress}% · ${mb(j.downloaded_bytes)} MB` : `${j.progress}% · ${mb(j.downloaded_bytes)} MB`}
                     </div>
                   </div>
                 ) : j.status === "done" ? (
@@ -102,6 +103,16 @@ export function OfflinePanel() {
                 {(j.status === "downloading" || j.status === "queued") && (
                   <Button className="min-h-9 px-2" onClick={() => void cancel(j.id)}>
                     {tr("offline.cancel")}
+                  </Button>
+                )}
+                {j.status === "paused" && (
+                  <Button className="min-h-9 px-3 text-primary" onClick={() => void resume(j.id)}>
+                    {tr("offline.resume")}
+                  </Button>
+                )}
+                {(j.status === "failed" || j.status === "canceled") && (
+                  <Button className="min-h-9 px-2 text-primary" onClick={() => void resume(j.id)}>
+                    {tr("common.retry")}
                   </Button>
                 )}
                 {j.status === "done" && j.local_file && (
