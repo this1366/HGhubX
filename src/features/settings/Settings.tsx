@@ -195,6 +195,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
   const [lanOpen, setLanOpen] = useState(false);
   const [sourcesGroupVisited, setSourcesGroupVisited] = useState(false);
   const [networkGroupVisited, setNetworkGroupVisited] = useState(false);
+  const [phSpareBGroupVisited, setPhSpareBGroupVisited] = useState(false);
   const sourceMounted = useDelayedUnmount(sourceOpen);
   useEffect(() => {
     if (lineOpen) setLineVisited(true);
@@ -512,12 +513,16 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
   );
   const sourcesVisible = !covered && isGroupVisible("sources");
   const networkVisible = !covered && isGroupVisible("network");
+  const phSpareBVisible = !covered && isGroupVisible("phSpareB");
   useEffect(() => {
     if (sourcesVisible) setSourcesGroupVisited(true);
   }, [sourcesVisible]);
   useEffect(() => {
     if (networkVisible) setNetworkGroupVisited(true);
   }, [networkVisible]);
+  useEffect(() => {
+    if (phSpareBVisible) setPhSpareBGroupVisited(true);
+  }, [phSpareBVisible]);
 
   const selectGroup = (group: SettingGroup) => {
     setActiveGroup(group);
@@ -526,7 +531,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
       void readCookies();
       void initPlaybackLog().then(() => refreshPlaybackLogStatus());
     }
-    if (group === "network") refreshPeers();
+    if (group === "network" || group === "phSpareB") refreshPeers();
     if (group === "sources" && capabilities.lines && !lineLoaded) readLine();
     if (masterDetail) {
       scrollRef.current?.scrollTo({ top: 0, behavior: "instant" });
@@ -621,7 +626,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               void readCookies();
               void initPlaybackLog().then(() => refreshPlaybackLogStatus());
             }
-            if (group === "network") refreshPeers();
+            if (group === "network" || group === "phSpareB") refreshPeers();
             if (group === "sources" && capabilities.lines && !lineLoaded) readLine();
           }
           if (searchActive) {
@@ -962,51 +967,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
           </>))}
 
           {section("network", networkSummary, () => <>
-            {(networkGroupVisited || networkVisible) && (
-              <Suspense fallback={null}>
-                <ProxySettings />
-              </Suspense>
-            )}
-            <div className={`ios-settings-row${isAndroid ? " strict-security-row" : ""}`}>
-              <span className="ios-setting-icon"><ILockF size={15} /></span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[14px] text-on">{tr("settings.strictSecurityMode")}</div>
-                <div className="text-[12px] text-mut ios-strict-security-subtitle">
-                  {strictSecurityReady && !strictSecurity
-                    ? tr("settings.compatibilityModeIsActiveYouCan")
-                    : tr("settings.addsProtectionForExternalContentAnd")}
-                </div>
-              </div>
-              <Toggle desktop
-                on={strictSecurity}
-                disabled={!strictSecurityReady || securityPending}
-                onChange={(on) => {
-                  void setStrictSecurity(on).then(() => {
-                    toast(on ? tr("settings.strictSecurityModeEnabled") : tr("settings.switchedToCompatibilityMode"), "info");
-                  }).catch(() => toast(tr("settings.failedToSaveSecuritySettingPrevious"), "info"));
-                }}
-                label={tr("settings.strictSecurityMode")}
-              />
-            </div>
-            {networkGroupVisited && (wideDesktop ? (
-              <Suspense fallback={<div className="flex justify-center py-8"><Loader className="w-6 h-6" /></div>}>
-                <LanInterconnect
-                  embedded
-                  open={networkVisible}
-                  onClose={refreshPeers}
-                  onSourcesChanged={refreshPeers}
-                />
-              </Suspense>
-            ) : (
-              <Button onClick={() => setLanOpen(true)} className="ios-settings-row text-left pressable">
-                <span className="ios-setting-icon"><LanInterconnectIcon size={16} /></span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[14px] text-on">{tr("lan.title")}</div>
-                  {pairedCount > 0 && <div className="text-[12px] text-mut">{tr("settings.paired", pairedCount)}</div>}
-                </div>
-                <IChevR size={15} className="text-mut" />
-              </Button>
-            ))}
           </>)}
 
           {section("storage", storageSummary, () => <>
@@ -1247,7 +1207,50 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                 </>
             </>
           ))}
-          {section("phSpareB", null, () => null)}
+          {section("phSpareB", null, () => (
+            <>
+            <div className={`ios-settings-row hg-compact-strict${isAndroid ? " strict-security-row" : ""}`}>
+              <span className="ios-setting-icon"><ILockF size={15} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] text-on">{tr("settings.strictSecurityMode")}</div>
+                <div className="text-[12px] text-mut ios-strict-security-subtitle">
+                  {strictSecurityReady && !strictSecurity
+                    ? tr("settings.compatibilityModeIsActiveYouCan")
+                    : tr("settings.addsProtectionForExternalContentAnd")}
+                </div>
+              </div>
+              <Toggle desktop
+                on={strictSecurity}
+                disabled={!strictSecurityReady || securityPending}
+                onChange={(on) => {
+                  void setStrictSecurity(on).then(() => {
+                    toast(on ? tr("settings.strictSecurityModeEnabled") : tr("settings.switchedToCompatibilityMode"), "info");
+                  }).catch(() => toast(tr("settings.failedToSaveSecuritySettingPrevious"), "info"));
+                }}
+                label={tr("settings.strictSecurityMode")}
+              />
+            </div>
+            {phSpareBGroupVisited && (wideDesktop ? (
+              <Suspense fallback={<div className="flex justify-center py-8"><Loader className="w-6 h-6" /></div>}>
+                <LanInterconnect
+                  embedded
+                  open={phSpareBVisible}
+                  onClose={refreshPeers}
+                  onSourcesChanged={refreshPeers}
+                />
+              </Suspense>
+            ) : (
+              <Button onClick={() => setLanOpen(true)} className="ios-settings-row text-left pressable">
+                <span className="ios-setting-icon"><LanInterconnectIcon size={16} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[14px] text-on">{tr("lan.title")}</div>
+                  {pairedCount > 0 && <div className="text-[12px] text-mut">{tr("settings.paired", pairedCount)}</div>}
+                </div>
+                <IChevR size={15} className="text-mut" />
+              </Button>
+            ))}
+            </>
+          ))}
           {section("phSpareC", null, () => null)}
           {section("phSpareD", null, () => null)}
           {section("phSpareE", null, () => null)}

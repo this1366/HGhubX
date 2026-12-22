@@ -1413,6 +1413,10 @@ html.native-pip [data-hg-pip-target="1"] > video {
   overflow: hidden;
 }
 .strict-security-row .ios-switch { flex-shrink: 0; }
+/* 「严格网络安全模式」紧凑：减小上下内边距/行距、收缩开关外框，与相邻单行项对齐 */
+.hg-compact-strict.ios-settings-row { padding-top:8px; padding-bottom:8px; gap:10px; }
+.hg-compact-strict .ios-strict-security-subtitle { min-height:2.6em; max-height:2.6em; line-height:1.3; -webkit-line-clamp:2; line-clamp:2; }
+.hg-compact-strict .ios-switch { transform:scale(.9); transform-origin:right center; }
 
 /* Android 折叠子面板：「诊断与日志」「WebDAV」共用 .diag-sync-panel，收成单一 fields 子节点，
    消除原 body 作为独立 fields>div 被强制 min-height:66px + border 造成的多余间距，并统一为浅灰圆角卡片。 */
