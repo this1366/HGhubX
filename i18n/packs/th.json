@@ -1452,6 +1452,8 @@
     "search.topHits": "ยอดนิยม",
     "search.trendingItemsHeldBackDueTo": "รายการที่กำลังเป็นกระแส {0} รายการถูกระงับการแสดงชั่วคราว เนื่องจากยังตรวจสอบแท็กไม่สำเร็จ",
     "search.trendingSearches": "การค้นหายอดนิยม",
+    "aggregate.scopeGroup": "กลุ่ม",
+    "search.groupPickerAria": "เลือกกลุ่มของแหล่งวิดีโอสำหรับค้นหา",
     "search.trendingSearchesUnavailable": "คำค้นหายอดนิยมไม่พร้อมใช้งาน",
     "search.tryAnotherKeyword": "ลองคำค้นอื่น",
     "search.updatingRankings": "กำลังอัปเดตอันดับ",
