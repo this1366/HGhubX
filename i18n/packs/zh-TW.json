@@ -92,7 +92,6 @@
     "account.following3": "我的關注",
     "account.followingWithValue": "已關注 {0} 人 · ",
     "account.forAccountRecoveryContact": "用於賬號聯絡",
-    "account.hghubxClient": "HGhubZ {0} · {1} 客戶端",
     "account.hidePassword": "隱藏密碼",
     "account.invalidEmail": "請輸入有效的郵箱地址",
     "account.itemsFailedToLoadLoadedItems": "{0} 項內容載入失敗，已載入內容仍可瀏覽。",

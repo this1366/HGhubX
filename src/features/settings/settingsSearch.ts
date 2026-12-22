@@ -19,16 +19,16 @@ export const SETTING_GROUP_TITLES = {
 export type SettingGroup = keyof typeof SETTING_GROUP_TITLES;
 
 export const SETTING_GROUPS: readonly SettingGroup[] = [
-  "general",
   "playback",
-  "sources",
+  "general",
   "storage",
+  "phSpareB",
   "phGeneral",
   "phSpareA",
-  "phSpareB",
   "phSpareC",
   "phSpareD",
   "phSpareE",
+  "sources",
 ];
 
 export type SettingsSearchEnv = {

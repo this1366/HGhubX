@@ -1,7 +1,7 @@
 import { Button, SegmentedControl, TextArea } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
 import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, APP_VERSION, hostOf, isAndroid, isMobile, isPictureEnhanceSupported, logLine, platform, type CacheStatsReport } from "../../shared/api/api";
+import { api, hostOf, isAndroid, isMobile, isPictureEnhanceSupported, logLine, platform, type CacheStatsReport } from "../../shared/api/api";
 import { formatUserError } from "../../shared/api/errorFormat";
 import { useAccount, useHistory, useNavigationStack, usePreferences, useSourceState, useToast } from "../../shared/model/store";
 import { sourceDisplayName } from "../../shared/model/sourceOrganization";
@@ -730,6 +730,108 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                   onAction={() => { setSearchQuery(""); searchInputRef.current?.focus(); }}
                 />
               ) : <>
+          {section("playback", playbackSummary, () => <>
+            {!wideDesktop && (
+              <Button onClick={() => setSourceOpen(true)} className="ios-settings-row text-left pressable">
+                <span className="ios-setting-icon"><ILink size={16} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[14px] text-on">{tr("nav.sources")}</div>
+                  <div className="text-[12px] text-mut truncate">{sourceHint || tr("common.notSet")}</div>
+                </div>
+                <IChevR size={15} className="text-mut" />
+              </Button>
+            )}
+            <SkipIntroOutroSetting />
+            {isMobile && <PlaybackControlSettings forceOpen={matchesPlaybackControlSearch(normalizedSearch)} />}
+            <div className="ios-settings-row">
+              <span className="ios-setting-icon"><IVolMute size={16} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] text-on">{tr("settings.muteOnStartup")}</div>
+                <div className="text-[12px] text-mut">{tr("settings.enabledByDefaultSoEveryLaunch")}</div>
+              </div>
+              <Toggle desktop on={muteOnStartup} onChange={setMuteOnStartup} label={tr("settings.muteOnStartup")} />
+            </div>
+            <div className="ios-settings-row">
+              <span className="ios-setting-icon"><IBoltF size={16} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] text-on">{tr("feed.preferHd")}</div>
+                <div className="text-[12px] text-mut">{tr("settings.useHevcWhenAvailableAndAutomatically")}</div>
+              </div>
+              <Toggle desktop on={preferHevc} onChange={setPreferHevc} label={tr("feed.preferHd")} />
+            </div>
+            <div className="ios-settings-row">
+              <span className="ios-setting-icon"><IHeadphones size={16} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] text-on">{tr("settings.backgroundPlay")}</div>
+                <div className="text-[12px] text-mut">{tr("settings.backgroundPlayDesc")}</div>
+              </div>
+              <Toggle
+                desktop
+                on={backgroundPlay}
+                onChange={(next) => {
+                  setBackgroundPlay(next);
+                  if (next) requestAndroidNotificationPermission();
+                }}
+                label={tr("settings.backgroundPlay")}
+              />
+            </div>
+            {hasAutoPip && <div className="ios-settings-row">
+              <span className="ios-setting-icon"><IPip size={16} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] text-on">{tr("settings.autoPip")}</div>
+                <div className="text-[12px] text-mut">{tr("settings.autoPipDesc")}</div>
+              </div>
+              <Toggle desktop on={autoPip} onChange={setAutoPip} label={tr("settings.autoPip")} />
+            </div>}
+            {isPictureEnhanceSupported() && <PictureEnhanceSetting />}
+            {isAmbientGlowSupported() && <div className="ios-settings-row">
+              <span className="ios-setting-icon"><ISun size={16} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] text-on">{tr("settings.ambientGlow")}</div>
+                <div className="text-[12px] text-mut">{tr("settings.softlyExtendsVideoColorsIntoBlack")}</div>
+              </div>
+              <Toggle desktop on={ambientGlow} onChange={setAmbientGlow} label={tr("settings.ambientGlow")} />
+            </div>}
+            {isBalanceVolumeSupported() && <div className="ios-settings-row">
+              <span className="ios-setting-icon"><IVol size={16} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] text-on">{tr("settings.balanceVolume")}</div>
+                <div className="text-[12px] text-mut">{tr("settings.lowersSuddenLoudEffectsToKeep")}</div>
+              </div>
+              <Toggle desktop on={balanceVolume} onChange={setBalanceVolume} label={tr("settings.balanceVolume")} />
+            </div>}
+            <div className="ios-settings-row">
+              <span className="ios-setting-icon" aria-hidden="true"><IFilter size={16} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] text-on">{tr("settings.filterHlsAds")}</div>
+                <div className="text-[12px] text-mut">{tr("settings.filterHlsAdsDesc")}</div>
+              </div>
+              <Toggle desktop on={hlsAdFilter} onChange={setHlsAdFilter} label={tr("settings.filterHlsAds")} />
+            </div>
+            {isMobile && (
+              <div className="ios-settings-row">
+                <span className="ios-setting-icon"><IMoon size={16} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[14px] text-on">{tr("settings.oledBurnInProtection")}</div>
+                </div>
+                <Toggle desktop on={oledGuard} onChange={setOledGuard} label={tr("settings.oledBurnInProtection")} />
+              </div>
+            )}
+            <IdleControlsSetting />
+            {wideDesktop ? (
+              <ContentPreferencesSettings />
+            ) : (
+              <Button onClick={() => setContentOpen(true)} className="ios-settings-row text-left pressable">
+                <span className="ios-setting-icon"><IFilter size={16} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[14px] text-on">{tr("settings.group.content")}</div>
+                  <div className="text-[12px] text-mut">{contentSummary}</div>
+                </div>
+                <IChevR size={15} className="text-mut" />
+              </Button>
+            )}
+          </>)}
+
           {section("general", null, () => <>
             <div className="ios-appearance-row items-center">
               <span className="ios-setting-icon">{themePreference === "system" ? <IRefresh size={16} /> : theme === "dark" ? <IMoon size={16} /> : <ISun size={16} />}</span>
@@ -844,147 +946,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
             </>}
           </>)}
 
-          {section("playback", playbackSummary, () => <>
-            {!wideDesktop && (
-              <Button onClick={() => setSourceOpen(true)} className="ios-settings-row text-left pressable">
-                <span className="ios-setting-icon"><ILink size={16} /></span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[14px] text-on">{tr("nav.sources")}</div>
-                  <div className="text-[12px] text-mut truncate">{sourceHint || tr("common.notSet")}</div>
-                </div>
-                <IChevR size={15} className="text-mut" />
-              </Button>
-            )}
-            <SkipIntroOutroSetting />
-            {isMobile && <PlaybackControlSettings forceOpen={matchesPlaybackControlSearch(normalizedSearch)} />}
-            <div className="ios-settings-row">
-              <span className="ios-setting-icon"><IVolMute size={16} /></span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[14px] text-on">{tr("settings.muteOnStartup")}</div>
-                <div className="text-[12px] text-mut">{tr("settings.enabledByDefaultSoEveryLaunch")}</div>
-              </div>
-              <Toggle desktop on={muteOnStartup} onChange={setMuteOnStartup} label={tr("settings.muteOnStartup")} />
-            </div>
-            <div className="ios-settings-row">
-              <span className="ios-setting-icon"><IBoltF size={16} /></span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[14px] text-on">{tr("feed.preferHd")}</div>
-                <div className="text-[12px] text-mut">{tr("settings.useHevcWhenAvailableAndAutomatically")}</div>
-              </div>
-              <Toggle desktop on={preferHevc} onChange={setPreferHevc} label={tr("feed.preferHd")} />
-            </div>
-            <div className="ios-settings-row">
-              <span className="ios-setting-icon"><IHeadphones size={16} /></span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[14px] text-on">{tr("settings.backgroundPlay")}</div>
-                <div className="text-[12px] text-mut">{tr("settings.backgroundPlayDesc")}</div>
-              </div>
-              <Toggle
-                desktop
-                on={backgroundPlay}
-                onChange={(next) => {
-                  setBackgroundPlay(next);
-                  if (next) requestAndroidNotificationPermission();
-                }}
-                label={tr("settings.backgroundPlay")}
-              />
-            </div>
-            {hasAutoPip && <div className="ios-settings-row">
-              <span className="ios-setting-icon"><IPip size={16} /></span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[14px] text-on">{tr("settings.autoPip")}</div>
-                <div className="text-[12px] text-mut">{tr("settings.autoPipDesc")}</div>
-              </div>
-              <Toggle desktop on={autoPip} onChange={setAutoPip} label={tr("settings.autoPip")} />
-            </div>}
-            {isPictureEnhanceSupported() && <PictureEnhanceSetting />}
-            {isAmbientGlowSupported() && <div className="ios-settings-row">
-              <span className="ios-setting-icon"><ISun size={16} /></span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[14px] text-on">{tr("settings.ambientGlow")}</div>
-                <div className="text-[12px] text-mut">{tr("settings.softlyExtendsVideoColorsIntoBlack")}</div>
-              </div>
-              <Toggle desktop on={ambientGlow} onChange={setAmbientGlow} label={tr("settings.ambientGlow")} />
-            </div>}
-            {isBalanceVolumeSupported() && <div className="ios-settings-row">
-              <span className="ios-setting-icon"><IVol size={16} /></span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[14px] text-on">{tr("settings.balanceVolume")}</div>
-                <div className="text-[12px] text-mut">{tr("settings.lowersSuddenLoudEffectsToKeep")}</div>
-              </div>
-              <Toggle desktop on={balanceVolume} onChange={setBalanceVolume} label={tr("settings.balanceVolume")} />
-            </div>}
-            <div className="ios-settings-row">
-              <span className="ios-setting-icon" aria-hidden="true"><IFilter size={16} /></span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[14px] text-on">{tr("settings.filterHlsAds")}</div>
-                <div className="text-[12px] text-mut">{tr("settings.filterHlsAdsDesc")}</div>
-              </div>
-              <Toggle desktop on={hlsAdFilter} onChange={setHlsAdFilter} label={tr("settings.filterHlsAds")} />
-            </div>
-            {isMobile && (
-              <div className="ios-settings-row">
-                <span className="ios-setting-icon"><IMoon size={16} /></span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[14px] text-on">{tr("settings.oledBurnInProtection")}</div>
-                </div>
-                <Toggle desktop on={oledGuard} onChange={setOledGuard} label={tr("settings.oledBurnInProtection")} />
-              </div>
-            )}
-            <IdleControlsSetting />
-            {wideDesktop ? (
-              <ContentPreferencesSettings />
-            ) : (
-              <Button onClick={() => setContentOpen(true)} className="ios-settings-row text-left pressable">
-                <span className="ios-setting-icon"><IFilter size={16} /></span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[14px] text-on">{tr("settings.group.content")}</div>
-                  <div className="text-[12px] text-mut">{contentSummary}</div>
-                </div>
-                <IChevR size={15} className="text-mut" />
-              </Button>
-            )}
-          </>)}
-
-          {(wideDesktop || capabilities.lines) && section("sources", sourceSummary, () => (wideDesktop ? (
-            (sourcesGroupVisited || sourcesVisible) ? (
-              <Suspense fallback={<div className="flex justify-center py-8"><Loader className="w-6 h-6" /></div>}>
-                <SourceManager
-                  embedded
-                  open={sourcesVisible}
-                  onClose={() => {}}
-                  onOpenLines={capabilities.lines ? () => setLineOpen(true) : undefined}
-                  lineBase={lineBase}
-                  lineLoaded={lineLoaded}
-                  lineError={lineError}
-                  autoLineOn={autoLineOn}
-                  onToggleAutoLine={handleToggleAutoLine}
-                />
-              </Suspense>
-            ) : null
-          ) : <>
-            {capabilities.lines && (
-              <Button onClick={() => setLineOpen(true)} className="ios-settings-row text-left pressable">
-                <span className="ios-setting-icon"><IBoltF size={16} /></span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[14px] text-on">{tr("settings.playbackLine")}</div>
-                  <div className="text-[12px] text-mut truncate">{lineError || (lineBase ? hostOf(lineBase) : lineLoaded ? tr("common.notSet") : tr("network.loading"))}</div>
-                </div>
-                <IChevR size={15} className="text-mut" />
-              </Button>
-            )}
-            {capabilities.lines && (
-              <div className="ios-settings-row">
-                <span className="ios-setting-icon"><IRefresh size={15} /></span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[14px] text-on">{tr("settings.autoLineSelection")}</div>
-                  <div className="text-[12px] text-mut">{tr("settings.probeAlternativeLinesWhenDefaultIs")}</div>
-                </div>
-                <Toggle desktop label={tr("settings.autoLineSelection")} on={autoLineOn} onChange={handleToggleAutoLine} />
-              </div>
-            )}
-          </>))}
-
           {section("storage", null, () => <>
             {isAndroid && (
               <Suspense fallback={null}>
@@ -1093,6 +1054,52 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               <IChevR size={15} className="text-mut" />
             </Button>
           </>)}
+
+          {section("phSpareB", null, () => (
+            <>
+            {phSpareBGroupVisited && (wideDesktop ? (
+              <Suspense fallback={<div className="flex justify-center py-8"><Loader className="w-6 h-6" /></div>}>
+                <LanInterconnect
+                  embedded
+                  open={phSpareBVisible}
+                  onClose={refreshPeers}
+                  onSourcesChanged={refreshPeers}
+                />
+              </Suspense>
+            ) : (
+              <Button onClick={() => setLanOpen(true)} className="ios-settings-row text-left pressable">
+                <span className="ios-setting-icon"><LanInterconnectIcon size={16} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[14px] text-on">{tr("lan.title")}</div>
+                  {pairedCount > 0 && <div className="text-[12px] text-mut">{tr("settings.paired", pairedCount)}</div>}
+                </div>
+                <IChevR size={15} className="text-mut" />
+              </Button>
+            ))}
+            <div className={`ios-settings-row hg-compact-strict${isAndroid ? " strict-security-row" : ""}`}>
+              <span className="ios-setting-icon"><ILockF size={15} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] text-on">{tr("settings.strictSecurityMode")}</div>
+                <div className="text-[12px] text-mut ios-strict-security-subtitle">
+                  {strictSecurityReady && !strictSecurity
+                    ? tr("settings.compatibilityModeIsActiveYouCan")
+                    : tr("settings.addsProtectionForExternalContentAnd")}
+                </div>
+              </div>
+              <Toggle desktop
+                on={strictSecurity}
+                disabled={!strictSecurityReady || securityPending}
+                onChange={(on) => {
+                  void setStrictSecurity(on).then(() => {
+                    toast(on ? tr("settings.strictSecurityModeEnabled") : tr("settings.switchedToCompatibilityMode"), "info");
+                  }).catch(() => toast(tr("settings.failedToSaveSecuritySettingPrevious"), "info"));
+                }}
+                label={tr("settings.strictSecurityMode")}
+              />
+            </div>
+            </>
+          ))}
+
           {section("phGeneral", null, () => (
             <>
               {isMobile && <div className="ios-settings-row flex-wrap">
@@ -1129,6 +1136,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               </div>
             </>
           ))}
+
           {section("phSpareA", null, () => (
             <>
                 <>
@@ -1260,58 +1268,54 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                 </>
             </>
           ))}
-          {section("phSpareB", null, () => (
-            <>
-            {phSpareBGroupVisited && (wideDesktop ? (
-              <Suspense fallback={<div className="flex justify-center py-8"><Loader className="w-6 h-6" /></div>}>
-                <LanInterconnect
-                  embedded
-                  open={phSpareBVisible}
-                  onClose={refreshPeers}
-                  onSourcesChanged={refreshPeers}
-                />
-              </Suspense>
-            ) : (
-              <Button onClick={() => setLanOpen(true)} className="ios-settings-row text-left pressable">
-                <span className="ios-setting-icon"><LanInterconnectIcon size={16} /></span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[14px] text-on">{tr("lan.title")}</div>
-                  {pairedCount > 0 && <div className="text-[12px] text-mut">{tr("settings.paired", pairedCount)}</div>}
-                </div>
-                <IChevR size={15} className="text-mut" />
-              </Button>
-            ))}
-            <div className={`ios-settings-row hg-compact-strict${isAndroid ? " strict-security-row" : ""}`}>
-              <span className="ios-setting-icon"><ILockF size={15} /></span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[14px] text-on">{tr("settings.strictSecurityMode")}</div>
-                <div className="text-[12px] text-mut ios-strict-security-subtitle">
-                  {strictSecurityReady && !strictSecurity
-                    ? tr("settings.compatibilityModeIsActiveYouCan")
-                    : tr("settings.addsProtectionForExternalContentAnd")}
-                </div>
-              </div>
-              <Toggle desktop
-                on={strictSecurity}
-                disabled={!strictSecurityReady || securityPending}
-                onChange={(on) => {
-                  void setStrictSecurity(on).then(() => {
-                    toast(on ? tr("settings.strictSecurityModeEnabled") : tr("settings.switchedToCompatibilityMode"), "info");
-                  }).catch(() => toast(tr("settings.failedToSaveSecuritySettingPrevious"), "info"));
-                }}
-                label={tr("settings.strictSecurityMode")}
-              />
-            </div>
-            </>
-          ))}
+
           {section("phSpareC", null, () => null)}
           {section("phSpareD", null, () => null)}
           {section("phSpareE", null, () => null)}
+
+          {(wideDesktop || capabilities.lines) && section("sources", sourceSummary, () => (wideDesktop ? (
+            (sourcesGroupVisited || sourcesVisible) ? (
+              <Suspense fallback={<div className="flex justify-center py-8"><Loader className="w-6 h-6" /></div>}>
+                <SourceManager
+                  embedded
+                  open={sourcesVisible}
+                  onClose={() => {}}
+                  onOpenLines={capabilities.lines ? () => setLineOpen(true) : undefined}
+                  lineBase={lineBase}
+                  lineLoaded={lineLoaded}
+                  lineError={lineError}
+                  autoLineOn={autoLineOn}
+                  onToggleAutoLine={handleToggleAutoLine}
+                />
+              </Suspense>
+            ) : null
+          ) : <>
+            {capabilities.lines && (
+              <Button onClick={() => setLineOpen(true)} className="ios-settings-row text-left pressable">
+                <span className="ios-setting-icon"><IBoltF size={16} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[14px] text-on">{tr("settings.playbackLine")}</div>
+                  <div className="text-[12px] text-mut truncate">{lineError || (lineBase ? hostOf(lineBase) : lineLoaded ? tr("common.notSet") : tr("network.loading"))}</div>
+                </div>
+                <IChevR size={15} className="text-mut" />
+              </Button>
+            )}
+            {capabilities.lines && (
+              <div className="ios-settings-row">
+                <span className="ios-setting-icon"><IRefresh size={15} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[14px] text-on">{tr("settings.autoLineSelection")}</div>
+                  <div className="text-[12px] text-mut">{tr("settings.probeAlternativeLinesWhenDefaultIs")}</div>
+                </div>
+                <Toggle desktop label={tr("settings.autoLineSelection")} on={autoLineOn} onChange={handleToggleAutoLine} />
+              </div>
+            )}
+          </>))}
+
               </>}
             </div>
           </div>
 
-          {isMobile && <div className="text-center text-[12px] text-dim mt-5">{tr("account.hghubxClient", APP_VERSION, platform === "android" ? "Android" : platform === "ios" ? "iOS" : platform === "harmony" ? "HarmonyOS" : platform === "macos" ? "macOS" : platform === "linux" ? "Linux" : "Windows")}</div>}
         </div>
       </div>
       <ScrollEdgeButtons

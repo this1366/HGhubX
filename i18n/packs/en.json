@@ -92,7 +92,6 @@
     "account.following3": "Following",
     "account.followingWithValue": "Following {0} · ",
     "account.forAccountRecoveryContact": "For account recovery / contact",
-    "account.hghubxClient": "HGhubZ {0} · {1} Client",
     "account.hidePassword": "Hide password",
     "account.invalidEmail": "Please enter a valid email address",
     "account.itemsFailedToLoadLoadedItems": "{0} items failed to load; loaded items remain available.",

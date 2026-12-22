@@ -92,7 +92,6 @@
     "account.following3": "กำลังติดตาม",
     "account.followingWithValue": "กำลังติดตาม {0} · ",
     "account.forAccountRecoveryContact": "สำหรับการกู้คืนบัญชี / ติดต่อ",
-    "account.hghubxClient": "ไคลเอนต์ HGhubZ {0} · {1}",
     "account.hidePassword": "ซ่อนรหัสผ่าน",
     "account.invalidEmail": "โปรดกรอกที่อยู่อีเมลที่ถูกต้อง",
     "account.itemsFailedToLoadLoadedItems": "โหลดเนื้อหาไม่สำเร็จ {0} รายการ แต่ยังสามารถดูรายการที่โหลดแล้วได้",

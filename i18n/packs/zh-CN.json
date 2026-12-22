@@ -92,7 +92,6 @@
     "account.following3": "我的关注",
     "account.followingWithValue": "已关注 {0} 人 · ",
     "account.forAccountRecoveryContact": "用于账号联系",
-    "account.hghubxClient": "HGhubZ {0} · {1} 客户端",
     "account.hidePassword": "隐藏密码",
     "account.invalidEmail": "请输入有效的邮箱地址",
     "account.itemsFailedToLoadLoadedItems": "{0} 项内容加载失败，已加载内容仍可浏览。",
