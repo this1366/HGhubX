@@ -134,7 +134,9 @@ export function setLimit(limit: CoverLimit): CoverLimit {
 
 /** 先查内存镜像→再查本地持久化（IndexedDB）；命中返回 objectURL 并刷新 LRU 时间。 */
 export async function lookup(url: string, tab?: string): Promise<string | null> {
-  if (!available() || !url) return null;
+  if (!url) return null;
+  // 埋点可见性：IndexedDB 不可用（隐私模式/被禁）时也必须可观测，否则无法定性「根本没写入」。
+  if (!available()) { logCoverCache({ op: "lookup", url, tab, status: "idb-unavailable" }); return null; }
   // 内存镜像优先：已建 objectURL 直接返回（同会话切 Tab 秒开、零 IndexedDB 读、不联网）。
   const mem = objectUrls.get(url);
   if (mem) { void bumpAccess(url); logCoverCache({ op: "lookup", url, tab, source: "memory" }); return mem; }
@@ -147,7 +149,7 @@ export async function lookup(url: string, tab?: string): Promise<string | null> 
     void bumpAccess(url);
     logCoverCache({ op: "lookup", url, tab, source: "local" });
     return u;
-  } catch { return null; }
+  } catch (e) { logCoverCache({ op: "lookup", url, tab, source: "miss", status: e instanceof Error ? "openDb:" + e.name : "openDb-error" }); return null; }
 }
 
 /** 命中缓存的 objectURL 渲染失败时，删除坏条目以便回退网络。 */
@@ -196,7 +198,8 @@ async function compress(blob: Blob): Promise<Blob | null> {
 
 /** 抓取已加载成功的网络封面，压缩后入库；带并发去重。 */
 export async function capture(url: string, loadedUrl: string, tab?: string): Promise<void> {
-  if (!available() || !url || !loadedUrl) return;
+  if (!url || !loadedUrl) return;
+  if (!available()) { logCoverCache({ op: "capture", url, tab, status: "idb-unavailable" }); return; }
   if (url.startsWith("blob:") || url.startsWith("data:")) return; // 已是缓存/内联
   if (inFlight.has(url)) return;
   inFlight.add(url);
