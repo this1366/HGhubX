@@ -79,6 +79,42 @@ function revokeUrl(url: string): void {
   if (u) { try { URL.revokeObjectURL(u); } catch { /* noop */ } objectUrls.delete(url); }
 }
 
+// LRU 访问时间刷新（节流）：内存/本地命中时延迟回写 lastAccess，避免每帧渲染都写 IndexedDB。
+const lastBump = new Map<string, number>();
+async function bumpAccess(url: string): Promise<void> {
+  const now = Date.now();
+  if (now - (lastBump.get(url) ?? 0) < 5000) return;
+  lastBump.set(url, now);
+  try {
+    const db = await openDb();
+    const rec = await reqToPromise<CoverRecord>(db.transaction(STORE, "readonly").objectStore(STORE).get(url) as IDBRequest<CoverRecord>);
+    if (!rec || !rec.blob) return;
+    const t = db.transaction(STORE, "readwrite");
+    t.objectStore(STORE).put({ ...rec, lastAccess: now });
+    void done(t);
+  } catch { /* noop */ }
+}
+
+// 缓存变化事件总线：写入/淘汰/清空后通知订阅者（如设置页计数）刷新。
+const changeListeners = new Set<() => void>();
+export function subscribeCoverChange(cb: () => void): () => void {
+  changeListeners.add(cb);
+  return () => { changeListeners.delete(cb); };
+}
+let notifyTimer: ReturnType<typeof setTimeout> | undefined;
+function emitChange(): void {
+  if (notifyTimer !== undefined) return;
+  notifyTimer = setTimeout(() => {
+    notifyTimer = undefined;
+    for (const l of [...changeListeners]) { try { l(); } catch { /* noop */ } }
+  }, 250);
+}
+
+/** 同步探测内存镜像：命中返回已建 objectURL，未命中 null。用于首帧秒开、免占位与免联网。 */
+export function peekMemory(url: string): string | null {
+  return objectUrls.get(url) ?? null;
+}
+
 export function getLimit(): CoverLimit {
   try {
     const raw = localStorage.getItem(LIMIT_KEY);
@@ -92,23 +128,24 @@ export function getLimit(): CoverLimit {
 export function setLimit(limit: CoverLimit): CoverLimit {
   try { localStorage.setItem(LIMIT_KEY, String(limit)); } catch { /* noop */ }
   void enforce();
+  emitChange();
   return limit;
 }
 
-/** 命中返回 objectURL（并异步刷新 lastAccess）；未命中/不可用返回 null。 */
+/** 先查内存镜像→再查本地持久化（IndexedDB）；命中返回 objectURL 并刷新 LRU 时间。 */
 export async function lookup(url: string, tab?: string): Promise<string | null> {
   if (!available() || !url) return null;
+  // 内存镜像优先：已建 objectURL 直接返回（同会话切 Tab 秒开、零 IndexedDB 读、不联网）。
+  const mem = objectUrls.get(url);
+  if (mem) { void bumpAccess(url); logCoverCache({ op: "lookup", url, tab, source: "memory" }); return mem; }
   try {
     const db = await openDb();
     const rec = await reqToPromise<CoverRecord>(db.transaction(STORE, "readonly").objectStore(STORE).get(url) as IDBRequest<CoverRecord>);
     if (!rec || !rec.blob) { logCoverCache({ op: "lookup", url, tab, source: "miss" }); return null; }
-    const inMemory = objectUrls.has(url);
-    const bump = db.transaction(STORE, "readwrite");
-    bump.objectStore(STORE).put({ ...rec, lastAccess: Date.now() });
-    void done(bump);
     let u = objectUrls.get(url);
     if (!u) { u = URL.createObjectURL(rec.blob); objectUrls.set(url, u); }
-    logCoverCache({ op: "lookup", url, tab, source: inMemory ? "memory" : "local" });
+    void bumpAccess(url);
+    logCoverCache({ op: "lookup", url, tab, source: "local" });
     return u;
   } catch { return null; }
 }
@@ -183,6 +220,7 @@ export async function capture(url: string, loadedUrl: string, tab?: string): Pro
     await done(t);
     await enforce();
     if (diag) logCoverCache({ op: "capture", url, tab, source: "network", status: 200, beforeCount: before, afterCount: await countNow() });
+    emitChange();
   } catch (e) {
     logCoverCache({ op: "capture", url, tab, source: "network", status: e instanceof Error ? e.name : "error" });
   } finally { inFlight.delete(url); }
@@ -226,4 +264,6 @@ export async function clear(): Promise<void> {
   } catch { /* noop */ }
   for (const u of objectUrls.values()) { try { URL.revokeObjectURL(u); } catch { /* noop */ } }
   objectUrls.clear();
+  lastBump.clear();
+  emitChange();
 }

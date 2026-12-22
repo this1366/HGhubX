@@ -234,8 +234,8 @@ export function Img({ src, fallbacks, alt = "", className = "", eager = false, f
 }) {
   // 收藏/历史封面持久化缓存：先查内存→IndexedDB，命中则用 objectURL 秒开；
   // 在缓存判定完成前不发起网络加载，避免切 Tab / 冷启动时缓存命中却仍重新联网与首帧闪烁。
-  const [cachedUrl, setCachedUrl] = useState<string | null>(null);
-  const [cacheChecked, setCacheChecked] = useState(false);
+  const [cachedUrl, setCachedUrl] = useState<string | null>(() => (cacheCover && src ? coverCache.peekMemory(src) : null));
+  const [cacheChecked, setCacheChecked] = useState<boolean>(() => !cacheCover || !src || coverCache.peekMemory(src) !== null);
   useEffect(() => {
     if (!cacheCover || !src) { setCachedUrl(null); setCacheChecked(true); return; }
     let alive = true;

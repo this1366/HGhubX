@@ -344,6 +344,8 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     api.cacheStats().then((s) => { if (s && typeof s.usedBytes === "number") setCacheInfo(s); }).catch(() => {}),
   []);
   const readCover = useCallback(() => coverCache.getStats().then(setCoverStats).catch(() => {}), []);
+  // 订阅封面缓存变化：capture 写入/淘汰/清空后无需重进设置页即可实时更新计数。
+  useEffect(() => coverCache.subscribeCoverChange(() => { void readCover(); }), [readCover]);
   const readCookies = useCallback(() =>
     api.sourceCookieListAll()
       .then((list) => {
