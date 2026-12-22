@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#071218" />
+    <meta name="theme-color" content="#0B111E" />
     <title>HGhubX</title>
     <script>
       try {
         // 旧主题仅用于首次升级的首帧；React 启动后会迁移并清理旧键。
-        // 启动动画覆盖期间保持 #071218 系统栏色，退场时再同步到目标主题背景。
+        // 启动动画覆盖期间保持 #0B111E 系统栏色，退场时再同步到目标主题背景。
         var preference = localStorage.getItem("hghubx_theme");
         if (preference === null) preference = localStorage.getItem("hghub_theme");
         var dark = preference === "dark" || (preference !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
@@ -187,9 +187,9 @@
       })();
     </script>
     <style>
-      html, body { margin: 0; background: #071218; }
+      html, body { margin: 0; background: #0B111E; }
       html[data-hg-launching], html[data-hg-launching] body {
-        background-color: #071218 !important;
+        background-color: #0B111E !important;
         background-image: radial-gradient(circle at 50% 44%, rgba(96, 205, 255, .09), rgba(6, 70, 91, .05) 34%, transparent 64%) !important;
       }
     </style>

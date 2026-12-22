@@ -1,8 +1,8 @@
 /* Compositor-only brand reveal: outer HTML/SVG layers animate transform3d + opacity
    exclusively on the GPU thread — zero per-frame SVG path rasterization or blur filter. */
 .hg-launch {
-  --launch-ink: #f2f5f4;
-  --launch-bg: #071218;
+  --launch-ink: #ffffff;
+  --launch-bg: #0B111E;
   --launch-accent: #b1f5dc;
   position: fixed;
   top: 0;
@@ -39,7 +39,7 @@
   height: 244px;
   top: -14px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(96, 205, 255, .22) 0%, rgba(177, 245, 220, .07) 42%, rgba(7, 18, 24, 0) 72%);
+  background: radial-gradient(circle, rgba(96, 205, 255, .22) 0%, rgba(177, 245, 220, .07) 42%, rgba(11, 17, 30, 0) 72%);
   pointer-events: none;
   will-change: transform, opacity;
   backface-visibility: hidden;
@@ -107,7 +107,7 @@
 .hg-launch-word-x {
   display: inline-block;
   margin-left: 3px;
-  color: #60cdff;
+  color: #38BDF8;
   will-change: transform, opacity;
   backface-visibility: hidden;
   animation: launch-word-x 540ms 310ms cubic-bezier(.22, 1.18, .36, 1) both;

@@ -158,20 +158,21 @@ export function LaunchAnimation({
             <rect x=".65" y=".65" width="62.7" height="62.7" rx="16.8" stroke="#60cdff" strokeOpacity=".16" strokeWidth=".8" />
           </svg>
           <svg className="hg-launch-svg hg-launch-glyph-layer" viewBox="0 0 64 64" fill="none">
-            <g transform="translate(-2.909091 -2.909091) scale(1.4545455)" stroke="#60cdff" strokeLinecap="round">
+            {/* 方案4：左侧明亮青蓝 H 柱 */}
+            <g transform="translate(-2.909091 -2.909091) scale(1.4545455)" stroke="#38BDF8" strokeLinecap="round">
               <path d="M14 13v22" strokeWidth="4.4" />
               <path d="M14 24h10" strokeWidth="4.4" />
               <path d="M24 13v22" strokeWidth="4.4" />
-              <path d="M31 17.5c3.2 0 5.5 2.6 5.5 6.5S34.2 30.5 31 30.5" strokeWidth="4" />
             </g>
           </svg>
           <svg className="hg-launch-svg hg-launch-accent-layer" viewBox="0 0 64 64" fill="none">
-            <path d="M40 27.2 46.3 31.9 40 36.6Z" fill="#b1f5dc" />
-            <path d="M46.7 11.3 52.5 17.1M52.5 11.3 46.7 17.1" stroke="#b1f5dc" strokeWidth="2.9" strokeLinecap="round" />
+            {/* 方案4：中间微型播放三角（青） + 右侧叠层蓝 Z */}
+            <path d="M35.5 28.3 42 32 35.5 35.7Z" fill="#06B6D4" />
+            <path d="M45 22L56 22L45 42L56 42" stroke="#3B82F6" strokeWidth="4.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
           </svg>
           <div className="hg-launch-sheen-clip"><div className="hg-launch-sheen" /></div>
         </div>
-        <div className="hg-launch-wordmark"><span>HGhub</span><span className="hg-launch-word-x">X</span></div>
+        <div className="hg-launch-wordmark"><span>HGhub</span><span className="hg-launch-word-x">Z</span></div>
       </div>
     </div>;
   }
@@ -272,7 +273,7 @@ export function LaunchAnimation({
         </svg>
         <div className="hg-launch-sheen-clip"><div className="hg-launch-sheen" /></div>
       </div>
-      <div className="hg-launch-wordmark"><span>HGhub</span><span className="hg-launch-word-x">X</span></div>
+      <div className="hg-launch-wordmark"><span>HGhub</span><span className="hg-launch-word-x">Z</span></div>
       <div className="hg-launch-spark-row" aria-hidden="true">
         <svg width="9" height="9" viewBox="0 0 12 12" fill="none"><path d="M6 0.5 7.3 4.7 11.5 6 7.3 7.3 6 11.5 4.7 7.3 0.5 6 4.7 4.7Z" fill="#ffd66b" fillOpacity="0.78" /></svg>
         <svg className="hg-launch-spark-center" width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M6 0.5 7.3 4.7 11.5 6 7.3 7.3 6 11.5 4.7 7.3 0.5 6 4.7 4.7Z" fill="#ffe79e" /></svg>
