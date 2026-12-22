@@ -468,7 +468,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
         playback: `${playbackSummary} ${contentSummary}`,
         sources: sourceSummary,
         network: networkSummary,
-        storage: `${storageSummary} ${diagSummary}`,
+        storage: storageSummary,
         about: "",
       },
     ),
@@ -1010,6 +1010,11 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
           </>)}
 
           {section("storage", storageSummary, () => <>
+            {isAndroid && (
+              <Suspense fallback={null}>
+                <WebDavSyncSettings forceOpen={matchesWebdavSearch(normalizedSearch)} />
+              </Suspense>
+            )}
             <div className="ios-settings-row flex-wrap">
               <span className="ios-setting-icon"><ICompress size={16} /></span>
               <div className="flex-1 min-w-0">
@@ -1073,14 +1078,46 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               </div>
               <IChevR size={15} className="text-mut" />
             </Button>
-            {(() => {
-              const diagHead = (
-                <div className="ios-settings-subhead">
-                  <IFileText size={14} aria-hidden="true" />
-                  <span>{tr("settings.group.diagnostics")}</span>
+          </>)}
+          {section("about", null, () => null)}
+          {section("phGeneral", null, () => (
+            <>
+              {isMobile && <div className="ios-settings-row flex-wrap">
+                <span className="ios-setting-icon"><IBoltF size={16} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[14px] text-on">{tr("settings.hapticFeedback")}</div>
+                  <div className="text-[12px] text-mut">{tr("settings.vibrationStrengthForButtonTapsAnd")}</div>
                 </div>
-              );
-              const diagBody = (
+                <SegmentedControl className="w-full" aria-label={tr("settings.hapticFeedback")} activeIndex={HAPTIC_LEVELS.indexOf(hapticLevel)}>
+                  {([["off", tr("common.off")], ["light", tr("settings.light2")], ["medium", tr("settings.medium")], ["strong", tr("player.strong")]] as readonly [HapticLevel, string][]).map(([level, label]) => (
+                    <Button key={level} type="button" data-no-haptic aria-pressed={hapticLevel === level}
+                      onClick={() => {
+                        setHapticLevel(level);
+                        if (level !== "off") triggerHaptic("tap", level);
+                      }}>
+                      {label}
+                    </Button>
+                  ))}
+                </SegmentedControl>
+              </div>}
+              <div className="ios-settings-row flex-wrap">
+                <span className="ios-setting-icon"><IGlobe size={16} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[14px] text-on">{tr("settings.language.title")}</div>
+                </div>
+                <SettingsOptionPicker
+                  ariaLabel={tr("settings.language.title")}
+                  activeIndex={locale === "en" ? 1 : 0}
+                  options={[
+                    { key: "zh-CN", label: "简体中文", active: locale === "zh-CN", onSelect: () => { if (locale !== "zh-CN") void setLocale("zh-CN"); } },
+                    { key: "en", label: "English", active: locale === "en", onSelect: () => { if (locale !== "en") void setLocale("en"); } },
+                  ]}
+                />
+              </div>
+            </>
+          ))}
+          {section("phSpareA", null, () => (
+            <>
                 <>
             {/* 打不开时先点这里：把 DNS / 代理 / HTTP 结果复制给维护者 */}
             <Button disabled={diagnosing} onClick={async () => {
@@ -1208,82 +1245,8 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               {playbackLog.path}
             </SettingsDisclosure>}
                 </>
-              );
-              if (!isAndroid) return (<>{diagHead}{diagBody}</>);
-              return (
-                <div className="diag-sync-panel">
-                  <div
-                    className="ios-settings-row items-center"
-                    role="button"
-                    tabIndex={0}
-                    aria-expanded={diagOpenEff}
-                    onClick={toggleDiag}
-                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleDiag(); } }}
-                    style={{ cursor: "pointer" }}
-                  >
-                    <span className="ios-setting-icon" aria-hidden="true"><IFileText size={16} /></span>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-[14px] text-on">{tr("settings.group.diagnostics")}</div>
-                      <div className="text-[12px] text-mut truncate">{diagSummary}</div>
-                    </div>
-                    <span
-                      aria-hidden="true"
-                      className="text-mut"
-                      style={{ display: "inline-flex", flexShrink: 0, transition: "transform 240ms ease", transform: diagOpenEff ? "rotate(90deg)" : "rotate(0deg)" }}
-                    >
-                      <IChevR size={18} />
-                    </span>
-                  </div>
-                  <div style={{ display: "grid", gridTemplateRows: diagOpenEff ? "1fr" : "0fr", transition: "grid-template-rows 280ms ease" }}>
-                    <div style={{ minHeight: 0, overflow: "hidden" }}>{diagBody}</div>
-                  </div>
-                </div>
-              );
-            })()}
-            {isAndroid && (
-              <Suspense fallback={null}>
-                <WebDavSyncSettings forceOpen={matchesWebdavSearch(normalizedSearch)} />
-              </Suspense>
-            )}
-          </>)}
-          {section("about", null, () => null)}
-          {section("phGeneral", null, () => (
-            <>
-              {isMobile && <div className="ios-settings-row flex-wrap">
-                <span className="ios-setting-icon"><IBoltF size={16} /></span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[14px] text-on">{tr("settings.hapticFeedback")}</div>
-                  <div className="text-[12px] text-mut">{tr("settings.vibrationStrengthForButtonTapsAnd")}</div>
-                </div>
-                <SegmentedControl className="w-full" aria-label={tr("settings.hapticFeedback")} activeIndex={HAPTIC_LEVELS.indexOf(hapticLevel)}>
-                  {([["off", tr("common.off")], ["light", tr("settings.light2")], ["medium", tr("settings.medium")], ["strong", tr("player.strong")]] as readonly [HapticLevel, string][]).map(([level, label]) => (
-                    <Button key={level} type="button" data-no-haptic aria-pressed={hapticLevel === level}
-                      onClick={() => {
-                        setHapticLevel(level);
-                        if (level !== "off") triggerHaptic("tap", level);
-                      }}>
-                      {label}
-                    </Button>
-                  ))}
-                </SegmentedControl>
-              </div>}
-              <div className="ios-settings-row flex-wrap">
-                <span className="ios-setting-icon"><IGlobe size={16} /></span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[14px] text-on">{tr("settings.language.title")}</div>
-                </div>
-                <SettingsOptionPicker
-                  ariaLabel={tr("settings.language.title")}
-                  activeIndex={locale === "en" ? 1 : 0}
-                  options={[
-                    { key: "zh-CN", label: "简体中文", active: locale === "zh-CN", onSelect: () => { if (locale !== "zh-CN") void setLocale("zh-CN"); } },
-                    { key: "en", label: "English", active: locale === "en", onSelect: () => { if (locale !== "en") void setLocale("en"); } },
-                  ]}
-                />
-              </div>
             </>
           ))}
-          {section("phSpareA", null, () => null)}
           {section("phSpareB", null, () => null)}
           {section("phSpareC", null, () => null)}
           {section("phSpareD", null, () => null)}
