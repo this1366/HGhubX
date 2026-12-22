@@ -22,6 +22,7 @@ static BOOL gBackgroundPlay = NO;
 static BOOL gMuted = NO;
 static BOOL gBuffering = NO;
 static BOOL gInBackground = NO;
+static CFAbsoluteTime gDidEnterBgAt = 0;
 static BOOL gResignedInForeground = NO;
 static BOOL gInterruptedWhilePlaying = NO;
 static BOOL gHostMaySelfInterrupt = NO;
@@ -490,6 +491,7 @@ static void hg_handle_did_enter_background(void) {
     uint64_t gen = 0;
     @synchronized(gMediaLock) {
         gInBackground = YES;
+        gDidEnterBgAt = CFAbsoluteTimeGetCurrent();
         gResignedInForeground = NO;
         gHostMaySelfInterrupt = NO;
         gAwaitingAudioStart = NO;
@@ -592,12 +594,15 @@ static void hg_handle_did_enter_background(void) {
 
 static void hg_handle_will_enter_foreground(void) {
     BOOL shouldEnsureActive = NO;
+    BOOL shouldEvictPools = NO;
     @synchronized(gMediaLock) {
+        CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+        shouldEvictPools = gInBackground && gDidEnterBgAt > 0 && (now - gDidEnterBgAt) >= 5.0;
+        gDidEnterBgAt = 0;
         gInBackground = NO;
         gBgTransitionGen += 1;
         gPauseDeactivateGen += 1;
         if (gSessionActive && gPlaying && !gMuted) {
-            CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
             gDesiredAudioMode = HGAudioModeExclusivePlayback;
             gAudioNeedsReassert = YES;
             gAudioModeEpoch += 1;
@@ -611,6 +616,9 @@ static void hg_handle_will_enter_foreground(void) {
         }
     }
     hg_end_background_task();
+    if (shouldEvictPools) {
+        hg_emit_action("foreground_resume");
+    }
     if (shouldEnsureActive) {
         hg_schedule_audio_session_sync();
     }

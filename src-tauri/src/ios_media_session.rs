@@ -20,13 +20,16 @@ extern "C" fn on_ios_media_action(raw: *const c_char) {
     if raw.is_null() {
         return;
     }
-    let Some(action) = (unsafe { CStr::from_ptr(raw) })
-        .to_str()
-        .ok()
-        .filter(|s| matches!(*s, "play" | "pause" | "bg_resume"))
-    else {
+    let Ok(action) = (unsafe { CStr::from_ptr(raw) }).to_str() else {
         return;
     };
+    if action == "foreground_resume" {
+        let _ = crate::net_pool::evict_pools_on_resume();
+        return;
+    }
+    if !matches!(action, "play" | "pause" | "bg_resume") {
+        return;
+    }
     if let Some(app) = MEDIA_APP.get() {
         let _ = app.emit("hg:media-action", serde_json::json!({ "action": action }));
     }

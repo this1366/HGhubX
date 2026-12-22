@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type Hls from "hls.js";
 import { isBackgroundSessionActive, registerVideoPlayWanted } from "./mediaSession";
+import { ensureForegroundTransportListener } from "./mediaTransport";
 import { isNativePipActive, subscribeNativePip } from "./nativePip";
 
 /** Delay before detaching HLS workers and hardware decoders while backgrounded without backgroundPlay/PiP. */
@@ -54,17 +55,32 @@ export function usePlaybackActivity(
   }, [active, backgroundPlay, bgActive]);
 
   useEffect(() => {
+    ensureForegroundTransportListener();
+  }, []);
+
+  useEffect(() => {
     if (!shouldBackgroundSuspend) {
       setBackgroundSuspended(false);
       return;
     }
+    const confirmMs = Math.min(400, Math.max(0, Math.floor(backgroundSuspendDelayMs / 2)));
+    let confirmTimer: number | undefined;
     const timer = window.setTimeout(() => {
       const v = videoRef.current;
       if (typeof document !== "undefined" && document.hidden && !latest.current.bgKeepAlive && !inPip(v)) {
-        setBackgroundSuspended(true);
+        confirmTimer = window.setTimeout(() => {
+          confirmTimer = undefined;
+          const curV = videoRef.current;
+          if (typeof document !== "undefined" && document.hidden && !latest.current.bgKeepAlive && !inPip(curV)) {
+            setBackgroundSuspended(true);
+          }
+        }, confirmMs);
       }
     }, backgroundSuspendDelayMs);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      if (confirmTimer !== undefined) window.clearTimeout(confirmTimer);
+    };
   }, [shouldBackgroundSuspend, backgroundSuspendDelayMs, videoRef]);
   const isBackgroundSuspended = backgroundSuspended && shouldBackgroundSuspend;
 
@@ -140,7 +156,8 @@ export function usePlaybackActivity(
     const v = videoRef.current;
     if (!v) return;
     const hls = hlsRef.current;
-    if (hls?.levels.length && !hls.loadingEnabled) {
+    const shouldLoad = wanted.current || !v.paused || v.seeking || v.readyState < 2;
+    if (shouldLoad && hls?.levels.length && !hls.loadingEnabled) {
       const target = v.currentTime > 0 ? v.currentTime : (hls.config.startPosition >= 0 ? hls.config.startPosition : -1);
       hls.startLoad(target);
     }

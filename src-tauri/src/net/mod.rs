@@ -68,7 +68,7 @@ static NEXT_REQUEST: AtomicU64 = AtomicU64::new(0);
 #[allow(unused_imports)]
 pub use client::{refresh_client, refresh_client_if_transport_changed, UA};
 pub(crate) use client::{
-    build_client, client_for_dns, get_with_dns, get_with_dns_headers, mark_public_dns,
+    build_client, clear_doh_client, client_for_dns, get_with_dns, mark_public_dns,
     prefers_public_dns, proxy_active, request_scope, ProxyRoute, RequestScope,
 };
 pub use crate::net_diag::{diagnose, proxy_state, test_proxy};

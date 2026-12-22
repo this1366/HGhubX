@@ -226,6 +226,17 @@ export function useFeedViewport({
   const episodes = curId !== undefined ? details[curId]?.episodes : undefined;
   const totalEpisodes = episodes?.length ?? 0;
   const currentEpisode = curId !== undefined ? epMap[curId] || 1 : 1;
+
+  /* 连续观看记忆：同一作品内切集 / 切清晰度 / 进出全屏沿用当前画面模式；
+     切换到不同作品（curId 变化）时复位为「适应」(contain)。 */
+  const lastFitResetIdRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (curId !== undefined && curId !== lastFitResetIdRef.current) {
+      setPortraitFit("contain");
+    }
+    lastFitResetIdRef.current = curId;
+  }, [curId]);
+
   const desktopEpisodeIndex = useMemo(
     () => isDesktop ? episodes?.findIndex((ep) => ep.ep_num === currentEpisode) ?? -1 : -1,
     [isDesktop, episodes, currentEpisode],
