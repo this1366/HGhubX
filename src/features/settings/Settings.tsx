@@ -496,6 +496,12 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     network: <ILink size={16} />,
     storage: <IBroom size={16} />,
     about: <IInfo size={16} />,
+    phGeneral: <IInfo size={16} />,
+    phSpareA: <IInfo size={16} />,
+    phSpareB: <IInfo size={16} />,
+    phSpareC: <IInfo size={16} />,
+    phSpareD: <IInfo size={16} />,
+    phSpareE: <IInfo size={16} />,
   };
 
   const isGroupVisible = (group: SettingGroup) => (
@@ -1265,6 +1271,12 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
             )}
           </>)}
           {section("about", null, () => null)}
+          {section("phGeneral", null, () => null)}
+          {section("phSpareA", null, () => null)}
+          {section("phSpareB", null, () => null)}
+          {section("phSpareC", null, () => null)}
+          {section("phSpareD", null, () => null)}
+          {section("phSpareE", null, () => null)}
               </>}
             </div>
           </div>

@@ -8,6 +8,12 @@ export const SETTING_GROUP_TITLES = {
   network: N_("settings.group.network"),
   storage: N_("settings.group.storage"),
   about: N_("settings.group.about"),
+  phGeneral: N_("settings.group.phGeneral"),
+  phSpareA: N_("settings.group.phSpareA"),
+  phSpareB: N_("settings.group.phSpareB"),
+  phSpareC: N_("settings.group.phSpareC"),
+  phSpareD: N_("settings.group.phSpareD"),
+  phSpareE: N_("settings.group.phSpareE"),
 } as const;
 
 export type SettingGroup = keyof typeof SETTING_GROUP_TITLES;
@@ -19,6 +25,12 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
   "network",
   "storage",
   "about",
+  "phGeneral",
+  "phSpareA",
+  "phSpareB",
+  "phSpareC",
+  "phSpareD",
+  "phSpareE",
 ];
 
 export type SettingsSearchEnv = {
@@ -143,6 +155,12 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
     ],
     raw: ["HGhubX"],
   },
+  phGeneral: { localized: [N_("settings.group.phGeneral")] },
+  phSpareA: { localized: [N_("settings.group.phSpareA")] },
+  phSpareB: { localized: [N_("settings.group.phSpareB")] },
+  phSpareC: { localized: [N_("settings.group.phSpareC")] },
+  phSpareD: { localized: [N_("settings.group.phSpareD")] },
+  phSpareE: { localized: [N_("settings.group.phSpareE")] },
 };
 
 export function availableSettingGroups(_env: Pick<SettingsSearchEnv, "isMobile">): SettingGroup[] {
