@@ -64,6 +64,13 @@ function IShield({ size = 16 }: { size?: number }) {
 }
 
 const CACHE_LIMIT_TIERS = [5120, 16384, 32768, 0] as const;
+/** 给可能较慢的后端 IPC（磁盘扫描/统计）加超时兜底：超时返回 undefined，避免卡住 UI 回填。 */
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  return Promise.race([
+    promise,
+    new Promise<undefined>((resolve) => { window.setTimeout(() => resolve(undefined), ms); }),
+  ]);
+}
 const DYNAMIC_COLOR_STYLE_GROUPS = [{
   options: DYNAMIC_COLOR_STYLES.map((style) => ({ value: style, label: style })),
 }] as const;
@@ -343,9 +350,9 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     });
   }, []);
   const readCache = useCallback(() =>
-    api.cacheStats().then((s) => { if (s && typeof s.usedBytes === "number") setCacheInfo(s); }).catch(() => {}),
+    withTimeout(api.cacheStats(), 2500).then((s) => { if (s && typeof s.usedBytes === "number") setCacheInfo(s); }).catch(() => {}),
   []);
-  const readCover = useCallback(() => coverCache.getStats().then(setCoverStats).catch(() => {}), []);
+  const readCover = useCallback(() => withTimeout(coverCache.getStats(), 2000).then((s) => { if (s) setCoverStats(s); }).catch(() => {}), []);
   // 订阅封面缓存变化：capture 写入/淘汰/清空后无需重进设置页即可实时更新计数。
   useEffect(() => coverCache.subscribeCoverChange(() => { void readCover(); }), [readCover]);
   const readCookies = useCallback(() =>
@@ -375,18 +382,16 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     ? cacheLimitRaw
     : (cacheLimitRaw === 0 ? 0 : (CACHE_LIMIT_TIERS.find((mb) => mb > 0 && mb >= cacheLimitRaw) ?? 0));
   const cacheUnlimited = cacheLimitMb === 0;
-  // Defer heavy section summary IPCs (disk cache scan, LAN peers, playback log) past first paint.
+  // 首屏只做轻量 IPC（配对数 / Cookie 摘要）；把磁盘缓存扫描、封面计数、日志初始化推迟到
+  // 真正展开「存储」组时按需触发，避免进页瞬间抢占 WebView 主线程造成白屏转圈。
   useEffect(() => {
     let cancelled = false;
     let timerId: number | undefined;
     let idleId: number | undefined;
     const run = () => {
       if (cancelled) return;
-      void initPlaybackLog();
       refreshPeers();
-      void readCache();
       void readCookies();
-      void readCover();
     };
     if (typeof window.requestIdleCallback === "function") {
       idleId = window.requestIdleCallback(run, { timeout: 220 });
@@ -400,7 +405,19 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
         window.cancelIdleCallback(idleId);
       }
     };
-  }, [refreshPeers, readCache, readCookies]);
+  }, [refreshPeers, readCookies]);
+  // 「存储」组进入/展开时才扫描体积/缓存/日志（带超时兜底），离开后不重复触发。
+  useEffect(() => {
+    if (!storageSubscribed) return;
+    let cancelled = false;
+    const timerId = window.setTimeout(() => {
+      if (cancelled) return;
+      void readCache();
+      void readCover();
+      void initPlaybackLog().then(() => refreshPlaybackLogStatus());
+    }, 0);
+    return () => { cancelled = true; window.clearTimeout(timerId); };
+  }, [storageSubscribed, readCache, readCover]);
   useEffect(() => {
     const onCookiesUpdated = () => { void readCookies(); };
     window.addEventListener("hg:source-cookies-updated", onCookiesUpdated);
