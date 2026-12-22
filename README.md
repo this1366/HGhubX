@@ -38,7 +38,7 @@ https://github.com/user-attachments/assets/26d91b0a-4b35-4c0f-bff6-7222ebc0e89e
 - **全端形态**：覆盖 Windows/macOS/Linux、Android/iOS（含 iPhone Duo 折叠屏自适应）/HarmonyOS，以及独立的 Android TV 遥控器大屏版。
 - **纯壳多源**：不内置任何在线源，支持 HGhubX v1 插件（QuickJS 沙箱 + Ed25519 验签）与 MacCMS/TVBox 订阅，支持局域网推源与跨端扫码同步。
 - **播放与多语言**：支持「画面增强」「微光效果」「平衡音量」、跳过片头片尾、自动续播与「OLED 防烧屏」；内置简中/繁中/英文，支持按需下载官方语言包。
-- **安全与可验证交付**：默认开启「严格安全模式」（DNS 固定、防内网穿透、逐跳重定向校验），支持代理与脱敏网络诊断；正式发布附带 `SHA256SUMS.txt` 与 SLSA 构建证明。
+- **安全与可验证交付**：默认关闭「严格安全模式」（可在设置中按需开启：DNS 固定、防内网穿透、逐跳重定向校验），支持代理与脱敏网络诊断；正式发布附带 `SHA256SUMS.txt` 与 SLSA 构建证明。
 
 ---
 
