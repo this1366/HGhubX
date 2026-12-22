@@ -326,7 +326,7 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
 
       <div style={{ padding: "4px 14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
         {/* 服务器地址：M3 filled field，去硬描边靠色阶分层 */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 4, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 14, padding: "8px 14px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 4, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 12, padding: "6px 12px" }} className="hg-wd-tight">
           <label className="text-[12px]" style={{ color: "var(--md-sys-color-on-surface-variant, #5F6368)" }}>{tr("webdav.serverUrl")}</label>
           <Input
             aria-label={tr("webdav.serverUrl")}
@@ -342,25 +342,8 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
           />
         </div>
 
-        {/* 远端目录 */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 4, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 14, padding: "8px 14px" }}>
-          <label className="text-[12px]" style={{ color: "var(--md-sys-color-on-surface-variant, #5F6368)" }}>{tr("webdav.remoteDir")}</label>
-          <Input
-            aria-label={tr("webdav.remoteDir")}
-            type="text"
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            placeholder="HGhubZ"
-            value={remoteDir}
-            disabled={disabled}
-            style={{ width: "100%", boxSizing: "border-box", background: "transparent", border: "none", boxShadow: "none" }}
-            onChange={(e) => setRemoteDir(e.target.value)}
-          />
-        </div>
-
         {/* 账号：右侧眼睛图标切换明文；M3 filled field 去硬描边 */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 4, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 14, padding: "8px 14px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 4, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 12, padding: "6px 12px" }} className="hg-wd-tight">
           <label className="text-[12px]" style={{ color: "var(--md-sys-color-on-surface-variant, #5F6368)" }}>{tr("webdav.username")}</label>
           <div style={{ position: "relative", width: "100%" }}>
             <Input
@@ -403,7 +386,7 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
         </div>
 
         {/* 密码：眼睛图标内嵌右侧；M3 filled field 去硬描边 */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 4, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 14, padding: "8px 14px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 4, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 12, padding: "6px 12px" }} className="hg-wd-tight">
           <label className="text-[12px]" style={{ color: "var(--md-sys-color-on-surface-variant, #5F6368)" }}>{tr("webdav.password")}</label>
           <div style={{ position: "relative", width: "100%" }}>
             <Input
@@ -516,7 +499,12 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
             避免“立即上传/恢复/保存/测试”四个按钮都渲染两份相同提示；
             反馈卡自动消失后仍由本行保留上一次结果结论（“最近同步”时间在 header，不重复）。 */}
         {!feedback && statusText ? (
-          <div style={{ marginTop: 4, fontSize: 12, color: "var(--md-sys-color-on-surface-variant, #5F6368)", textAlign: "left" }}>{statusText}</div>
+          <div style={{ marginTop: 4, display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "2px 12px", fontSize: 12, color: "var(--md-sys-color-on-surface-variant, #5F6368)", textAlign: "left" }}>
+            {baseUrl.trim() && lastSyncAt > 0 && (
+              <span style={{ flex: "0 0 auto", whiteSpace: "nowrap" }}>{`${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)}`}</span>
+            )}
+            <span style={{ minWidth: 0, wordBreak: "break-word" }}>{statusText}</span>
+          </div>
         ) : null}
         {/* ③：后台自动同步非阻断状态徽标（仅在已配地址且开启自动同步时显示） */}
         {autoSyncOn && baseUrl.trim() ? (

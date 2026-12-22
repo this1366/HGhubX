@@ -264,7 +264,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     }
     if (lanOpen) {
       setLanOpen(false);
-      setActiveGroup("network");
+      setActiveGroup("phSpareB");
     }
     if (contentOpen) {
       setContentOpen(false);
@@ -975,9 +975,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
             )}
           </>))}
 
-          {section("network", networkSummary, () => <>
-          </>)}
-
           {section("storage", storageSummary, () => <>
             {isAndroid && (
               <Suspense fallback={null}>
@@ -1256,6 +1253,25 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
           ))}
           {section("phSpareB", null, () => (
             <>
+            {phSpareBGroupVisited && (wideDesktop ? (
+              <Suspense fallback={<div className="flex justify-center py-8"><Loader className="w-6 h-6" /></div>}>
+                <LanInterconnect
+                  embedded
+                  open={phSpareBVisible}
+                  onClose={refreshPeers}
+                  onSourcesChanged={refreshPeers}
+                />
+              </Suspense>
+            ) : (
+              <Button onClick={() => setLanOpen(true)} className="ios-settings-row text-left pressable">
+                <span className="ios-setting-icon"><LanInterconnectIcon size={16} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[14px] text-on">{tr("lan.title")}</div>
+                  {pairedCount > 0 && <div className="text-[12px] text-mut">{tr("settings.paired", pairedCount)}</div>}
+                </div>
+                <IChevR size={15} className="text-mut" />
+              </Button>
+            ))}
             <div className={`ios-settings-row hg-compact-strict${isAndroid ? " strict-security-row" : ""}`}>
               <span className="ios-setting-icon"><ILockF size={15} /></span>
               <div className="flex-1 min-w-0">
@@ -1277,25 +1293,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                 label={tr("settings.strictSecurityMode")}
               />
             </div>
-            {phSpareBGroupVisited && (wideDesktop ? (
-              <Suspense fallback={<div className="flex justify-center py-8"><Loader className="w-6 h-6" /></div>}>
-                <LanInterconnect
-                  embedded
-                  open={phSpareBVisible}
-                  onClose={refreshPeers}
-                  onSourcesChanged={refreshPeers}
-                />
-              </Suspense>
-            ) : (
-              <Button onClick={() => setLanOpen(true)} className="ios-settings-row text-left pressable">
-                <span className="ios-setting-icon"><LanInterconnectIcon size={16} /></span>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[14px] text-on">{tr("lan.title")}</div>
-                  {pairedCount > 0 && <div className="text-[12px] text-mut">{tr("settings.paired", pairedCount)}</div>}
-                </div>
-                <IChevR size={15} className="text-mut" />
-              </Button>
-            ))}
             </>
           ))}
           {section("phSpareC", null, () => null)}

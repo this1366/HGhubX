@@ -91,7 +91,7 @@ export function readPublicConfig(): WebDavPublicConfig {
     const p = raw ? (JSON.parse(raw) as Partial<WebDavPublicConfig>) : {};
     return {
       baseUrl: typeof p.baseUrl === "string" ? p.baseUrl : "",
-      remoteDir: typeof p.remoteDir === "string" ? p.remoteDir : "HGhubZ",
+      remoteDir: typeof p.remoteDir === "string" && p.remoteDir.trim() ? p.remoteDir.trim() : "HGhubZ",
       allowInvalidCerts: typeof p.allowInvalidCerts === "boolean" ? p.allowInvalidCerts : true,
       autoSync: typeof p.autoSync === "boolean" ? p.autoSync : false,
       syncHistory: typeof p.syncHistory === "boolean" ? p.syncHistory : true,
