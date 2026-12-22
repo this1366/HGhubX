@@ -1,4 +1,5 @@
 import { Button, Form, Input, SegmentedControl, Surface } from "../../shared/ui/ios/controls";
+import { buildCardOpenPage } from "../../shared/model/cardOpen";
 import { Loader } from "../../shared/ui/ios/effects";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, fmt, isMobile } from "../../shared/api/api";
@@ -397,7 +398,7 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
             <section aria-label={tr("search.searchResults")} aria-busy={loading}>
               {result && count > 0 ? <>
                 {result.kind === "video" ? (
-                  <Masonry videos={items} scopeKey={JSON.stringify([submitted, tab, result.keyword, result.kind])} wide={wide} onOpen={(v, visible) => push({ kind: "feed", videoIds: visible.map((x) => x.id), index: visible.findIndex((x) => x.id === v.id), title: tr("common.searchWithValue", result.keyword) })} />
+                  <Masonry videos={items} scopeKey={JSON.stringify([submitted, tab, result.keyword, result.kind])} wide={wide} onOpen={(v, visible) => push(buildCardOpenPage(v, visible, tr("common.searchWithValue", result.keyword)))} />
                 ) : (
                   <FilteredContent items={posts} scopeKey={JSON.stringify([submitted, tab, result.keyword, result.kind])}>{visible => (
                     <VirtualMediaGrid

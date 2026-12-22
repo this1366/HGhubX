@@ -2486,6 +2486,11 @@
     "webdav.errUnauthorized": "Unauthorized (401): wrong username or app password",
     "webdav.errForbidden": "Forbidden (403): make sure the remote folder exists and is writable (for Nutstore, create the folder on the web first and use an app password), or retry later",
     "webdav.errRateLimit": "Too many requests (429), please retry later",
-    "webdav.secureUnavailable": "Secure storage is unavailable on this device; Android only"
+    "webdav.secureUnavailable": "Secure storage is unavailable on this device; Android only",
+    "source.archive": "Archive",
+    "source.archived": "Archived",
+    "source.archivedSource": "Archived; hidden from quick switcher by default",
+    "source.unarchive": "Unarchive",
+    "source.unarchivedSource": "Unarchived"
   }
 }

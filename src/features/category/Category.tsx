@@ -1,4 +1,5 @@
 import { Button } from "../../shared/ui/ios/controls";
+import { buildCardOpenPage } from "../../shared/model/cardOpen";
 import { Loader } from "../../shared/ui/ios/effects";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api, catalogSortDefaultKey, fmt, isMobile, type CatalogPreview, type CatalogSort } from "../../shared/api/api";
@@ -1081,7 +1082,7 @@ export function ChannelPage({ cate, name, onBack, wide, sorts }: {
         )}
         {visibleItems.length ? (
           <div inert={replacing || undefined} className={replacing ? "opacity-60" : undefined}>
-            <Masonry videos={visibleItems} scopeKey={`${filterKey(serverSort, orderSort, metricSort)}:${metricDirection}`} wide={wide} onOpen={(v, visible) => { if (!replacing) push({ kind: "feed", videoIds: visible.map((x) => x.id), index: visible.findIndex((x) => x.id === v.id), title: name }); }} />
+            <Masonry videos={visibleItems} scopeKey={`${filterKey(serverSort, orderSort, metricSort)}:${metricDirection}`} wide={wide} onOpen={(v, visible) => { if (!replacing) push(buildCardOpenPage(v, visible, name)); }} />
           </div>
         ) : err ? (
           <Empty icon={<ChannelGlyph size={26} />} title={tr("common.loadFailed")} sub={err} action={tr("common.retry")} onAction={() => void (metricSort === "default" ? loadMore(true, serverSort, orderSort, true) : loadMetricPages(metricSort))}>

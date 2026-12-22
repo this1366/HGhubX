@@ -2486,6 +2486,11 @@
     "webdav.errUnauthorized": "认证失败（401）：用户名或应用密码不正确",
     "webdav.errForbidden": "无访问权限（403）：请确认远端目录已存在且有写权限（坚果云需先在网页端建好该目录并使用应用密码），或稍后重试",
     "webdav.errRateLimit": "请求过于频繁（429），请稍后再试",
-    "webdav.secureUnavailable": "当前设备不支持安全存储，仅 Android 端可用"
+    "webdav.secureUnavailable": "当前设备不支持安全存储，仅 Android 端可用",
+    "source.archive": "归档",
+    "source.archived": "已归档",
+    "source.archivedSource": "已归档，默认不在快切器中显示",
+    "source.unarchive": "取消归档",
+    "source.unarchivedSource": "已取消归档"
   }
 }

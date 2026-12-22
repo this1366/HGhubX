@@ -2,6 +2,8 @@ export type Author = { id: number; name: string; avatar?: string; followers?: nu
 
 export type VideoCard = {
   id: number;
+  /** Optional content kind: defaults to `"video"`; `"post"` renders as a post card and opens PostDetail. */
+  kind?: "video" | "post";
   title: string;
   cover: string;
   cover_fallbacks?: string[];

@@ -1,4 +1,5 @@
 import { Button, Surface } from "../../shared/ui/ios/controls";
+import { buildCardOpenPage } from "../../shared/model/cardOpen";
 import { Loader } from "../../shared/ui/ios/effects";
 import { memo, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { api, catalogSortDefaultKey, fmt, isMobile } from "../../shared/api/api";
@@ -384,7 +385,7 @@ export function TopicPage({ slug, name, onBack, wide }: { slug: string; name: st
             <ErrorRecoveryActions variant="surface" error={error} onRetry={() => void load(1, true)} className="mt-3" />
           </Empty>
         ) : videos.length ? (
-          <Masonry videos={videos} scopeKey={slug} wide={wide} onOpen={(v, visible) => push({ kind: "feed", videoIds: visible.map((x) => x.id), index: visible.findIndex((x) => x.id === v.id), title: topic?.title || name })} />
+          <Masonry videos={videos} scopeKey={slug} wide={wide} onOpen={(v, visible) => push(buildCardOpenPage(v, visible, topic?.title || name))} />
         ) : (
           <Empty icon={<TopicIcon size={26} />} title={tr("category.noContent")} action={tr("common.refresh")} onAction={() => void load(1, true)} />
         )}
@@ -1126,7 +1127,7 @@ export function TagPage({ tag, name, onBack, wide }: { tag: string; name: string
             <VideoSortMenu className="ml-auto" value={metricSort} direction={metricDirection} onChange={changeMetricSort}
               serverOptions={hasListSorts ? listSorts : undefined} serverValue={orderSort} onServerChange={changeOrderSort} />
           </div>
-          <Masonry videos={visibleVideos} scopeKey={`tag-video:${tag}:${metricSort}:${metricDirection}:${workStatus}${hasListSorts ? `:${orderSort}` : ""}`} wide={wide} onOpen={(v, visible) => push({ kind: "feed", videoIds: visible.map(x => x.id), index: visible.findIndex(x => x.id === v.id), title: name })} />
+          <Masonry videos={visibleVideos} scopeKey={`tag-video:${tag}:${metricSort}:${metricDirection}:${workStatus}${hasListSorts ? `:${orderSort}` : ""}`} wide={wide} onOpen={(v, visible) => push(buildCardOpenPage(v, visible, name))} />
         </section>}
         <div ref={videoSentinel} className="h-2" aria-hidden="true" />
         {videoErr && visibleVideos.length > 0 && <div role="status" className="flex flex-wrap items-center justify-center gap-2 py-2 text-[12px] text-mut"><span>{tr("discover.failedToLoadVideosWithValue", videoErr)}</span><Button onClick={() => void (localPaging ? loadAllVideos() : load("video", videoPage + 1))} className="px-3 text-primary">{tr("common.retry")}</Button></div>}

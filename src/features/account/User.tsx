@@ -1,4 +1,5 @@
 import { Button, Surface } from "../../shared/ui/ios/controls";
+import { buildCardOpenPage } from "../../shared/model/cardOpen";
 import { Loader } from "../../shared/ui/ios/effects";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, fmt } from "../../shared/api/api";
@@ -182,7 +183,7 @@ function FollowingContent({ onBack, wide }: { onBack: () => void; wide: boolean 
           )
           : state.items.length ? <>
             {followSlice.length > 0 && <h2 className="mb-2.5 text-[14px] font-bold text-on">{tr("account.latestUpdates")}</h2>}
-            <Masonry videos={state.items} scopeKey={`following:${accountScope}`} wide={wide} onOpen={(video, visible) => push({ kind: "feed", videoIds: visible.map(item => item.id), index: visible.findIndex(item => item.id === video.id), title: tr("account.following") })} />
+            <Masonry videos={state.items} scopeKey={`following:${accountScope}`} wide={wide} onOpen={(video, visible) => push(buildCardOpenPage(video, visible, tr("account.following")))} />
           </>
           : follows.length > 0 ? <Empty icon={<IGrid size={26} />} title={tr("account.followedCreatorsHaventPostedNewContent")} sub={tr("account.tapAnAvatarAboveToView")} action={tr("account.browseCategories")} onAction={() => setTab("category")} />
           : <Empty icon={<IGrid size={26} />} title={tr("account.noFollowedCreatorsYet")} sub={tr("account.discoverWorksInCategoriesAndFollow")} action={tr("account.browseCategories")} onAction={() => setTab("category")} />}
@@ -451,7 +452,7 @@ function UserContent({ id, name, onBack, wide }: { id: number; name?: string; on
             <ErrorRecoveryActions variant="surface" error={worksError} onRetry={() => void (needsAllWorks ? loadAllWorks() : forceReloadWorks())} className="mt-3" />
           </Empty>
         )
-        : visibleWorks.length ? <Masonry videos={visibleWorks} scopeKey={`user-works:${id}:${metricSort}:${metricDirection}:${workStatus}`} wide={wide} onOpen={(v, visible) => push({ kind: "feed", videoIds: visible.map(x => x.id), index: visible.findIndex(x => x.id === v.id), title: profile?.nickname || name || tr("account.userWorks") })} />
+        : visibleWorks.length ? <Masonry videos={visibleWorks} scopeKey={`user-works:${id}:${metricSort}:${metricDirection}:${workStatus}`} wide={wide} onOpen={(v, visible) => push(buildCardOpenPage(v, visible, profile?.nickname || name || tr("account.userWorks")))} />
         : <Empty icon={<IGrid size={26} />} title={tr("account.noWorksYet")}
           action={workStatus !== "all" ? tr("common.clearFilter") : tr("common.refresh")}
           onAction={() => {

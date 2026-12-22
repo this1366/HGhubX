@@ -99,8 +99,8 @@ export interface SourceManifest {
     /** 可选封面比例提示：默认 "auto"（客户端按实际加载封面自动识别并缓存）；也可显式声明 "portrait"（3:4）、"landscape"（16:9）或 "square"（1:1）。 */
     coverAspect?: SourceCoverAspect;
   };
-  /** List sort options (`sorts` for channel/tag menus, `authorSorts` for author directory; see `catalogSortDefaultKey`). */
-  catalog?: { shortcuts?: CatalogShortcut[]; channels?: CatalogChannel[]; sorts?: CatalogSort[]; authorSorts?: CatalogSort[] };
+  /** List sort options (`sorts` for channel/tag/author-profile/topic menus; see `catalogSortDefaultKey`). `authorSorts` is deprecated: still parsed, no longer rendered. */
+  catalog?: { shortcuts?: CatalogShortcut[]; channels?: CatalogChannel[]; sorts?: CatalogSort[]; /** @deprecated Parsed for compatibility only; the authors directory no longer renders server sorts. */ authorSorts?: CatalogSort[] };
   links?: { videoIdPathPattern?: string };
   account?: SourceAccountConfig;
 }
@@ -174,8 +174,9 @@ export interface SourceCapabilities {
   home?: boolean;
   search: true;
   catalog?: { categories?: boolean; topics?: boolean; tags?: boolean; rankings?: boolean; authors?: boolean };
-  detail: { episodes: true; related?: boolean; comments?: boolean };
-  /** 声明任意 network origin 的包至少要支持 hls、mp4 之一；qualities 表示源会返回动态多档画质列表；subtitles 为保留字段，当前暂未启用。 */
+  /** 在线视频源须启用 `detail.episodes: true` 与至少一种播放格式；纯图文源只需 `search: true` 与 `posts: true`，无需伪造 `detail.episodes` 或 `playback`。 */
+  detail?: { episodes?: boolean; related?: boolean; comments?: boolean };
+  /** 联网视频源至少要支持 hls、mp4 之一；纯图文源可省略或全置 false；qualities 表示源会返回动态多档画质列表；subtitles 为保留字段，当前暂未启用。 */
   playback?: { hls?: boolean; mp4?: boolean; subtitles?: boolean; qualities?: boolean };
   posts?: boolean;
   account?: boolean;
@@ -581,6 +582,8 @@ export interface SourceAuthor {
 }
 export interface SourceVideoCard {
   id: SourceId;
+  /** 可选内容类型：缺省为 `"video"`；设为 `"post"` 时须同时开启 `capabilities.posts: true` 并实现 `post({ id })`。在搜索与列表（频道、专题、标签、关注、作者作品、相关推荐）中会渲染为帖子卡片并直接打开图文详情，按 `kind:id` 独立去重且不会混入视频滑动 Feed；竖屏全屏 `home()` 会自动跳过 `"post"` 条目。 */
+  kind?: "video" | "post";
   title: string;
   cover: string;
   /** 主封面加载失败时客户端按序尝试的备选 HTTPS 封面地址。 */
@@ -820,7 +823,7 @@ export interface SourcePost {
 }
 export interface SourceSearchRequest extends SourcePageRequest {
   q: string;
-  /** 省略或为 null 时搜索视频。 */
+  /** 省略或为 null 时搜索视频；纯图文源默认传入 `"post"`；混合站可在 `"video"` 结果条目中标注 `kind: "post"` 以直开图文详情。 */
   kind?: "video" | "post" | null;
 }
 export interface SourceSearchResult<T> extends SourcePage<T> { keyword: string }
@@ -997,7 +1000,8 @@ export interface SourcePlugin {
   init?: SourceMethod<NoInput, WriteResult>;
   home?: SourceMethod<SourcePageRequest, SourcePage<SourceVideoCard>>;
   search: SourceMethod<SourceSearchRequest, SourceSearchResult<SourceVideoCard> | SourceSearchResult<SourcePost>>;
-  detail: SourceMethod<ById, SourceVideoDetail>;
+  /** 在线视频源必选；纯图文源可省略（改为实现 `post({ id })`）。 */
+  detail?: SourceMethod<ById, SourceVideoDetail>;
   playback?: SourceMethod<ByEpisode, SourcePlayback>;
 
   category?: SourceMethod<CategoryRequest, SourcePage<SourceVideoCard>>;
@@ -1005,7 +1009,8 @@ export interface SourcePlugin {
   categories?: SourceMethod<NoInput, SourceItems<SourceCategory> & { supported?: boolean }>;
   originalVideos?: SourceMethod<CategoryRequest, SourcePage<SourceVideoCard>>;
   topics?: SourceMethod<NoInput, SourceItems<SourceTopic>>;
-  topic?: SourceMethod<SourcePageRequest & { slug: string }, SourceTopicDetail>;
+  /** 声明顶层 catalog.sorts 时传入当前选中的排序 key（含默认项）；未声明时省略 sort。 */
+  topic?: SourceMethod<SourcePageRequest & { slug: string; sort?: string }, SourceTopicDetail>;
   tags?: SourceMethod<NoInput, { categories: SourceTagGroup[] }>;
   hotTags?: SourceMethod<NoInput, SourceItems<{ name: string; slug: string }>>;
   /** 标准版「全部标签」页传入的 tag 为 SourceTag.name（显示名），而非 id 或 slug；声明顶层 catalog.sorts 时 sort 可为其中任一 key。 */
@@ -1024,11 +1029,11 @@ export interface SourcePlugin {
   postTag?: SourceMethod<SourcePageRequest & { tag: string }, SourcePage<SourcePost>>;
   postComments?: SourceMethod<ById & SourcePageRequest, Omit<SourceCommentPage, "ep"> & { ep?: number }>;
 
-  /** 声明顶层 catalog.authorSorts 时传入当前选中的排序 key；未声明或搜索页预览入口省略 sort。 */
-  popularAuthors?: SourceMethod<SourcePageRequest & { sort?: string | null }, SourceItems<SourceDirectoryAuthor> & { pagination?: SourcePagination; supported?: boolean }>;
+  popularAuthors?: SourceMethod<SourcePageRequest, SourceItems<SourceDirectoryAuthor> & { pagination?: SourcePagination; supported?: boolean }>;
   user?: SourceMethod<ById, SourceUser>;
   userStats?: SourceMethod<ById, { user_id: SourceId; like_count: number; following: number; followers: number; video_count: number; post_count: number }>;
-  userVideos?: SourceMethod<ById & SourcePageRequest, SourcePage<SourceVideoCard>>;
+  /** 声明顶层 catalog.sorts 时传入当前选中的排序 key（含默认项）；未声明时省略 sort。 */
+  userVideos?: SourceMethod<ById & SourcePageRequest & { sort?: string }, SourcePage<SourceVideoCard>>;
   following?: SourceMethod<SourcePageRequest, SourcePage<SourceVideoCard>>;
 
   login?: SourceMethod<SourceAuthSubmitInput, SourceLoginResult>;
