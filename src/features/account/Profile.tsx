@@ -22,7 +22,6 @@ import { Avatar, ConfirmDialog, Empty, Img, Modal, PosterGridSkeleton, Sheet } f
 import { ActiveSourcePill } from "../../shared/ui/ActiveSourcePill";
 import { LocalSearchInput } from "../../shared/ui/LocalSearchInput";
 import { ScrollEdgeButtons } from "../../shared/ui/ScrollEdgeButtons";
-import AppUpdateDot from "../../shared/ui/AppUpdateDot";
 import { MediaCard, VirtualMediaGrid } from "../../shared/ui/cards";
 import type { CornerBadge } from "../../shared/ui/cards";
 import { computeGlobalLibrary, type GlobalEntry } from "./globalLibrary";
@@ -84,7 +83,6 @@ export default function Profile({ wide, active = true }: { wide: boolean; active
 }
 
 function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
-  const updateDescription = useId();
   const { blockReason } = useContentPreferences();
   const {
     user, setLoginOpen, logout, favs, favSet, postFavs, favEpCounts,
@@ -1902,9 +1900,9 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
                 className="ios-icon-button ios-profile-heading-icon">
                 <IScan size={18} strokeWidth={1.8} />
               </Button>
-              <Button onClick={() => push({ kind: "settings" })} aria-label={tr("nav.settings")} aria-describedby={updateDescription}
+              <Button onClick={() => push({ kind: "settings" })} aria-label={tr("nav.settings")}
                 className="ios-icon-button ios-profile-heading-icon">
-                <span className="relative inline-flex"><ISettingsF size={18} /><AppUpdateDot descriptionId={updateDescription} /></span>
+                <ISettingsF size={18} />
               </Button>
             </div>
           </>

@@ -16,7 +16,6 @@ import { LanInterconnectIcon } from "./lan/lanIcons";
 import ContentPreferencesSettings from "./ContentPreferencesSettings";
 import SettingsSection from "./SettingsSection";
 import SettingsDisclosure from "./SettingsDisclosure";
-import AboutView from "./AboutView";
 import { useAppUpdate } from "../../shared/model/appUpdater";
 import { USAGE_AGREEMENT_VERSION } from "../../shared/storage/usageAgreement";
 import { autoLineEnabled, setAutoLine } from "../../shared/network/autoLine";
@@ -187,7 +186,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     ...(canCategory ? [["category", tr("nav.categories")] as const] : []),
     ["profile", tr("nav.profile")] as const,
   ]);
-  const [about, setAbout] = useState(false);
   const [agreementOpen, setAgreementOpen] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
   const [cookieManagerOpen, setCookieManagerOpen] = useState(false);
@@ -456,7 +454,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     ? `${playbackLog.enabled ? tr("settings.detailedLogsOn") : tr("settings.basicLogsOnly")} · ${formatLogSize(playbackLog.usedBytes)}`
     : (playbackLog.enabled ? tr("settings.detailedLogsOn") : tr("settings.basicLogsOnly"));
   const storageSummary = playbackLog.enabled ? `${dataSummary} · ${tr("settings.detailedLogsOn")}` : dataSummary;
-  const aboutSummary = appUpdate?.has_update ? tr("common.newVersionV", appUpdate.latest) : `v${APP_VERSION}`;
   const handleToggleAutoLine = useCallback((on: boolean) => {
     void setAutoLine(on).catch(() => toast(tr("settings.failedToPauseAutoLineSelection"), "info"));
     setAutoLineOn(on);
@@ -473,12 +470,12 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
         sources: sourceSummary,
         network: networkSummary,
         storage: `${storageSummary} ${diagSummary}`,
-        about: aboutSummary,
+        about: "",
       },
     ),
     [
       normalizedSearch, locale, capabilities.lines, hasPictureEnhance, hasAmbientGlow, hasBalanceVolume, androidUiStyleSupported, dynamicColorSupported, hasAutoPip,
-      generalSummary, playbackSummary, contentSummary, sourceSummary, networkSummary, storageSummary, diagSummary, aboutSummary,
+      generalSummary, playbackSummary, contentSummary, sourceSummary, networkSummary, storageSummary, diagSummary,
     ],
   );
   const visibleGroupSet = useMemo(() => new Set(visibleGroups), [visibleGroups]);
@@ -1267,16 +1264,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               </Suspense>
             )}
           </>)}
-          {section("about", aboutSummary, () => (
-            <Button onClick={() => setAbout(true)} className="ios-settings-row text-left pressable">
-              <span className="ios-setting-icon"><IInfo size={16} /></span>
-              <div className="flex-1">
-                <div className="text-[14px] text-on">{tr("settings.aboutHghubx")}</div>
-                <div className="text-[12px] text-mut">{tr("settings.versionNonCommercialUseOnly", APP_VERSION)}</div>
-              </div>
-              <IChevR size={15} className="text-mut" />
-            </Button>
-          ))}
+          {section("about", null, () => null)}
               </>}
             </div>
           </div>
@@ -1287,7 +1275,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
       <ScrollEdgeButtons
         target={scrollRef}
         inset="page"
-        active={!covered && !about && !agreementOpen && !clearOpen && !clearLogOpen && !cookieManagerOpen && !lineOpen && !sourceOpen && !lanOpen && !contentOpen && diagReport === null}
+        active={!covered && !agreementOpen && !clearOpen && !clearLogOpen && !cookieManagerOpen && !lineOpen && !sourceOpen && !lanOpen && !contentOpen && diagReport === null}
       />
 
       {cookieManagerOpen && (
@@ -1371,13 +1359,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
           </div>
         </div>
       </Modal>
-
-      <AboutView
-        open={about}
-        onClose={() => setAbout(false)}
-        onOpenAgreement={() => setAgreementOpen(true)}
-        wide={wide}
-      />
 
       <ConfirmDialog
         open={clearOpen}

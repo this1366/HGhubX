@@ -1,7 +1,7 @@
 import { LiquidIndicator, Loader } from "../shared/ui/ios/effects";
 import { Button } from "../shared/ui/ios/controls";
 import { useHideNavLabels } from "../shared/lib/navLabels";
-import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useAccount, useLoginModal, useNavigation, useNavigationActions, useNavigationStack, usePlaybackChrome, usePreferences, useSourceState, useToast, type Page, type Tab } from "../shared/model/store";
 import { PageCoveredContext } from "../shared/model/pageVisibility";
 import {
@@ -55,7 +55,6 @@ import { tracePlayback } from "../shared/diagnostics/playbackDiagnostics";
 import { IGrid, IGridF, IHome, IHomeF, ISearch, ISearchF, IUser, IUserF } from "../shared/ui/icons";
 import { useAndroidMd3Enabled } from "../shared/lib/dynamicColor";
 import { isNativePipActive, subscribeNativePip } from "../features/playback/nativePip";
-import AppUpdateDot from "../shared/ui/AppUpdateDot";
 import { useAppUpdate, useAppUpdateDialog, useAppUpdatePromptVisible } from "../shared/model/appUpdater";
 import { formatUserError } from "../shared/api/errorFormat";
 import { N_, tr, useLocale } from "../shared/i18n";
@@ -198,7 +197,6 @@ const TabBar = memo(function TabBar({ swipe, homeIdle, duoEdge = "bottom", navRa
   navRail?: boolean;
   onOpenSourceSwitcher?: () => void;
 }) {
-  const updateDescription = useId();
   const { tab, setTab } = useNavigation();
   const availableTabs = useAvailableTabs();
   const allItems = [
@@ -494,7 +492,6 @@ const TabBar = memo(function TabBar({ swipe, homeIdle, duoEdge = "bottom", navRa
           return <Button key={key} className="ios-mobile-nav-item"
             data-preview={dragState.active && isHighlighted ? "true" : undefined}
             data-md3-ripple-for={md3 ? "md3-nav-indicator" : undefined}
-            aria-describedby={key === "profile" ? updateDescription : undefined}
             {...(isHome ? homeLongPress.bind : {})}
             onClick={(event) => {
               if (isHome && homeLongPress.consumeSuppressedClick(event)) return;
@@ -519,14 +516,7 @@ const TabBar = memo(function TabBar({ swipe, homeIdle, duoEdge = "bottom", navRa
             aria-current={tab === key ? "page" : undefined}>
             <i className="md3-nav-indicator relative inline-flex items-center justify-center not-italic"
               data-md3-ripple={md3 ? "1" : undefined}>
-              {key === "profile" ? (
-                <span className="relative inline-flex">
-                  <Glyph size={iconSize} />
-                  <AppUpdateDot descriptionId={updateDescription} />
-                </span>
-              ) : (
                 <Glyph size={iconSize} />
-              )}
             </i>
             {!hideNavLabels && <span className="md3-nav-label">{label}</span>}
           </Button>;

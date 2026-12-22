@@ -1741,7 +1741,6 @@
     "settings.useHevcWhenAvailableAndAutomatically": "Prefer high-definition streams when available, falling back automatically on error",
     "settings.usingOf": "Using {0} of {1}",
     "settings.usingUnlimited": "Using {0} · Unlimited",
-    "settings.versionNonCommercialUseOnly": "Version {0} · Non-commercial use only",
     "settings.versionPlatformActiveLineAndPlayback": "Version, platform, active line, and playback errors are always logged; enabling this adds scrub and buffer details",
     "settings.vibrationStrengthForButtonTapsAnd": "Vibration strength for button taps and gestures",
     "shared.accountIdentityMismatchPleaseSignIn": "Account identity mismatch; please sign in again",

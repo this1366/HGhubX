@@ -1741,7 +1741,6 @@
     "settings.useHevcWhenAvailableAndAutomatically": "可用時優先播放高畫質，異常時自動切回標準畫質",
     "settings.usingOf": "目前佔用 {0} / {1}",
     "settings.usingUnlimited": "目前佔用 {0} · 無上限",
-    "settings.versionNonCommercialUseOnly": "版本 {0} · 僅限非商業使用",
     "settings.versionPlatformActiveLineAndPlayback": "版本、平臺、當前線路和播放失敗原因始終記錄；開關只額外記錄拖動與緩衝細節",
     "settings.vibrationStrengthForButtonTapsAnd": "點擊按鍵與手勢操作時的觸感回饋強度",
     "shared.accountIdentityMismatchPleaseSignIn": "賬號資料身份不匹配，請重新登入",

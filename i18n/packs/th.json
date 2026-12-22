@@ -1623,7 +1623,6 @@
     "settings.useHevcWhenAvailableAndAutomatically": "เลือกเล่นความคมชัด HD เป็นอันดับแรกเมื่อรองรับ และสลับกลับเป็นมาตรฐานอัตโนมัติหากเกิดข้อผิดพลาด",
     "settings.usingOf": "ใช้ไปแล้ว {0} / {1}",
     "settings.usingUnlimited": "ใช้ไปแล้ว {0} · ไม่จำกัด",
-    "settings.versionNonCommercialUseOnly": "เวอร์ชัน {0} · สำหรับใช้ที่ไม่ใช่เชิงพาณิชย์เท่านั้น",
     "settings.versionPlatformActiveLineAndPlayback": "ระบบจะบันทึกเวอร์ชัน แพลตฟอร์ม เส้นทางที่ใช้งาน และข้อผิดพลาดในการเล่นเสมอ เมื่อเปิดใช้ จะบันทึกรายละเอียดการเลื่อนตำแหน่งและบัฟเฟอร์เพิ่มเติม",
     "settings.vibrationStrengthForButtonTapsAnd": "ระดับแรงสั่นเมื่อแตะปุ่มหรือใช้ท่าทาง",
     "shared.accountIdentityMismatchPleaseSignIn": "ข้อมูลบัญชีไม่ตรงกัน โปรดเข้าสู่ระบบอีกครั้ง",
