@@ -8,6 +8,8 @@ import { Empty, PosterGridSkeleton } from "../../shared/ui/ui";
 import { MediaCard } from "../../shared/ui/cards";
 import { VirtualMediaGrid } from "../../shared/ui/VirtualMediaGrid";
 import { useNavigationActions, useSourceState } from "../../shared/model/store";
+import { useSourceOrganization } from "../../shared/model/useSourceOrganization";
+import { organizationEntry } from "../../shared/model/sourceOrganization";
 import { ISearch } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 
@@ -45,8 +47,9 @@ type Aggregated = {
   sources: { id: string; name: string; card: AggregateVideoCard }[];
 };
 
-export function useAggregateSearch(keyword: string, active: boolean) {
+export function useAggregateSearch(keyword: string, active: boolean, sourceIds?: readonly string[] | null) {
   const { sourceState } = useSourceState();
+  const organization = useSourceOrganization();
   const [debounced, setDebounced] = useState("");
   const [merged, setMerged] = useState<Record<string, Aggregated>>({});
   const [order, setOrder] = useState<string[]>([]);
@@ -54,11 +57,16 @@ export function useAggregateSearch(keyword: string, active: boolean) {
   const [running, setRunning] = useState(false);
   const seqRef = useRef(0);
 
-  // 源列表：已安装且声明 search 的源（聚合只读，不要求激活）。
+  // 源列表：已安装、声明 search 且未归档的源；若给定 sourceIds（分组）则限定到该集合并复用同一并发/超时/退避。
   const searchSources = useMemo<InstalledSourceSummary[]>(() => {
     if (!sourceState || sourceState === "unsupported") return [];
-    return sourceState.sources.filter((s) => s.capabilities.search);
-  }, [sourceState]);
+    const base = sourceState.sources.filter((s) => s.capabilities.search && !organizationEntry(organization, s.id).archived);
+    if (!sourceIds) return base;
+    const allow = new Set(sourceIds);
+    const scoped = base.filter((s) => allow.has(s.id));
+    // 分组失效（组内无可搜索源）→ 安全回退到全部未归档源。
+    return scoped.length > 0 ? scoped : base;
+  }, [sourceState, organization, sourceIds]);
 
   // 输入防抖。
   useEffect(() => {
@@ -140,8 +148,8 @@ export function useAggregateSearch(keyword: string, active: boolean) {
 }
 
 /** 「全部源」聚合搜索结果视图：增量渲染卡片，来源标签复用 subtitle，多源标角。 */
-export function AggregateResults({ keyword, active, wide }: { keyword: string; active: boolean; wide: boolean }) {
-  const { results, statuses, running, hasResults, failedCount, sourceCount } = useAggregateSearch(keyword, active);
+export function AggregateResults({ keyword, active, wide, sourceIds }: { keyword: string; active: boolean; wide: boolean; sourceIds?: readonly string[] | null }) {
+  const { results, statuses, running, hasResults, failedCount, sourceCount } = useAggregateSearch(keyword, active, sourceIds);
   const { push } = useNavigationActions();
   const { activeSource, refreshSourceState } = useSourceState();
   const switchingRef = useRef(false);
@@ -196,7 +204,7 @@ export function AggregateResults({ keyword, active, wide }: { keyword: string; a
     );
   }, [handleOpen]);
 
-  const scopeKey = JSON.stringify([keyword, wide, sourceCount]);
+  const scopeKey = JSON.stringify([keyword, wide, sourceCount, sourceIds ? sourceIds.join(",") : "all"]);
 
   return (
     <section aria-label={tr("aggregate.resultsAria")} aria-busy={running}>

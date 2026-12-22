@@ -31,6 +31,8 @@ export const STORAGE_KEYS = {
   webdavCatHashes: "hghubx_webdav_cat_hashes_v1",
   hideNavLabels: "hghubx_hide_nav_labels_v1",
   downloadConcurrency: "hghubx_dl_concurrency_v1",
+  searchMode: "hghubx_search_mode_v1",
+  searchGroupId: "hghubx_search_group_id_v1",
 } as const;
 
 type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS];
@@ -387,6 +389,45 @@ export function writeDownloadConcurrency(n: number): void {
   } catch {
     /* 隐私模式或存储受限时保持内存态生效 */
   }
+}
+
+export const SEARCH_MODES = ["current", "all"] as const;
+export type SearchMode = typeof SEARCH_MODES[number];
+
+/** 读取搜索范围模式（current 当前源 / all 全部源）；无记录默认 all（全部源）。 */
+export function readSearchMode(): SearchMode {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.searchMode);
+    const v = raw ? (JSON.parse(raw) as unknown) : null;
+    return (SEARCH_MODES as readonly string[]).includes(String(v)) ? (v as SearchMode) : "all";
+  } catch {
+    return "all";
+  }
+}
+
+/** 写入搜索范围模式；存储异常静默忽略。 */
+export function writeSearchMode(mode: SearchMode): void {
+  try { localStorage.setItem(STORAGE_KEYS.searchMode, JSON.stringify(mode)); } catch { /* ignore */ }
+}
+
+/** 读取上次选中的源分组 id；无记录或空返回 null（=不限分组/全部源）。 */
+export function readSearchGroupId(): string | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.searchGroupId);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as unknown;
+    return typeof v === "string" && v ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 写入选中的源分组 id（null 表示不限分组）；存储异常静默忽略。 */
+export function writeSearchGroupId(id: string | null): void {
+  try {
+    if (id) localStorage.setItem(STORAGE_KEYS.searchGroupId, JSON.stringify(id));
+    else localStorage.removeItem(STORAGE_KEYS.searchGroupId);
+  } catch { /* ignore */ }
 }
 
 /** 读取上次成功上传的备份内容 SHA-256（去重用）；仅当坐标指纹与当前一致才返回，否则空串（换盘/目录/账号→旧基线失效→放行）。 */

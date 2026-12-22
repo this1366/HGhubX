@@ -20,6 +20,9 @@ import { SearchTags } from "./SearchTags";
 import { SearchAuthors } from "../authors/SearchAuthors";
 import { SearchHistory } from "./SearchHistory";
 import { AggregateResults } from "./AggregateSearch";
+import { useSourceOrganization } from "../../shared/model/useSourceOrganization";
+import { organizationEntry } from "../../shared/model/sourceOrganization";
+import { readSearchGroupId, readSearchMode, writeSearchGroupId, writeSearchMode, type SearchMode } from "../../shared/storage/storage";
 import { useTabSwipe } from "../../shared/ui/hooks/useTabSwipe";
 import { IBack, IChevR, IClose, IFireF, IPlayF, IRefresh, ISearch, ITrophy } from "../../shared/ui/icons";
 import { tr, N_ } from "../../shared/i18n";
@@ -50,7 +53,9 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
   const [q, setQ] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [tab, setTab] = useState<"video" | "post">("video");
-  const [mode, setMode] = useState<"current" | "all">("current");
+  const [mode, setMode] = useState<SearchMode>(() => readSearchMode());
+  const [groupId, setGroupId] = useState<string | null>(() => readSearchGroupId());
+  const [groupMenuOpen, setGroupMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const results = useSearchResults();
   const { result, request, loading, error: err } = results;
@@ -189,6 +194,35 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
   resetSearchRef.current = resetSearch;
 
   const searchingAll = mode === "all" && q.trim().length > 0;
+  const organization = useSourceOrganization();
+  const searchableUnarchived = useMemo(() => {
+    if (!sourceState || sourceState === "unsupported") return [];
+    return sourceState.sources.filter((s) => s.capabilities.search && !organizationEntry(organization, s.id).archived);
+  }, [sourceState, organization]);
+  // 仅展示「含未归档可搜索源」的分组，空分组隐藏。
+  const groupOptions = useMemo(() => organization.groups
+    .map((g) => ({ id: g.id, name: g.name, count: searchableUnarchived.filter((s) => organizationEntry(organization, s.id).groupId === g.id).length }))
+    .filter((g) => g.count > 0), [organization, searchableUnarchived]);
+  const selectedGroup = groupId ? groupOptions.find((g) => g.id === groupId) ?? null : null;
+  // 分组失效（已删/无可用源）→ 安全回退「全部源」。
+  useEffect(() => {
+    if (groupId && !groupOptions.some((g) => g.id === groupId)) setGroupId(null);
+  }, [groupId, groupOptions]);
+  const aggregateSourceIds = useMemo<readonly string[] | null>(() => {
+    if (mode !== "all" || !selectedGroup) return null;
+    return searchableUnarchived.filter((s) => organizationEntry(organization, s.id).groupId === selectedGroup.id).map((s) => s.id);
+  }, [mode, selectedGroup, searchableUnarchived, organization]);
+  useEffect(() => { writeSearchMode(mode); }, [mode]);
+  useEffect(() => { writeSearchGroupId(groupId); }, [groupId]);
+  // 点击菜单外区域关闭分组弹层。
+  useEffect(() => {
+    if (!groupMenuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target as HTMLElement).closest("[data-group-menu-root]")) setGroupMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    return () => window.removeEventListener("pointerdown", onDown, true);
+  }, [groupMenuOpen]);
   const querying = submitted.length > 0;
   const searchableSourceCount = !sourceState || sourceState === "unsupported"
     ? 0
@@ -305,16 +339,44 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
           )}
         </div>
         {searchableSourceCount >= 2 && (
-          <SegmentedControl className="mt-3 is-compact" aria-label={tr("aggregate.scopeAria")} activeIndex={mode === "current" ? 0 : 1}>
-            <Button aria-pressed={mode === "current"} onClick={() => setMode("current")}>{tr("aggregate.scopeCurrent")}</Button>
-            <Button aria-pressed={mode === "all"} onClick={() => setMode("all")}>{tr("aggregate.scopeAll")}</Button>
-          </SegmentedControl>
+          <div className="relative mt-3" data-group-menu-root>
+            <SegmentedControl className="is-compact" aria-label={tr("aggregate.scopeAria")} activeIndex={mode === "current" ? 0 : 1}>
+              <Button aria-pressed={mode === "current"} onClick={() => { setMode("current"); setGroupMenuOpen(false); }}>{tr("aggregate.scopeCurrent")}</Button>
+              <Button aria-pressed={mode === "all"}
+                onClick={() => { if (mode !== "all") { setMode("all"); setGroupMenuOpen(false); } else { setGroupMenuOpen((v) => !v); } }}>
+                {selectedGroup ? selectedGroup.name : tr("aggregate.scopeAll")}
+              </Button>
+            </SegmentedControl>
+            {groupMenuOpen && (
+              <div role="menu" aria-label={tr("search.groupMenuAria")}
+                className="absolute right-0 top-full z-30 mt-1 min-w-[180px] max-w-[260px] max-h-[260px] overflow-y-auto rounded-(--r-md) bg-s1 p-1 elev-2">
+                <Button role="menuitemradio" aria-checked={!groupId}
+                  onClick={() => { setGroupId(null); setMode("all"); setGroupMenuOpen(false); }}
+                  className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-[13px] ${!groupId ? "text-primary" : "text-on"}`}>
+                  <span className="truncate">{tr("search.groupAllSources")}</span>
+                  {!groupId && <IChevR size={14} className="shrink-0 text-primary" />}
+                </Button>
+                {groupOptions.length === 0 ? (
+                  <p className="px-3 py-2.5 text-[12px] text-mut">{tr("search.noGroupsAvailable")}</p>
+                ) : (
+                  groupOptions.map((g) => (
+                    <Button key={g.id} role="menuitemradio" aria-checked={groupId === g.id}
+                      onClick={() => { setGroupId(g.id); setMode("all"); setGroupMenuOpen(false); }}
+                      className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-[13px] ${groupId === g.id ? "text-primary" : "text-on"}`}>
+                      <span className="truncate">{g.name}</span>
+                      <span className="shrink-0 text-[11px] tabular-nums text-mut">{g.count}</span>
+                    </Button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
         )}
       </div>
 
       <div ref={scrollRef} {...tabSwipe} style={{ touchAction: "pan-y" }} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)} className={`flex-1 scroll-y pt-2 ${isMobile ? "pb-24" : "pb-8"}`}>
         {searchingAll ? (
-          <AggregateResults keyword={q} active={active} wide={wide} />
+          <AggregateResults keyword={q} active={active} wide={wide} sourceIds={aggregateSourceIds} />
         ) : !querying ? (
           <>
             {capabilities.catalog.rankings && (
