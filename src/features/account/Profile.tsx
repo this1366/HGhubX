@@ -1558,7 +1558,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const renderPostCard = useCallback((p: Post) => {
     const reason = blockReason(p.tags);
     const srcBadge: CornerBadge[] = activeSource?.name ? [{ label: activeSource.name, tone: "new" }] : [];
-    return <MediaCard itemId={p.id} blockedReason={reason} title={p.title} cover={p.cover} coverFallbacks={p.cover_fallbacks} coverRole="post"
+    return <MediaCard itemId={p.id} blockedReason={reason} title={p.title} cover={p.cover} coverFallbacks={p.cover_fallbacks} coverRole="post" coverCache
       subtitle={p.tags?.slice(0, 2).join(" · ") || tr("common.views", fmt(p.hot))}
       cornerBadges={srcBadge.length ? srcBadge : undefined}
       selectionMode={selectionMode} selected={selectedSet.has(p.id)} onLongPressId={beginSelection}
@@ -1570,14 +1570,14 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     if (entry.kind === "post") {
       const p = entry.post;
       if (!p) return null;
-      return <MediaCard title={p.title} cover={p.cover} coverFallbacks={p.cover_fallbacks} coverRole="post"
+      return <MediaCard title={p.title} cover={p.cover} coverFallbacks={p.cover_fallbacks} coverRole="post" coverCache
         subtitle={p.tags?.slice(0, 2).join(" · ")} cornerBadges={badges}
         onOpen={() => void openGlobalEntry(entry)} />;
     }
     const d = entry.detail;
     if (!d) return null;
     const latest = detailEpisodeCount(d);
-    return <MediaCard title={d.title} cover={d.cover} coverFallbacks={d.cover_fallbacks} score={d.score}
+    return <MediaCard title={d.title} cover={d.cover} coverFallbacks={d.cover_fallbacks} coverCache score={d.score}
       subtitle={d.tags?.slice(0, 2).join(" · ")}
       progress={entry.kind === "history" ? formatWatchProgress(entry.row, latest, d.is_finished) : undefined}
       cornerBadges={badges}
@@ -1597,7 +1597,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     const srcBadge: CornerBadge[] = [];
     if (activeSource?.name) srcBadge.push({ label: activeSource.name, tone: "new" });
     if (cardBadge) srcBadge.push({ label: cardBadge, tone: tab === "fav" && favFilter === "watching" ? "update" : "new" });
-    return <MediaCard itemId={c.id} blockedReason={reason} title={c.title} cover={c.cover} coverFallbacks={c.cover_fallbacks} score={c.score}
+    return <MediaCard itemId={c.id} blockedReason={reason} title={c.title} cover={c.cover} coverFallbacks={c.cover_fallbacks} coverCache score={c.score}
       cornerBadges={srcBadge.length ? srcBadge : undefined}
       subtitle={tagLine}
       progress={formatWatchProgress(progress, latestCount, c.is_finished)}

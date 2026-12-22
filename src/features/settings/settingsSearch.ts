@@ -99,6 +99,8 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
     localized: [
       N_("settings.group.storage"),
       N_("settings.cacheLimit"),
+      N_("settings.coverCacheLimit"),
+      N_("settings.coverCacheCount"),
       N_("settings.clearCache"),
       N_("settings.siteCookies"),
       N_("source.siteAccess"),
@@ -120,6 +122,7 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
     ],
     raw: [
       "DNS", "HTTP", "Cookie", "Cookies",
+      "封面缓存", "封面", "收藏封面", "历史封面", "cover cache", "covers", "cache",
       // WebDAV 别名（大小写/中英文）
       "webdav", "dav", "backup", "restore", "sync",
       "备份", "恢复", "同步", "观看历史", "自签证书", "远端目录", "服务器地址", "合并",

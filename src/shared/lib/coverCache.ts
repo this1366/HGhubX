@@ -1,0 +1,216 @@
+// 收藏 / 观看历史封面 —— 本机持久化缩略图缓存（IndexedDB）。
+// 设计要点：
+//  - 仅存本机：写入独立 IndexedDB 库 `hghubz-cover-cache`，与 WebDAV 备份载荷（localStorage 白名单
+//    SYNCED_KEYS + deriveFavorites/History）完全无关，封面 Blob 绝不进入同步 JSON。
+//  - 上限设置存独立 localStorage 键 `hghubz.cover.cacheLimit`，该键不在 SYNCED_KEYS 白名单内 → 备份结构与体积不受影响。
+//  - 命中优先：lookup 返回 objectURL 供 <img> 秒开并刷新 lastAccess（LRU）。
+//  - 未命中：capture 抓取网络封面 → 降分辨率压缩(webp，回退 jpeg) → 写入并触发 LRU 淘汰。
+//  - 特性缺失（无 IndexedDB / 隐私模式）时所有 API 安全降级为 no-op，调用方自动回退原网络加载。
+
+export type CoverStats = { count: number; bytes: number };
+export type CoverLimit = number;
+
+const DB_NAME = "hghubz-cover-cache";
+const STORE = "covers";
+const DB_VERSION = 1;
+const LIMIT_KEY = "hghubz.cover.cacheLimit";
+const MAX_SIDE = 360;
+const WEBP_QUALITY = 0.72;
+const JPEG_QUALITY = 0.72;
+
+// 档位：100 / 300 / 500 / 0(无上限)
+export const COVER_TIERS: readonly CoverLimit[] = [100, 300, 500, 0];
+export const COVER_DEFAULT_LIMIT: CoverLimit = 300;
+
+type CoverRecord = { url: string; blob: Blob; bytes: number; created: number; lastAccess: number };
+
+let dbPromise: Promise<IDBDatabase> | null = null;
+const objectUrls = new Map<string, string>();
+const inFlight = new Set<string>();
+
+function available(): boolean {
+  return typeof indexedDB !== "undefined"
+    && typeof Blob !== "undefined"
+    && typeof document !== "undefined"
+    && typeof URL !== "undefined"
+    && typeof URL.createObjectURL === "function";
+}
+
+function openDb(): Promise<IDBDatabase> {
+  if (!available()) return Promise.reject(new Error("idb-unavailable"));
+  if (!dbPromise) {
+    dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(STORE)) {
+          const store = db.createObjectStore(STORE, { keyPath: "url" });
+          store.createIndex("lastAccess", "lastAccess");
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+      req.onblocked = () => reject(new Error("idb-blocked"));
+    });
+    dbPromise.catch(() => { dbPromise = null; });
+  }
+  return dbPromise;
+}
+
+function reqToPromise<T>(req: IDBRequest<T>): Promise<T | null> {
+  return new Promise((resolve) => {
+    req.onsuccess = () => resolve(req.result ?? null);
+    req.onerror = () => resolve(null);
+  });
+}
+
+function done(t: IDBTransaction): Promise<void> {
+  return new Promise((resolve) => {
+    t.oncomplete = () => resolve();
+    t.onerror = () => resolve();
+    t.onabort = () => resolve();
+  });
+}
+
+function revokeUrl(url: string): void {
+  const u = objectUrls.get(url);
+  if (u) { try { URL.revokeObjectURL(u); } catch { /* noop */ } objectUrls.delete(url); }
+}
+
+export function getLimit(): CoverLimit {
+  try {
+    const raw = localStorage.getItem(LIMIT_KEY);
+    if (raw == null) return COVER_DEFAULT_LIMIT;
+    const n = parseInt(raw, 10);
+    return COVER_TIERS.includes(n) ? n : COVER_DEFAULT_LIMIT;
+  } catch { return COVER_DEFAULT_LIMIT; }
+}
+
+/** 设置上限并立即执行一次 LRU 收敛；返回新上限。 */
+export function setLimit(limit: CoverLimit): CoverLimit {
+  try { localStorage.setItem(LIMIT_KEY, String(limit)); } catch { /* noop */ }
+  void enforce();
+  return limit;
+}
+
+/** 命中返回 objectURL（并异步刷新 lastAccess）；未命中/不可用返回 null。 */
+export async function lookup(url: string): Promise<string | null> {
+  if (!available() || !url) return null;
+  try {
+    const db = await openDb();
+    const rec = await reqToPromise<CoverRecord>(db.transaction(STORE, "readonly").objectStore(STORE).get(url) as IDBRequest<CoverRecord>);
+    if (!rec || !rec.blob) return null;
+    const bump = db.transaction(STORE, "readwrite");
+    bump.objectStore(STORE).put({ ...rec, lastAccess: Date.now() });
+    void done(bump);
+    let u = objectUrls.get(url);
+    if (!u) { u = URL.createObjectURL(rec.blob); objectUrls.set(url, u); }
+    return u;
+  } catch { return null; }
+}
+
+/** 命中缓存的 objectURL 渲染失败时，删除坏条目以便回退网络。 */
+export async function demote(url: string): Promise<void> {
+  revokeUrl(url);
+  if (!available() || !url) return;
+  try {
+    const db = await openDb();
+    const t = db.transaction(STORE, "readwrite");
+    t.objectStore(STORE).delete(url);
+    await done(t);
+  } catch { /* noop */ }
+}
+
+async function compress(blob: Blob): Promise<Blob | null> {
+  try {
+    let img: ImageBitmap | HTMLImageElement;
+    let w = 0; let h = 0;
+    if (typeof createImageBitmap === "function") {
+      img = await createImageBitmap(blob);
+      w = (img as ImageBitmap).width; h = (img as ImageBitmap).height;
+    } else {
+      const u = URL.createObjectURL(blob);
+      try {
+        img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const im = new Image(); im.onload = () => resolve(im); im.onerror = () => reject(new Error("decode")); im.src = u;
+        });
+        w = img.naturalWidth; h = img.naturalHeight;
+      } finally { URL.revokeObjectURL(u); }
+    }
+    if (!w || !h) { if ("close" in img) (img as ImageBitmap).close(); return null; }
+    const sc = Math.min(1, MAX_SIDE / Math.max(w, h));
+    const dw = Math.max(1, Math.round(w * sc));
+    const dh = Math.max(1, Math.round(h * sc));
+    const canvas = document.createElement("canvas");
+    canvas.width = dw; canvas.height = dh;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) { if ("close" in img) (img as ImageBitmap).close(); return null; }
+    ctx.drawImage(img as CanvasImageSource, 0, 0, dw, dh);
+    if ("close" in img) (img as ImageBitmap).close();
+    const webp = await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), "image/webp", WEBP_QUALITY));
+    if (webp) return webp;
+    return await new Promise<Blob | null>((res) => canvas.toBlob((b) => res(b), "image/jpeg", JPEG_QUALITY));
+  } catch { return null; }
+}
+
+/** 抓取已加载成功的网络封面，压缩后入库；带并发去重。 */
+export async function capture(url: string, loadedUrl: string): Promise<void> {
+  if (!available() || !url || !loadedUrl) return;
+  if (url.startsWith("blob:") || url.startsWith("data:")) return; // 已是缓存/内联
+  if (inFlight.has(url)) return;
+  inFlight.add(url);
+  try {
+    const db = await openDb();
+    const existing = await reqToPromise<CoverRecord>(db.transaction(STORE, "readonly").objectStore(STORE).get(url) as IDBRequest<CoverRecord>);
+    if (existing && existing.blob) return; // 已缓存，跳过
+    const res = await fetch(loadedUrl, { cache: "force-cache", credentials: "omit" });
+    if (!res.ok) return;
+    const raw = await res.blob();
+    const small = await compress(raw);
+    if (!small) return;
+    const t = db.transaction(STORE, "readwrite");
+    t.objectStore(STORE).put({ url, blob: small, bytes: small.size, created: Date.now(), lastAccess: Date.now() } satisfies CoverRecord);
+    await done(t);
+    await enforce();
+  } catch { /* noop */ } finally { inFlight.delete(url); }
+}
+
+/** LRU：超出上限（非无上限）时删除最久未访问的封面。 */
+export async function enforce(): Promise<void> {
+  const limit = getLimit();
+  if (!available() || limit === 0) return;
+  try {
+    const db = await openDb();
+    const all = await reqToPromise<CoverRecord[]>(db.transaction(STORE, "readonly").objectStore(STORE).index("lastAccess").getAll() as IDBRequest<CoverRecord[]>);
+    const list = all ?? [];
+    if (list.length <= limit) return;
+    const doomed = list.slice(0, list.length - limit); // 升序，前段为最旧
+    const t = db.transaction(STORE, "readwrite");
+    for (const rec of doomed) { if (rec && rec.url) { t.objectStore(STORE).delete(rec.url); revokeUrl(rec.url); } }
+    await done(t);
+  } catch { /* noop */ }
+}
+
+export async function getStats(): Promise<CoverStats> {
+  if (!available()) return { count: 0, bytes: 0 };
+  try {
+    const db = await openDb();
+    const all = await reqToPromise<CoverRecord[]>(db.transaction(STORE, "readonly").objectStore(STORE).getAll() as IDBRequest<CoverRecord[]>);
+    let bytes = 0;
+    for (const r of all ?? []) bytes += r.bytes || 0;
+    return { count: (all ?? []).length, bytes };
+  } catch { return { count: 0, bytes: 0 }; }
+}
+
+/** 清空全部封面缓存（计入「清理缓存」）。 */
+export async function clear(): Promise<void> {
+  if (!available()) return;
+  try {
+    const db = await openDb();
+    const t = db.transaction(STORE, "readwrite");
+    t.objectStore(STORE).clear();
+    await done(t);
+  } catch { /* noop */ }
+  for (const u of objectUrls.values()) { try { URL.revokeObjectURL(u); } catch { /* noop */ } }
+  objectUrls.clear();
+}

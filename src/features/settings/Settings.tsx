@@ -9,6 +9,7 @@ import { useSourceOrganization } from "../../shared/model/useSourceOrganization"
 import { useHideNavLabels, writeHideNavLabels } from "../../shared/lib/navLabels";
 import { PageCoveredContext } from "../../shared/model/pageVisibility";
 import { clearFavoriteSnapshots } from "../../shared/model/favoriteDetailCache";
+import * as coverCache from "../../shared/lib/coverCache";
 import { ConfirmDialog, DialogHeader, Empty, Modal, Sheet, Toggle } from "../../shared/ui/ui";
 import { LocalSearchInput } from "../../shared/ui/LocalSearchInput";
 import { ScrollEdgeButtons } from "../../shared/ui/ScrollEdgeButtons";
@@ -38,7 +39,7 @@ import SkipIntroOutroSetting from "./SkipIntroOutroSetting";
 import IdleControlsSetting from "./IdleControlsSetting";
 import PlaybackControlSettings from "./PlaybackControlSettings";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
-import { IBack, IBoltF, IBroom, IChevR, ICompress, IDesignSpec, IFileText, IFilm, IFilter, IGlobe, IHeadphones, IHome, IInfo, ILayers, ILink, ILockF, IMoon, IPalette, IPip, IRefresh, ISearch, IShare, ISpark, ISun, ISwatchBook, IVol, IVolMute } from "../../shared/ui/icons";
+import { IBack, IBoltF, IBroom, IChevR, ICompress, IDesignSpec, IFileText, IFilm, IFilter, IGlobe, IHeadphones, IHome, IHistory, IInfo, ILayers, ILink, ILockF, IMoon, IPalette, IPip, IRefresh, ISearch, IShare, ISpark, ISun, ISwatchBook, IVol, IVolMute } from "../../shared/ui/icons";
 import { formatLocaleOptionSummary, getLocaleMeta, N_, setLocale, tr, trDynamic, useLocale } from "../../shared/i18n";
 import { SourceSelect } from "../../shared/ui/SourceSelect";
 import { matchSettingGroups, matchesDiagnosticsSearch, matchesPlaybackControlSearch, matchesWebdavSearch, SETTING_GROUP_TITLES, type SettingGroup } from "./settingsSearch";
@@ -208,6 +209,9 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
   const [clearError, setClearError] = useState("");
   const [cacheInfo, setCacheInfo] = useState<CacheStatsReport | null>(null);
   const [cacheSavingLimit, setCacheSavingLimit] = useState(false);
+  const [coverLimit, setCoverLimit] = useState<number>(() => coverCache.getLimit());
+  const [coverStats, setCoverStats] = useState<coverCache.CoverStats>({ count: 0, bytes: 0 });
+  const [coverSaving, setCoverSaving] = useState(false);
   const [lineError, setLineError] = useState("");
   const [clearing, setClearing] = useState(false);
   const appUpdate = useAppUpdate();
@@ -339,6 +343,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
   const readCache = useCallback(() =>
     api.cacheStats().then((s) => { if (s && typeof s.usedBytes === "number") setCacheInfo(s); }).catch(() => {}),
   []);
+  const readCover = useCallback(() => coverCache.getStats().then(setCoverStats).catch(() => {}), []);
   const readCookies = useCallback(() =>
     api.sourceCookieListAll()
       .then((list) => {
@@ -357,6 +362,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
   };
   const formatCacheLimitLabel = (mb: number) =>
     mb === 0 ? tr("settings.unlimited") : mb >= 1024 && mb % 1024 === 0 ? `${mb / 1024} GB` : `${mb} MB`;
+  const formatCoverLimitLabel = (n: number) => (n === 0 ? tr("settings.coverCacheUnlimited") : tr("settings.coverCacheCount", n));
   const cacheLimitMb = cacheInfo
     ? (cacheInfo.unlimited || cacheInfo.limitMb === 0 ? 0 : (cacheInfo.limitMb ?? Math.round(cacheInfo.limitBytes / (1024 * 1024))))
     : 0;
@@ -372,6 +378,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
       refreshPeers();
       void readCache();
       void readCookies();
+      void readCover();
     };
     if (typeof window.requestIdleCallback === "function") {
       idleId = window.requestIdleCallback(run, { timeout: 220 });
@@ -529,6 +536,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     if (group === "storage") {
       void readCache();
       void readCookies();
+      void readCover();
       void initPlaybackLog().then(() => refreshPlaybackLogStatus());
     }
     if (group === "network" || group === "phSpareB") refreshPeers();
@@ -624,6 +632,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
             if (group === "storage") {
               void readCache();
               void readCookies();
+              void readCover();
               void initPlaybackLog().then(() => refreshPlaybackLogStatus());
             }
             if (group === "network" || group === "phSpareB") refreshPeers();
@@ -1010,6 +1019,44 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                 />
               </div>
             </div>
+            <div className="ios-settings-row flex-wrap">
+              <span className="ios-setting-icon"><IHistory size={16} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] text-on">{tr("settings.coverCacheLimit")}</div>
+                <div className="text-[12px] text-mut">{coverStats.count > 0
+                  ? tr("settings.coverCacheUsed", coverStats.count, formatCacheBytes(coverStats.bytes))
+                  : tr("settings.coverCacheEmpty")}</div>
+              </div>
+              <div className="basis-full pt-0.5">
+                <SettingsOptionPicker
+                  ariaLabel={tr("settings.coverCacheLimit")}
+                  desktopClassName={wideDesktop ? "is-compact" : "w-full"}
+                  activeIndex={coverCache.COVER_TIERS.indexOf(coverLimit)}
+                  options={coverCache.COVER_TIERS.map((n) => ({
+                    key: n,
+                    label: formatCoverLimitLabel(n),
+                    active: coverLimit === n,
+                    disabled: coverSaving,
+                    onSelect: () => {
+                      if (coverSaving || coverLimit === n) return;
+                      setCoverSaving(true);
+                      try {
+                        coverCache.setLimit(n);
+                        setCoverLimit(n);
+                        void coverCache.enforce().then(() => { void readCover(); });
+                        toast(n === 0
+                          ? tr("settings.coverCacheUnlimitedToast")
+                          : tr("settings.coverCacheLimitSet", formatCoverLimitLabel(n)), "ok");
+                      } catch (e) { toast(formatUserError(e, N_("settings.failedToSavePleaseRetry")), "info"); }
+                      finally { setCoverSaving(false); }
+                    },
+                  }))}
+                />
+              </div>
+              <div className="basis-full pt-0.5 text-[12px] text-mut">{coverLimit === 0
+                ? tr("settings.coverCacheNoEvictHint")
+                : tr("settings.coverCacheEvictHint", formatCoverLimitLabel(coverLimit))}</div>
+            </div>
             <Button onClick={() => { setClearError(""); void readCache(); setClearOpen(true); }} className="ios-settings-row text-left pressable">
               <span className="ios-setting-icon"><IBroom size={16} /></span>
               <div className="flex-1 min-w-0">
@@ -1369,7 +1416,9 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
           try {
             const res = await api.clearCache();
             clearFavoriteSnapshots();
+            await coverCache.clear();
             await readCache();
+            void readCover();
             setClearOpen(false);
             toast(
               res.freedBytes && res.freedBytes > 0

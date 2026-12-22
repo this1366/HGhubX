@@ -3,6 +3,7 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExte
 import { createPortal } from "react-dom";
 import { coverCandidates, isMobile, platform } from "../api/api";
 import { getFullscreenElement, onFullscreenChange } from "../lib/fullscreen";
+import * as coverCache from "../lib/coverCache";
 import { Modal, useDialogTitle } from "./ios/overlays";
 export { Sheet, Modal } from "./ios/overlays";
 import { useToasts } from "../model/store";
@@ -228,16 +229,33 @@ export function observeShimmer(el: HTMLElement, fallbackVisible = false): () => 
   };
 }
 
-export function Img({ src, fallbacks, alt = "", className = "", eager = false, fetchPriority, raw = false, loadingIndicator = false, adaptive = false, coverRole = "video", shimmer = true, onError }: {
-  src: string; fallbacks?: readonly string[]; alt?: string; className?: string; eager?: boolean; fetchPriority?: "high" | "low" | "auto"; raw?: boolean; loadingIndicator?: boolean; adaptive?: boolean; coverRole?: CoverRole; shimmer?: boolean; onError?: () => void;
+export function Img({ src, fallbacks, alt = "", className = "", eager = false, fetchPriority, raw = false, loadingIndicator = false, adaptive = false, coverRole = "video", shimmer = true, onError, cacheCover = false }: {
+  src: string; fallbacks?: readonly string[]; alt?: string; className?: string; eager?: boolean; fetchPriority?: "high" | "low" | "auto"; raw?: boolean; loadingIndicator?: boolean; adaptive?: boolean; coverRole?: CoverRole; shimmer?: boolean; onError?: () => void; cacheCover?: boolean;
 }) {
+  // 收藏/历史封面持久化缓存：命中则用 objectURL 秒开，未命中走网络并在成功后回写。
+  const [cachedUrl, setCachedUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!cacheCover || !src) { setCachedUrl(null); return; }
+    let alive = true;
+    void coverCache.lookup(src).then((u) => { if (alive && u) setCachedUrl(u); });
+    return () => { alive = false; };
+  }, [cacheCover, src]);
   const urls = coverCandidates(src, fallbacks, raw);
+  if (cacheCover && cachedUrl) {
+    return (
+      <div className={`ios-image absolute inset-0 overflow-hidden ${className}`} data-ui="image-frame" data-cover-fit="cover">
+        <Image src={cachedUrl} alt={alt} loading="eager" draggable={false} className="ios-image-fg opacity-100"
+          onError={() => { void coverCache.demote(src); setCachedUrl(null); }} />
+      </div>
+    );
+  }
   // 每个候选列表独立持有状态，避免换图后的 effect 把缓存命中的 onLoad 重置掉。
-  return <ImageLoad key={urls.join("\n")} urls={urls} alt={alt} className={className} eager={eager} fetchPriority={fetchPriority} raw={raw} loadingIndicator={loadingIndicator} adaptive={adaptive} coverRole={coverRole} shimmer={shimmer} onError={onError} />;
+  return <ImageLoad key={urls.join("\n")} urls={urls} alt={alt} className={className} eager={eager} fetchPriority={fetchPriority} raw={raw} loadingIndicator={loadingIndicator} adaptive={adaptive} coverRole={coverRole} shimmer={shimmer} onError={onError}
+    onLoaded={cacheCover && src ? (loaded) => { void coverCache.capture(src, loaded); } : undefined} />;
 }
 
-function ImageLoad({ urls, alt, className, eager, fetchPriority, raw, loadingIndicator, adaptive, coverRole, shimmer, onError }: {
-  urls: string[]; alt: string; className: string; eager: boolean; fetchPriority?: "high" | "low" | "auto"; raw: boolean; loadingIndicator: boolean; adaptive: boolean; coverRole: CoverRole; shimmer: boolean; onError?: () => void;
+function ImageLoad({ urls, alt, className, eager, fetchPriority, raw, loadingIndicator, adaptive, coverRole, shimmer, onError, onLoaded }: {
+  urls: string[]; alt: string; className: string; eager: boolean; fetchPriority?: "high" | "low" | "auto"; raw: boolean; loadingIndicator: boolean; adaptive: boolean; coverRole: CoverRole; shimmer: boolean; onError?: () => void; onLoaded?: (url: string) => void;
 }) {
   const frameAspect = useCoverAspect(adaptive);
   const [ok, setOk] = useState(false);
@@ -278,6 +296,7 @@ function ImageLoad({ urls, alt, className, eager, fetchPriority, raw, loadingInd
     }
     setOk(true);
     setErr(false);
+    if (url) onLoaded?.(url);
   };
   useEffect(() => {
     const img = imgRef.current;
