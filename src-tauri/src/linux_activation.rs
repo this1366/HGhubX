@@ -12,8 +12,9 @@
 
 use tauri::Manager;
 
-const SINGLE_INSTANCE_DBUS_NAME: &str = "com.hghubx.app.SingleInstance";
-const SINGLE_INSTANCE_DBUS_PATH: &str = "/com/hghubx/app/SingleInstance";
+// 单实例 IPC 服务名/路径（与更新无关）：前缀须与 crate::APP_ID 保持一致，避免残留旧 identifier。
+const SINGLE_INSTANCE_DBUS_NAME: &str = "com.hghubz.app.SingleInstance";
+const SINGLE_INSTANCE_DBUS_PATH: &str = "/com/hghubz/app/SingleInstance";
 const SINGLE_INSTANCE_DBUS_INTERFACE: &str = "org.SingleInstance.DBus";
 const SINGLE_INSTANCE_DBUS_METHOD: &str = "ExecuteCallback";
 const ACTIVATION_TOKEN_ARG_PREFIX: &str = "--hg-activation-token=";

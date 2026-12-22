@@ -17,7 +17,7 @@ const APK_PREFIX: &str = "hghubx-android-update";
 const APK_PART: &str = "hghubx-android-update.apk.part";
 const CATALOG_HOST: &str = "api.github.com";
 const RELEASE_HOST: &str = "github.com";
-const STANDARD_ID: &str = "com.hghubx.app";
+const STANDARD_ID: &str = crate::APP_ID;
 
 static DOWNLOAD: Lazy<DownloadControl> = Lazy::new(DownloadControl::new);
 static SINGLE_DOWNLOAD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());

@@ -104,7 +104,7 @@ pub(crate) fn public_key() -> Option<&'static str> {
 }
 
 async fn installed_kind(app: &tauri::AppHandle) -> Option<Kind> {
-    if app.config().identifier != "com.hghubx.app" || public_key().is_none() {
+    if app.config().identifier != crate::APP_ID || public_key().is_none() {
         return None;
     }
     tauri::async_runtime::spawn_blocking(installed::detect).await.ok().flatten()
@@ -119,7 +119,7 @@ pub(super) async fn capability(app: tauri::AppHandle) -> Option<Value> {
 }
 
 pub(super) fn reserve(app: &tauri::AppHandle) -> Result<Value, String> {
-    if app.config().identifier != "com.hghubx.app" || public_key().is_none() {
+    if app.config().identifier != crate::APP_ID || public_key().is_none() {
         return Err(crate::i18n_err::key("error.updateInstallMethodUnsupported"));
     }
     let mut state = ATTEMPTS

@@ -1,3 +1,8 @@
+/// 应用唯一标识符（单一事实来源）：必须与 src-tauri/tauri.conf.json 的 "identifier" 保持一致。
+/// 应用内更新判等（desktop / android / installed）一律引用此常量，禁止再写死字面量，
+/// 否则改 identifier 后 `app.config().identifier != "com.hghubx.app"` 会恒真短路，导致应用内更新永久失效。
+pub(crate) const APP_ID: &str = "com.hghubz.app";
+
 mod api;
 mod apple_proxy;
 mod authors;
