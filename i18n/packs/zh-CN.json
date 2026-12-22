@@ -1676,7 +1676,7 @@
     "settings.logLimit": "日志上限",
     "settings.logLimitSetTo": "日志上限已设为 {0}",
     "settings.logLimitSetToUnlimited": "日志上限已设为无上限",
-    "settings.logStorageLocation": "查看日志保存位置",
+    "settings.logStorageLocation": "日志保存位置",
     "settings.logsCleared": "日志已清理",
     "settings.logsClearedFreed": "日志已清理，释放 {0}",
     "settings.lowersSuddenLoudEffectsToKeep": "自动压低突然变大的音效，让台词更稳；音乐和现场内容可能被轻微压缩",

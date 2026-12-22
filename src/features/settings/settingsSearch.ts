@@ -23,7 +23,6 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
   "playback",
   "sources",
   "storage",
-  "about",
   "phGeneral",
   "phSpareA",
   "phSpareB",

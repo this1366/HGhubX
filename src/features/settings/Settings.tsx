@@ -62,7 +62,7 @@ function IShield({ size = 16 }: { size?: number }) {
   );
 }
 
-const CACHE_LIMIT_TIERS = [128, 256, 512, 1024, 0] as const;
+const CACHE_LIMIT_TIERS = [256, 512, 1024, 0] as const;
 const DYNAMIC_COLOR_STYLE_GROUPS = [{
   options: DYNAMIC_COLOR_STYLES.map((style) => ({ value: style, label: style })),
 }] as const;
@@ -363,9 +363,13 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
   const formatCacheLimitLabel = (mb: number) =>
     mb === 0 ? tr("settings.unlimited") : mb >= 1024 && mb % 1024 === 0 ? `${mb / 1024} GB` : `${mb} MB`;
   const formatCoverLimitLabel = (n: number) => (n === 0 ? tr("settings.coverCacheUnlimited") : tr("settings.coverCacheCount", n));
-  const cacheLimitMb = cacheInfo
+  const cacheLimitRaw = cacheInfo
     ? (cacheInfo.unlimited || cacheInfo.limitMb === 0 ? 0 : (cacheInfo.limitMb ?? Math.round(cacheInfo.limitBytes / (1024 * 1024))))
     : 0;
+  // 移除 128MB 档后历史配置安全回退：向上取最近可用档(128→256)，超上限归无上限
+  const cacheLimitMb = CACHE_LIMIT_TIERS.includes(cacheLimitRaw as typeof CACHE_LIMIT_TIERS[number])
+    ? cacheLimitRaw
+    : (cacheLimitRaw === 0 ? 0 : (CACHE_LIMIT_TIERS.find((mb) => mb > 0 && mb >= cacheLimitRaw) ?? (cacheLimitRaw > 1024 ? 0 : 1024)));
   const cacheUnlimited = cacheLimitMb === 0;
   // Defer heavy section summary IPCs (disk cache scan, LAN peers, playback log) past first paint.
   useEffect(() => {
@@ -455,7 +459,11 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     strictSecurityReady ? (strictSecurity ? tr("settings.strictSecurityMode") : tr("settings.compatibilityMode")) : "",
     pairedCount > 0 ? tr("settings.paired", pairedCount) : "",
   ].filter(Boolean).join(" · ") || undefined;
-  const logLimitMb = playbackLog.unlimited || playbackLog.limitMb === 0 ? 0 : playbackLog.limitMb;
+  const logLimitRaw = playbackLog.unlimited || playbackLog.limitMb === 0 ? 0 : playbackLog.limitMb;
+  // 移除 32MB 档后历史配置安全回退：向下取最近可用档(32→16)
+  const logLimitMb = LOG_LIMIT_TIERS.includes(logLimitRaw as typeof LOG_LIMIT_TIERS[number])
+    ? logLimitRaw
+    : (logLimitRaw === 0 ? 0 : ([...LOG_LIMIT_TIERS].filter((mb) => mb > 0 && mb <= logLimitRaw).pop() ?? 4));
   const logUnlimited = logLimitMb === 0;
   const diagSummary = playbackLog.ready && playbackLog.usedBytes > 0
     ? `${playbackLog.enabled ? tr("settings.detailedLogsOn") : tr("settings.basicLogsOnly")} · ${formatLogSize(playbackLog.usedBytes)}`
@@ -1083,7 +1091,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               <IChevR size={15} className="text-mut" />
             </Button>
           </>)}
-          {section("about", null, () => null)}
           {section("phGeneral", null, () => (
             <>
               {isMobile && <div className="ios-settings-row flex-wrap">

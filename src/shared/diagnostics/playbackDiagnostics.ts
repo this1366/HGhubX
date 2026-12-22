@@ -10,7 +10,7 @@ export function registerHlsVersion(version: string) {
 }
 
 export const DEFAULT_LOG_LIMIT_MB = 4;
-export const LOG_LIMIT_TIERS = [4, 8, 16, 32, 0] as const;
+export const LOG_LIMIT_TIERS = [4, 8, 16, 0] as const;
 
 type Data = Record<string, unknown>;
 type RawStatus = {

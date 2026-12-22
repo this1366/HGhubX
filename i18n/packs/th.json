@@ -1567,7 +1567,7 @@
     "settings.logLimit": "ขีดจำกัดบันทึก",
     "settings.logLimitSetTo": "ตั้งขีดจำกัดบันทึกเป็น {0} แล้ว",
     "settings.logLimitSetToUnlimited": "ตั้งขีดจำกัดบันทึกเป็นไม่จำกัดแล้ว",
-    "settings.logStorageLocation": "ดูตำแหน่งจัดเก็บบันทึก",
+    "settings.logStorageLocation": "ตำแหน่งจัดเก็บบันทึก",
     "settings.logsCleared": "ล้างบันทึกแล้ว",
     "settings.logsClearedFreed": "ล้างบันทึกแล้ว คืนพื้นที่ {0}",
     "settings.lowersSuddenLoudEffectsToKeep": "ลดเสียงเอฟเฟกต์ที่ดังขึ้นฉับพลันเพื่อให้เสียงบทสนทนาสม่ำเสมอ เพลงและเสียงสดอาจถูกบีบอัดเล็กน้อย",
