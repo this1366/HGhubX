@@ -166,10 +166,13 @@ export async function capture(url: string, loadedUrl: string): Promise<void> {
     const res = await fetch(loadedUrl, { cache: "force-cache", credentials: "omit" });
     if (!res.ok) return;
     const raw = await res.blob();
-    const small = await compress(raw);
-    if (!small) return;
+    if (!raw || !raw.size) return;
+    // 优先存压缩缩略图；压缩失败（如 AVIF/HEIF/动图解码失败）时兜底存原图字节，
+    // 保证至少能命中秒开，体积由 LRU 上限收敛。
+    const payload = (await compress(raw)) ?? raw;
+    if (!payload || !payload.size) return;
     const t = db.transaction(STORE, "readwrite");
-    t.objectStore(STORE).put({ url, blob: small, bytes: small.size, created: Date.now(), lastAccess: Date.now() } satisfies CoverRecord);
+    t.objectStore(STORE).put({ url, blob: payload, bytes: payload.size, created: Date.now(), lastAccess: Date.now() } satisfies CoverRecord);
     await done(t);
     await enforce();
   } catch { /* noop */ } finally { inFlight.delete(url); }

@@ -10,7 +10,7 @@ mod response;
 mod segment;
 
 use crate::media_range::{respond_body, respond_error, serve_cached_body, serve_segment, MediaBody, MediaProxyDiagnostic};
-use tauri::http::Response;
+use tauri::http::{header, HeaderValue, Response};
 
 #[cfg(test)]
 pub(crate) use response::fixture_response;
@@ -111,7 +111,15 @@ pub(crate) async fn handle_body(path: &str, query: &str, origin: &str, range: Op
             respond_body(404, "text/plain", MediaBody::Static(b"not found"), "no-store")
         } else {
             match load_image(&target).await {
-                Ok((kind, bytes)) => serve_cached_body(&kind, bytes, range, PROXIED_IMAGE_CACHE_CONTROL),
+                // `/img` 额外放行跨源 fetch：前端收藏/历史封面持久化缓存需用 fetch 读取已解密的
+                // 字节回写 IndexedDB（`<img>` 显示不受 CORS 限制，但 fetch 读 body 需要 ACAO）。
+                // 仅 image 路由加此头，seg/hls 仍保持无 ACAO 的原语义。
+                Ok((kind, bytes)) => {
+                    let mut r = serve_cached_body(&kind, bytes, range, PROXIED_IMAGE_CACHE_CONTROL);
+                    r.headers_mut()
+                        .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+                    r
+                }
                 Err(e) => respond_error(proxy_err_status(&e), e),
             }
         },

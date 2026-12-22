@@ -232,12 +232,15 @@ export function observeShimmer(el: HTMLElement, fallbackVisible = false): () => 
 export function Img({ src, fallbacks, alt = "", className = "", eager = false, fetchPriority, raw = false, loadingIndicator = false, adaptive = false, coverRole = "video", shimmer = true, onError, cacheCover = false }: {
   src: string; fallbacks?: readonly string[]; alt?: string; className?: string; eager?: boolean; fetchPriority?: "high" | "low" | "auto"; raw?: boolean; loadingIndicator?: boolean; adaptive?: boolean; coverRole?: CoverRole; shimmer?: boolean; onError?: () => void; cacheCover?: boolean;
 }) {
-  // 收藏/历史封面持久化缓存：命中则用 objectURL 秒开，未命中走网络并在成功后回写。
+  // 收藏/历史封面持久化缓存：先查内存→IndexedDB，命中则用 objectURL 秒开；
+  // 在缓存判定完成前不发起网络加载，避免切 Tab / 冷启动时缓存命中却仍重新联网与首帧闪烁。
   const [cachedUrl, setCachedUrl] = useState<string | null>(null);
+  const [cacheChecked, setCacheChecked] = useState(false);
   useEffect(() => {
-    if (!cacheCover || !src) { setCachedUrl(null); return; }
+    if (!cacheCover || !src) { setCachedUrl(null); setCacheChecked(true); return; }
     let alive = true;
-    void coverCache.lookup(src).then((u) => { if (alive && u) setCachedUrl(u); });
+    setCacheChecked(false);
+    void coverCache.lookup(src).then((u) => { if (!alive) return; setCachedUrl(u ?? null); setCacheChecked(true); });
     return () => { alive = false; };
   }, [cacheCover, src]);
   const urls = coverCandidates(src, fallbacks, raw);
@@ -248,6 +251,10 @@ export function Img({ src, fallbacks, alt = "", className = "", eager = false, f
           onError={() => { void coverCache.demote(src); setCachedUrl(null); }} />
       </div>
     );
+  }
+  // 缓存判定未 settle：先占位（不联网、不闪现），待 lookup 返回后决定走缓存或回退网络。
+  if (cacheCover && !cacheChecked) {
+    return <div className={`ios-image absolute inset-0 overflow-hidden ${className}`} data-ui="image-frame" data-cover-fit="cover" aria-hidden="true" />;
   }
   // 每个候选列表独立持有状态，避免换图后的 effect 把缓存命中的 onLoad 重置掉。
   return <ImageLoad key={urls.join("\n")} urls={urls} alt={alt} className={className} eager={eager} fetchPriority={fetchPriority} raw={raw} loadingIndicator={loadingIndicator} adaptive={adaptive} coverRole={coverRole} shimmer={shimmer} onError={onError}
