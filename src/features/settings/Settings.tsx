@@ -63,7 +63,7 @@ function IShield({ size = 16 }: { size?: number }) {
   );
 }
 
-const CACHE_LIMIT_TIERS = [256, 512, 1024, 0] as const;
+const CACHE_LIMIT_TIERS = [5120, 16384, 32768, 0] as const;
 const DYNAMIC_COLOR_STYLE_GROUPS = [{
   options: DYNAMIC_COLOR_STYLES.map((style) => ({ value: style, label: style })),
 }] as const;
@@ -370,10 +370,10 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
   const cacheLimitRaw = cacheInfo
     ? (cacheInfo.unlimited || cacheInfo.limitMb === 0 ? 0 : (cacheInfo.limitMb ?? Math.round(cacheInfo.limitBytes / (1024 * 1024))))
     : 0;
-  // 移除 128MB 档后历史配置安全回退：向上取最近可用档(128→256)，超上限归无上限
+  // 旧档（256MB/512MB/1GB 等）安全映射为最近可用档（→ 5GB），超 32GB 归无限制，避免越界/回退空值。
   const cacheLimitMb = CACHE_LIMIT_TIERS.includes(cacheLimitRaw as typeof CACHE_LIMIT_TIERS[number])
     ? cacheLimitRaw
-    : (cacheLimitRaw === 0 ? 0 : (CACHE_LIMIT_TIERS.find((mb) => mb > 0 && mb >= cacheLimitRaw) ?? (cacheLimitRaw > 1024 ? 0 : 1024)));
+    : (cacheLimitRaw === 0 ? 0 : (CACHE_LIMIT_TIERS.find((mb) => mb > 0 && mb >= cacheLimitRaw) ?? 0));
   const cacheUnlimited = cacheLimitMb === 0;
   // Defer heavy section summary IPCs (disk cache scan, LAN peers, playback log) past first paint.
   useEffect(() => {
