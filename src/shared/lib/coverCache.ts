@@ -6,6 +6,8 @@
 //  - 命中优先：lookup 返回 objectURL 供 <img> 秒开并刷新 lastAccess（LRU）。
 //  - 未命中：capture 抓取网络封面 → 降分辨率压缩(webp，回退 jpeg) → 写入并触发 LRU 淘汰。
 //  - 特性缺失（无 IndexedDB / 隐私模式）时所有 API 安全降级为 no-op，调用方自动回退原网络加载。
+import { logCoverCache } from "../diagnostics/coverDiagnostics";
+import { playbackLogEnabled } from "../diagnostics/playbackDiagnostics";
 
 export type CoverStats = { count: number; bytes: number };
 export type CoverLimit = number;
@@ -94,17 +96,19 @@ export function setLimit(limit: CoverLimit): CoverLimit {
 }
 
 /** 命中返回 objectURL（并异步刷新 lastAccess）；未命中/不可用返回 null。 */
-export async function lookup(url: string): Promise<string | null> {
+export async function lookup(url: string, tab?: string): Promise<string | null> {
   if (!available() || !url) return null;
   try {
     const db = await openDb();
     const rec = await reqToPromise<CoverRecord>(db.transaction(STORE, "readonly").objectStore(STORE).get(url) as IDBRequest<CoverRecord>);
-    if (!rec || !rec.blob) return null;
+    if (!rec || !rec.blob) { logCoverCache({ op: "lookup", url, tab, source: "miss" }); return null; }
+    const inMemory = objectUrls.has(url);
     const bump = db.transaction(STORE, "readwrite");
     bump.objectStore(STORE).put({ ...rec, lastAccess: Date.now() });
     void done(bump);
     let u = objectUrls.get(url);
     if (!u) { u = URL.createObjectURL(rec.blob); objectUrls.set(url, u); }
+    logCoverCache({ op: "lookup", url, tab, source: inMemory ? "memory" : "local" });
     return u;
   } catch { return null; }
 }
@@ -154,28 +158,34 @@ async function compress(blob: Blob): Promise<Blob | null> {
 }
 
 /** 抓取已加载成功的网络封面，压缩后入库；带并发去重。 */
-export async function capture(url: string, loadedUrl: string): Promise<void> {
+export async function capture(url: string, loadedUrl: string, tab?: string): Promise<void> {
   if (!available() || !url || !loadedUrl) return;
   if (url.startsWith("blob:") || url.startsWith("data:")) return; // 已是缓存/内联
   if (inFlight.has(url)) return;
   inFlight.add(url);
+  const diag = playbackLogEnabled();
   try {
     const db = await openDb();
+    const countNow = async (): Promise<number> => ((await reqToPromise<number>(db.transaction(STORE, "readonly").objectStore(STORE).count() as IDBRequest<number>)) ?? 0);
     const existing = await reqToPromise<CoverRecord>(db.transaction(STORE, "readonly").objectStore(STORE).get(url) as IDBRequest<CoverRecord>);
     if (existing && existing.blob) return; // 已缓存，跳过
+    const before = diag ? await countNow() : -1;
     const res = await fetch(loadedUrl, { cache: "force-cache", credentials: "omit" });
-    if (!res.ok) return;
+    if (!res.ok) { logCoverCache({ op: "capture", url, tab, source: "network", status: res.status, beforeCount: before }); return; }
     const raw = await res.blob();
-    if (!raw || !raw.size) return;
+    if (!raw || !raw.size) { logCoverCache({ op: "capture", url, tab, source: "network", status: "empty-body", beforeCount: before }); return; }
     // 优先存压缩缩略图；压缩失败（如 AVIF/HEIF/动图解码失败）时兜底存原图字节，
     // 保证至少能命中秒开，体积由 LRU 上限收敛。
     const payload = (await compress(raw)) ?? raw;
-    if (!payload || !payload.size) return;
+    if (!payload || !payload.size) { logCoverCache({ op: "capture", url, tab, source: "network", status: "compress-fail", beforeCount: before }); return; }
     const t = db.transaction(STORE, "readwrite");
     t.objectStore(STORE).put({ url, blob: payload, bytes: payload.size, created: Date.now(), lastAccess: Date.now() } satisfies CoverRecord);
     await done(t);
     await enforce();
-  } catch { /* noop */ } finally { inFlight.delete(url); }
+    if (diag) logCoverCache({ op: "capture", url, tab, source: "network", status: 200, beforeCount: before, afterCount: await countNow() });
+  } catch (e) {
+    logCoverCache({ op: "capture", url, tab, source: "network", status: e instanceof Error ? e.name : "error" });
+  } finally { inFlight.delete(url); }
 }
 
 /** LRU：超出上限（非无上限）时删除最久未访问的封面。 */

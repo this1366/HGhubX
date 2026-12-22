@@ -23,6 +23,7 @@ import { ActiveSourcePill } from "../../shared/ui/ActiveSourcePill";
 import { LocalSearchInput } from "../../shared/ui/LocalSearchInput";
 import { ScrollEdgeButtons } from "../../shared/ui/ScrollEdgeButtons";
 import { MediaCard, VirtualMediaGrid } from "../../shared/ui/cards";
+import { logPullRefresh } from "../../shared/diagnostics/coverDiagnostics";
 import type { CornerBadge } from "../../shared/ui/cards";
 import { computeGlobalLibrary, type GlobalEntry } from "./globalLibrary";
 
@@ -383,6 +384,11 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     setPullRefreshing(true);
     setFailedIds([]);
     continueHydrateFailedRef.current.clear();
+    // 诊断埋点：记录触发时条数/起始时间戳/是否空列表分支（仅在诊断日志开启时落盘）。
+    const pullStartAt = Date.now();
+    const sz = (x: unknown): number => (Array.isArray(x) ? (x as unknown[]).length : x instanceof Set ? x.size : 0);
+    const pullCounts = { fav: sz(favsRef.current), history: sz(historyRef.current), post: sz(postFavsRef.current) };
+    logPullRefresh({ phase: "start", tab: tabRef.current, counts: pullCounts, isEmpty: pullCounts.fav === 0 && pullCounts.history === 0 && pullCounts.post === 0 });
     try {
       // 关键修复：先提交一帧 refreshing 并维持最小展示时长；空列表时本函数原本全程无 await，
       // 会让 true→false 被批处理合并、收起 effect 不触发，导致指示器卡在「本机片库」上方。
@@ -552,6 +558,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       }
     } finally {
       pullRefreshingRef.current = false;
+      logPullRefresh({ phase: "end", tab: tabRef.current, counts: pullCounts, refreshingReset: !pullRefreshingRef.current, durationMs: Date.now() - pullStartAt });
       if (mounted.current) {
         setPullRefreshing(false);
         // 兜底收起：即便复位 effect 因批处理未触发，也在下一帧显式收起，确保指示器必隐藏。
@@ -1576,7 +1583,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const renderPostCard = useCallback((p: Post) => {
     const reason = blockReason(p.tags);
     const srcBadge: CornerBadge[] = activeSource?.name ? [{ label: activeSource.name, tone: "new" }] : [];
-    return <MediaCard itemId={p.id} blockedReason={reason} title={p.title} cover={p.cover} coverFallbacks={p.cover_fallbacks} coverRole="post" coverCache
+    return <MediaCard itemId={p.id} blockedReason={reason} title={p.title} cover={p.cover} coverFallbacks={p.cover_fallbacks} coverRole="post" coverCache coverCacheTab="favorites"
       subtitle={p.tags?.slice(0, 2).join(" · ") || tr("common.views", fmt(p.hot))}
       cornerBadges={srcBadge.length ? srcBadge : undefined}
       selectionMode={selectionMode} selected={selectedSet.has(p.id)} onLongPressId={beginSelection}
@@ -1588,14 +1595,14 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     if (entry.kind === "post") {
       const p = entry.post;
       if (!p) return null;
-      return <MediaCard title={p.title} cover={p.cover} coverFallbacks={p.cover_fallbacks} coverRole="post" coverCache
+      return <MediaCard title={p.title} cover={p.cover} coverFallbacks={p.cover_fallbacks} coverRole="post" coverCache coverCacheTab="global"
         subtitle={p.tags?.slice(0, 2).join(" · ")} cornerBadges={badges}
         onOpen={() => void openGlobalEntry(entry)} />;
     }
     const d = entry.detail;
     if (!d) return null;
     const latest = detailEpisodeCount(d);
-    return <MediaCard title={d.title} cover={d.cover} coverFallbacks={d.cover_fallbacks} coverCache score={d.score}
+    return <MediaCard title={d.title} cover={d.cover} coverFallbacks={d.cover_fallbacks} coverCache coverCacheTab="global" score={d.score}
       subtitle={d.tags?.slice(0, 2).join(" · ")}
       progress={entry.kind === "history" ? formatWatchProgress(entry.row, latest, d.is_finished) : undefined}
       cornerBadges={badges}
@@ -1615,7 +1622,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     const srcBadge: CornerBadge[] = [];
     if (activeSource?.name) srcBadge.push({ label: activeSource.name, tone: "new" });
     if (cardBadge) srcBadge.push({ label: cardBadge, tone: tab === "fav" && favFilter === "watching" ? "update" : "new" });
-    return <MediaCard itemId={c.id} blockedReason={reason} title={c.title} cover={c.cover} coverFallbacks={c.cover_fallbacks} coverCache score={c.score}
+    return <MediaCard itemId={c.id} blockedReason={reason} title={c.title} cover={c.cover} coverFallbacks={c.cover_fallbacks} coverCache coverCacheTab={tab === "fav" ? "favorites" : "history"} score={c.score}
       cornerBadges={srcBadge.length ? srcBadge : undefined}
       subtitle={tagLine}
       progress={formatWatchProgress(progress, latestCount, c.is_finished)}
