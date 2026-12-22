@@ -130,7 +130,7 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
       N_("settings.group.about"),
       N_("settings.aboutHghubx"),
     ],
-    raw: ["HGhubX"],
+    raw: ["HGhubX", "HGhubZ"],
   },
   phGeneral: {
     localized: [

@@ -211,7 +211,7 @@ export default function SourceOnboarding({
         {isMobile && (
           <div className="flex items-center gap-2">
             <Logo size={24} />
-            <span className="text-[15px] font-bold text-on">HGhubX</span>
+            <span className="text-[15px] font-bold text-on">HGhubZ</span>
           </div>
         )}
         <Button

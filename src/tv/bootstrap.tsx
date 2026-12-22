@@ -27,7 +27,7 @@ function TvStartup(){
     return scheduleBootDiagnostics({ layout: false });
   },[]);
   useEffect(()=>{
-    document.title = "HGhubX TV";
+    document.title = "HGhubZ TV";
   },[locale]);
   return (
     <TvErrorBoundary name="tv-root">

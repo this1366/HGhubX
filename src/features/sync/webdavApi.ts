@@ -91,7 +91,7 @@ export function readPublicConfig(): WebDavPublicConfig {
     const p = raw ? (JSON.parse(raw) as Partial<WebDavPublicConfig>) : {};
     return {
       baseUrl: typeof p.baseUrl === "string" ? p.baseUrl : "",
-      remoteDir: typeof p.remoteDir === "string" ? p.remoteDir : "HGhubX",
+      remoteDir: typeof p.remoteDir === "string" ? p.remoteDir : "HGhubZ",
       allowInvalidCerts: typeof p.allowInvalidCerts === "boolean" ? p.allowInvalidCerts : true,
       autoSync: typeof p.autoSync === "boolean" ? p.autoSync : false,
       syncHistory: typeof p.syncHistory === "boolean" ? p.syncHistory : true,
@@ -99,7 +99,7 @@ export function readPublicConfig(): WebDavPublicConfig {
       lastResult: typeof p.lastResult === "string" ? p.lastResult : "",
     };
   } catch {
-    return { baseUrl: "", remoteDir: "HGhubX", allowInvalidCerts: true, autoSync: false, syncHistory: true, lastSyncAt: 0, lastResult: "" };
+    return { baseUrl: "", remoteDir: "HGhubZ", allowInvalidCerts: true, autoSync: false, syncHistory: true, lastSyncAt: 0, lastResult: "" };
   }
 }
 

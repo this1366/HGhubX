@@ -42,7 +42,7 @@ function apply() {
 export function installTvDisplay() {
   if (!isTv) return;
   document.documentElement.dataset.appEdition = "tv";
-  document.title = "HGhubX TV";
+  document.title = "HGhubZ TV";
   apply();
   window.addEventListener("storage", event => {
     if (event.key !== KEY && event.key !== null) return;

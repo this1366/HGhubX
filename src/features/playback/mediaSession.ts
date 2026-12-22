@@ -820,9 +820,9 @@ function syncIosPlaybackActivation(backgroundPlay: boolean, forceSync: boolean, 
     const dur = owner ? safeDuration(owner.duration) : 0;
     const pos = owner ? safePosition(owner.position, dur) : 0;
     const payload: NativeMediaSessionState = {
-      title: owner?.title || "HGhubX",
+      title: owner?.title || "HGhubZ",
       artist: owner?.artist || "",
-      album: owner?.album || "HGhubX",
+      album: owner?.album || "HGhubZ",
       playing: true,
       positionMs: Math.round(pos * 1000),
       durationMs: Math.round(dur * 1000),
@@ -1515,9 +1515,9 @@ export function useMediaSession(options: UseMediaSessionOptions): void {
     }
     return {
       ownerId,
-      title: sanitizeText(cur.title, 200) || "HGhubX",
+      title: sanitizeText(cur.title, 200) || "HGhubZ",
       artist: sanitizeText(cur.artist, 120),
-      album: sanitizeText(cur.album, 120) || "HGhubX",
+      album: sanitizeText(cur.album, 120) || "HGhubZ",
       playing: isPlaying,
       muted: isMuted,
       buffering: isBuffering,

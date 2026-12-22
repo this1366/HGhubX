@@ -553,7 +553,7 @@ export function UpdateDialog({ info, checking, onRecheck, onClose }: {
                 <span className="hg-upd-ver-badge hg-upd-tnum">v{info.latest}</span>
                 <span className="hg-upd-ver-current hg-upd-tnum">{tr("update.currentV", info.current)}</span>
               </div>
-              <div className="hg-upd-hero-title">HGhubX</div>
+              <div className="hg-upd-hero-title">HGhubZ</div>
             </div>
           </div>
           {(publishedDate || sizeLabel) && (

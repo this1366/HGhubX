@@ -351,7 +351,7 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
-            placeholder="HGhubX"
+            placeholder="HGhubZ"
             value={remoteDir}
             disabled={disabled}
             style={{ width: "100%", boxSizing: "border-box", background: "transparent", border: "none", boxShadow: "none" }}

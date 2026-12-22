@@ -105,7 +105,7 @@ export default function AppUpdatePrompt({ suppressed = false }: { suppressed?: b
         </div>
         <div className="hg-upd-prompt-copy">
           <div className="hg-upd-prompt-title-row">
-            <div className="hg-upd-prompt-title hg-upd-tnum">HGhubX v{currentInfo.latest}</div>
+            <div className="hg-upd-prompt-title hg-upd-tnum">HGhubZ v{currentInfo.latest}</div>
             {sizeLabel && <span className="hg-upd-prompt-size hg-upd-tnum">{sizeLabel}</span>}
           </div>
           <p className="hg-upd-prompt-summary">{summary}</p>

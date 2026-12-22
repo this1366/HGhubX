@@ -1305,7 +1305,7 @@ export default memo(function SettingsPage({
             <>
               <div className="tv-about-head">
                 <Logo size={40} />
-                <h3>HGhubX TV {APP_VERSION}</h3>
+                <h3>HGhubZ TV {APP_VERSION}</h3>
               </div>
               {showUpdateCard && (
                 <div className="tv-update-card">
