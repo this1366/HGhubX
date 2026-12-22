@@ -72,7 +72,7 @@ export default function LanguageSettings({
 
   const list = (
     <div className="hg-lang-list" role="list" aria-label={tr("i18n.builtInLanguages")}>
-      {BUILTIN_METAS.map((item) => {
+      {BUILTIN_METAS.filter((item) => item.code !== "zh-TW").map((item) => {
         const active = catalog.locale === item.code;
         const recommended = catalog.recommendedLocale === item.code && !active;
         const indexLetter = getLocaleIndexLetter(item.englishName, item.code);

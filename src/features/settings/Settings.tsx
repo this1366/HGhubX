@@ -800,24 +800,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                 />
               </div>
             </>}
-            {isMobile && <div className="ios-settings-row flex-wrap">
-              <span className="ios-setting-icon"><IBoltF size={16} /></span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[14px] text-on">{tr("settings.hapticFeedback")}</div>
-                <div className="text-[12px] text-mut">{tr("settings.vibrationStrengthForButtonTapsAnd")}</div>
-              </div>
-              <SegmentedControl className="w-full" aria-label={tr("settings.hapticFeedback")} activeIndex={HAPTIC_LEVELS.indexOf(hapticLevel)}>
-                {([["off", tr("common.off")], ["light", tr("settings.light2")], ["medium", tr("settings.medium")], ["strong", tr("player.strong")]] as readonly [HapticLevel, string][]).map(([level, label]) => (
-                  <Button key={level} type="button" data-no-haptic aria-pressed={hapticLevel === level}
-                    onClick={() => {
-                      setHapticLevel(level);
-                      if (level !== "off") triggerHaptic("tap", level);
-                    }}>
-                    {label}
-                  </Button>
-                ))}
-              </SegmentedControl>
-            </div>}
             <div className="ios-settings-row flex-wrap">
               <span className="ios-setting-icon"><IHome size={16} /></span>
               <div className="flex-1 min-w-0">
@@ -1271,7 +1253,28 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
             )}
           </>)}
           {section("about", null, () => null)}
-          {section("phGeneral", null, () => null)}
+          {section("phGeneral", null, () => (
+            <>
+              {isMobile && <div className="ios-settings-row flex-wrap">
+                <span className="ios-setting-icon"><IBoltF size={16} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[14px] text-on">{tr("settings.hapticFeedback")}</div>
+                  <div className="text-[12px] text-mut">{tr("settings.vibrationStrengthForButtonTapsAnd")}</div>
+                </div>
+                <SegmentedControl className="w-full" aria-label={tr("settings.hapticFeedback")} activeIndex={HAPTIC_LEVELS.indexOf(hapticLevel)}>
+                  {([["off", tr("common.off")], ["light", tr("settings.light2")], ["medium", tr("settings.medium")], ["strong", tr("player.strong")]] as readonly [HapticLevel, string][]).map(([level, label]) => (
+                    <Button key={level} type="button" data-no-haptic aria-pressed={hapticLevel === level}
+                      onClick={() => {
+                        setHapticLevel(level);
+                        if (level !== "off") triggerHaptic("tap", level);
+                      }}>
+                      {label}
+                    </Button>
+                  ))}
+                </SegmentedControl>
+              </div>}
+            </>
+          ))}
           {section("phSpareA", null, () => null)}
           {section("phSpareB", null, () => null)}
           {section("phSpareC", null, () => null)}
