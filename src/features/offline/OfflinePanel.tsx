@@ -1,0 +1,124 @@
+// “离线播放”面板：筛选胶囊 + 清空已完成 + 统计摘要 + 任务卡片（封面/标题/集数/状态/进度/大小，▶本地播放 / ×删除）。
+import { useMemo, useState } from "react";
+import { LOCAL } from "../../shared/api/api";
+import { tr } from "../../shared/i18n";
+import { Button } from "../../shared/ui/ios/controls";
+import { Toggle } from "../../shared/ui/ui";
+import { usePrecacheSetting, updatePrecache } from "./precache";
+import { useOfflineDownloads } from "./useOfflineDownloads";
+import { OfflinePlayer } from "./OfflinePlayer";
+import type { OfflineJob } from "./api";
+
+const mb = (b: number) => (b / 1048576).toFixed(1);
+const img = (u: string) => (u ? `${LOCAL}/img?u=${encodeURIComponent(u)}` : "");
+
+export function OfflinePanel() {
+  const { jobs, stats, cancel, remove, clear } = useOfflineDownloads();
+  const pc = usePrecacheSetting();
+  const [filter, setFilter] = useState<"all" | "downloading" | "done">("all");
+  const [playing, setPlaying] = useState<OfflineJob | null>(null);
+
+  const shown = useMemo(
+    () =>
+      jobs.filter((j) =>
+        filter === "all" ? true : filter === "downloading" ? j.status === "downloading" || j.status === "queued" : j.status === "done",
+      ),
+    [jobs, filter],
+  );
+
+  return (
+    <>
+      <div className="mt-2.5 shrink-0 flex flex-wrap items-center gap-2" role="group" aria-label={tr("offline.filter")}>
+        <Button aria-pressed={filter === "all"} onClick={() => setFilter("all")} className="ios-filter-pill gap-1.5">
+          {tr("offline.all")}
+        </Button>
+        <Button aria-pressed={filter === "downloading"} onClick={() => setFilter("downloading")} className="ios-filter-pill gap-1.5">
+          {tr("offline.downloading")}
+        </Button>
+        <Button aria-pressed={filter === "done"} onClick={() => setFilter("done")} className="ios-filter-pill gap-1.5">
+          {tr("offline.done")}
+        </Button>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <span className="text-[12px] text-mut tabular-nums">{tr("offline.stats", stats.done, stats.usedMb)}</span>
+          {stats.done > 0 && (
+            <Button className="min-h-9 px-2 text-primary" onClick={() => void clear()}>
+              {tr("offline.clearDone")}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-2.5 shrink-0 flex flex-wrap items-center gap-2">
+        <Toggle on={pc.enabled} onChange={(v: boolean) => updatePrecache(v, pc.count)} label={tr("offline.precacheSetting")} />
+        {pc.enabled && (
+          <div className="flex items-center gap-1 ml-auto" role="group" aria-label={tr("offline.precacheCount")}>
+            {[1, 2, 3, 5].map((n) => (
+              <Button key={n} aria-pressed={pc.count === n} onClick={() => updatePrecache(pc.enabled, n)} className="ios-filter-pill min-h-9 px-2.5 text-[12px] tabular-nums">
+                {tr("offline.precacheN", n)}
+              </Button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {shown.length === 0 ? (
+        <div className="mt-6 flex-1 flex items-center justify-center text-mut text-[13px]">{tr("offline.empty")}</div>
+      ) : (
+        <div className="mt-3 flex-1 flex flex-col gap-2.5">
+          {shown.map((j) => (
+            <div key={j.id} className="flex items-center gap-3 rounded-(--r-xs) bg-s3 p-2.5">
+              {j.cover ? (
+                <img src={img(j.cover)} alt="" loading="lazy" className="w-14 h-20 object-cover rounded-(--r-xs) bg-s1 shrink-0" />
+              ) : (
+                <div className="w-14 h-20 rounded-(--r-xs) bg-s1 shrink-0" />
+              )}
+              <div className="flex-1 min-w-0">
+                <div className="font-medium truncate">{j.title}</div>
+                <div className="text-[12px] text-mut mt-0.5">
+                  {tr("offline.episodeLabel", j.ep)}
+                  {j.quality_label ? ` · ${j.quality_label}` : ""}
+                </div>
+                {j.status === "downloading" || j.status === "queued" ? (
+                  <div className="mt-1.5">
+                    <div className="h-1.5 rounded bg-s1 overflow-hidden">
+                      <div className="h-full bg-primary transition-[width]" style={{ width: `${j.progress}%` }} />
+                    </div>
+                    <div className="text-[11px] text-mut mt-1 tabular-nums">
+                      {j.status === "queued" ? tr("offline.queued") : `${j.progress}% · ${mb(j.downloaded_bytes)} MB`}
+                    </div>
+                  </div>
+                ) : j.status === "done" ? (
+                  <div className="text-[12px] text-mut mt-0.5 tabular-nums">
+                    {tr("offline.done")}
+                    {j.total_bytes ? ` · ${mb(j.total_bytes)} MB` : ""}
+                  </div>
+                ) : j.status === "failed" ? (
+                  <div className="text-[12px] text-danger mt-0.5">{tr("offline.failed")}</div>
+                ) : (
+                  <div className="text-[12px] text-mut mt-0.5">{tr("offline.canceled")}</div>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {(j.status === "downloading" || j.status === "queued") && (
+                  <Button className="min-h-9 px-2" onClick={() => void cancel(j.id)}>
+                    {tr("offline.cancel")}
+                  </Button>
+                )}
+                {j.status === "done" && j.local_file && (
+                  <Button className="min-h-9 px-3 text-primary" onClick={() => setPlaying(j)}>
+                    {tr("offline.play")}
+                  </Button>
+                )}
+                <Button variant="danger" className="min-h-9 w-9 px-0" aria-label={tr("offline.delete")} onClick={() => void remove(j.id)}>
+                  ✕
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <OfflinePlayer job={playing} onClose={() => setPlaying(null)} />
+    </>
+  );
+}

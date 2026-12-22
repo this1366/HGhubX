@@ -517,6 +517,7 @@ export default function Feed({
                   isActive={isActive} pageActive={active} isDesktop={isDesktop} fs={fs} clean={clean} controlsLocked={controlsLocked} idle={chromeIdle} rotated={rotated} mode={mode} kind={kind}
                   title={title} index={index} effectiveLength={effectiveVideoIds.length} bottomInset={bottomInset}
                   curEp={curEp} duration={duration} meta={meta} post={post} desktopScrubbing={desktopScrubbing}
+                  videoId={curId}
                   landscapeVideo={landscapeVideo} capsuleOn={capsuleOn} zoom={zoom} setZoom={setZoom}
                   liked={liked} collected={collected} likePending={likePending} collectPending={collectPending}
                   heartBurst={heartBurst} likeCount={likeCount} collectCount={collectCount}

@@ -16,6 +16,7 @@ export const PLAYBACK_BUTTONS = [
   { id: "like", label: N_("common.likes"), hint: N_("shared.portraitSideRailStillAvailableIn") },
   { id: "favorite", label: N_("common.favorites"), hint: N_("shared.portraitSideRailStillAvailableIn") },
   { id: "comments", label: N_("common.comments"), hint: N_("shared.portraitSideRailStillAvailableIn") },
+  { id: "download", label: N_("offline.download"), hint: N_("shared.portraitSideRailStillAvailableIn") },
   { id: "episodePicker", label: N_("common.episodes"), hint: N_("shared.portraitAndFullscreenDockStill") },
   { id: "mute", label: N_("common.mute"), hint: N_("shared.portraitDockAndFullscreenTopRight") },
   { id: "swipeEpisode", label: N_("player.swipeForEpisodes"), hint: N_("shared.portraitDockStillAvailableInMore") },

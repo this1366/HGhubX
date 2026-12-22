@@ -264,6 +264,7 @@ if (existsSync(manifestPath)) {
     for (const perm of [
       "android.permission.FOREGROUND_SERVICE",
       "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+      "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
       "android.permission.POST_NOTIFICATIONS",
     ]) {
       const escaped = perm.replace(/\./g, "\\.");
@@ -301,6 +302,27 @@ if (existsSync(manifestPath)) {
     } else if (existingService.length !== 1 ||
         existingService[0][0].replace(/\s+/g, " ") !== mediaService.join(" ").replace(/\s+/g, " ")) {
       fail(manifestPath, "Android 媒体播放服务声明与预期范围不一致");
+    }
+
+    const offlineDownloadService = [
+      '<service',
+      '    android:name=".OfflineDownloadService"',
+      '    android:exported="false"',
+      '    android:foregroundServiceType="dataSync" />',
+    ];
+    const existingOfflineService = matches(
+      updatedManifest,
+      /<service\b[^>]*\sandroid:name\s*=\s*["'](?:\.|com\.hghubx\.app\.)OfflineDownloadService["'][^>]*\/?>/g,
+    );
+    if (existingOfflineService.length === 0) {
+      const closing = matches(updatedManifest, /<\/application\s*>/g);
+      if (closing.length !== 1) fail(manifestPath, "无法定位 Android 应用结束标签");
+      const at = closing[0].index;
+      updatedManifest = updatedManifest.slice(0, at) + "    " +
+        offlineDownloadService.join("\n        ") + "\n    " + updatedManifest.slice(at);
+    } else if (existingOfflineService.length !== 1 ||
+        existingOfflineService[0][0].replace(/\s+/g, " ") !== offlineDownloadService.join(" ").replace(/\s+/g, " ")) {
+      fail(manifestPath, "Android 离线下载前台服务声明与预期范围不一致");
     }
 
     // Remove legacy standalone SourceBrowserActivity declaration if present from an older build.
@@ -1308,6 +1330,18 @@ class MainActivity : TauriActivity() {
     }
 
     @JavascriptInterface
+    fun updateDownloadService(payloadJson: String) {
+      if (isFinishing || isDestroyed) return
+      OfflineDownloadService.update(applicationContext, payloadJson)
+    }
+
+    @JavascriptInterface
+    fun clearDownloadService() {
+      if (isFinishing || isDestroyed) return
+      OfflineDownloadService.clear(applicationContext)
+    }
+
+    @JavascriptInterface
     fun setBackgroundPlayActive(active: Boolean) {
       backgroundPlayActive = active
       runOnUiThread {
@@ -2008,6 +2042,13 @@ class MainActivity : TauriActivity() {
   if (!existsSync(generatedMediaService) ||
       readFileSync(generatedMediaService, "utf8") !== readFileSync(mediaServiceHelper, "utf8")) {
     copyFileSync(mediaServiceHelper, generatedMediaService);
+  }
+  const offlineServiceHelper = join(root, "src-tauri", "android", "OfflineDownloadService.kt");
+  const generatedOfflineService = join(dirname(appActivityPath), "OfflineDownloadService.kt");
+  if (!existsSync(offlineServiceHelper)) fail(offlineServiceHelper, "缺少 Android 离线下载前台服务");
+  if (!existsSync(generatedOfflineService) ||
+      readFileSync(generatedOfflineService, "utf8") !== readFileSync(offlineServiceHelper, "utf8")) {
+    copyFileSync(offlineServiceHelper, generatedOfflineService);
   }
   const pipHelperSource = join(root, "src-tauri", "android", "PictureInPictureHelper.kt");
   const generatedPipHelper = join(dirname(appActivityPath), "PictureInPictureHelper.kt");
