@@ -23,6 +23,7 @@ import { VideoSortMenu } from "../../shared/ui/VideoSortMenu";
 import { traceRequest, traceSkeleton } from "../../shared/lib/coverTrace"; // [COVER_TRACE] 临时调试
 import { ScrollEdgeButtons } from "../../shared/ui/ScrollEdgeButtons";
 import { PullToRefresh } from "../../shared/ui/PullToRefresh";
+import { showToast } from "../../shared/model/store";
 import * as coverCache from "../../shared/lib/coverCache";
 import { resolveCatalogSortTab, sortVideosByMetric, type CatalogSortTab, type VideoSortDirection, type VideoSortMetric } from "../../shared/model/videoSort";
 import {
@@ -222,12 +223,12 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
     return () => { mounted.current = false; };
   }, []);
 
-  const loadPreview = useCallback(async (key: string, ch?: ResolvedChannel, force = false): Promise<void> => {
+  const loadPreview = useCallback(async (key: string, ch?: ResolvedChannel, force = false): Promise<"updated" | "same" | "error" | null> => {
     const inFlightKey = JSON.stringify([previewScope, key]);
     const waiting = gate.first();
-    if (!activeRef.current || scopeRef.current !== previewScope || accountGeneration() !== accountRevision) return;
+    if (!activeRef.current || scopeRef.current !== previewScope || accountGeneration() !== accountRevision) return null;
     // 手动下拉刷新(force): 绕过 in-flight/gate 拦截与内存快照, 强制重发拉取最新批次。
-    if (!force && (pending.current.has(inFlightKey) || (waiting && waiting.target !== key))) return;
+    if (!force && (pending.current.has(inFlightKey) || (waiting && waiting.target !== key))) return null;
     const publish = (entry: PreviewEntry) => {
       if (!mounted.current || scopeRef.current !== previewScope || accountGeneration() !== accountRevision) return;
       setPreviews(previous => {
@@ -244,6 +245,7 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
     pending.current.add(inFlightKey);
     gate.retrying(key);
     publish({ loading: true, error: undefined });
+    let outcome: "updated" | "same" | "error" | null = null;
     // [COVER_TRACE] 临时调试计时：进入页→响应→解析→骨架屏消失
     const _t0 = performance.now();
     traceRequest(`category:${key}`, "start", 0);
@@ -256,23 +258,27 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
         traceRequest(`category:${key}`, "response", performance.now() - _t0);
         const postsAll = result?.items || [];
         publish({ loading: false, ...(postsAll.length ? { posts: postsAll } : {}) });
+        outcome = postsAll.length ? "updated" : "same";
       } else if (ch?.kind === "post") {
         const result = await api.postCategory(ch.id, 1, size, sort);
         traceRequest(`category:${key}`, "response", performance.now() - _t0);
         const items = result?.items || [];
         const postsKeep = cap === undefined ? items : items.slice(0, cap);
         publish({ loading: false, ...(postsKeep.length ? { posts: postsKeep } : {}) });
+        outcome = postsKeep.length ? "updated" : "same";
       } else if (ch?.kind === "feed" || key === "__feed__") {
         const result = await api.feed(1, DEFAULT_PREVIEW_LIMIT);
         traceRequest(`category:${key}`, "response", performance.now() - _t0);
         const feedVids = result?.items || [];
         publish({ loading: false, ...(feedVids.length ? { videos: feedVids } : {}) });
+        outcome = feedVids.length ? "updated" : "same";
       } else {
         const result = await api.category(ch?.preview?.cate?.trim() || key, 1, size, sort);
         traceRequest(`category:${key}`, "response", performance.now() - _t0);
         const items = result?.items || [];
         const vidKeep = cap === undefined ? items : items.slice(0, cap);
         publish({ loading: false, ...(vidKeep.length ? { videos: vidKeep } : {}) });
+        outcome = vidKeep.length ? "updated" : "same";
       }
       traceRequest(`category:${key}`, "parsed", performance.now() - _t0);
       traceSkeleton(`category:${key}`, performance.now() - _t0);
@@ -282,9 +288,11 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
       const message = (error as Error).message || tr("common.loadFailed");
       if (serializePreviews) gate.failed(key, isSiteVerificationRequired(error), message);
       publish({ loading: false, error: message });
+      outcome = "error";
     } finally {
       pending.current.delete(inFlightKey);
     }
+    return outcome;
   }, [previewScope, accountGeneration, accountRevision, gate, serializePreviews]);
 
   const drainPreviews = useCallback(function drain() {
@@ -430,10 +438,17 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
       await loadRuntimeCategories(true);
       if (tk !== refreshToken.current) return;
       loadedKeysRef.current.clear();
-      await Promise.all([
-        ...channels.map((c) => loadPreview(c.id, c, true).catch(() => { /* 错误可见性由 loadPreview 内部保留 */ })),
-        ...(showDefaultPosts ? [loadPreview("__posts__", undefined, true).catch(() => { /* noop */ })] : []),
+      const outs = await Promise.all([
+        ...channels.map((c) => loadPreview(c.id, c, true).catch(() => "error" as const)),
+        ...(showDefaultPosts ? [loadPreview("__posts__", undefined, true).catch(() => "error" as const)] : []),
       ]);
+      if (tk === refreshToken.current) {
+        const updated = outs.filter((o) => o === "updated").length;
+        const errored = outs.filter((o) => o === "error").length;
+        if (updated > 0) showToast(tr("category.refreshSuccess"), "ok", "category-refresh");
+        else if (errored > 0) showToast(tr("category.refreshFailed"), "info", "category-refresh");
+        else showToast(tr("category.refreshNoNew"), "info", "category-refresh");
+      }
     } finally {
       if (tk === refreshToken.current) {
         isRefreshingRef.current = false;
