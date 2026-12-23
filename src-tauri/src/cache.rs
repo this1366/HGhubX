@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub const DEFAULT_LIMIT_MB: u64 = 0;
+pub const DEFAULT_LIMIT_MB: u64 = 16384;
 const MIN_FINITE_LIMIT_MB: u64 = 32;
 const MAX_FINITE_LIMIT_MB: u64 = 65536;
 

@@ -682,7 +682,7 @@ pub fn bind(dir: &Path) {
         log.enabled = saved
             .as_ref()
             .and_then(|v| v["enabled"].as_bool())
-            .unwrap_or(false);
+            .unwrap_or(true);
         log.limit_mb = saved
             .as_ref()
             .and_then(|v| v["limitMb"].as_u64())

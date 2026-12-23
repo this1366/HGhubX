@@ -8,7 +8,7 @@ use std::sync::{Mutex, MutexGuard, Once, OnceLock};
 use std::time::{Duration, Instant};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime, UtcOffset};
 
-pub(crate) const DEFAULT_LOG_LIMIT_MB: u64 = 4;
+pub(crate) const DEFAULT_LOG_LIMIT_MB: u64 = 16;
 pub(crate) const MIN_FINITE_LOG_LIMIT_MB: u64 = 1;
 pub(crate) const MAX_FINITE_LOG_LIMIT_MB: u64 = 1024;
 const DEFAULT_DEBUG_FILE_LIMIT: u64 = (DEFAULT_LOG_LIMIT_MB * 1024 * 1024) / 8;

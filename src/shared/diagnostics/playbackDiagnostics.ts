@@ -9,7 +9,7 @@ export function registerHlsVersion(version: string) {
   registeredHlsVersion = version;
 }
 
-export const DEFAULT_LOG_LIMIT_MB = 4;
+export const DEFAULT_LOG_LIMIT_MB = 16;
 export const LOG_LIMIT_TIERS = [4, 8, 16, 0] as const;
 
 type Data = Record<string, unknown>;
@@ -97,7 +97,7 @@ function normalizeStatus(raw: RawStatus): PlaybackLogStatus {
 }
 
 let state: Snapshot = {
-  enabled: false,
+  enabled: true,
   path: null,
   error: null,
   limitMb: DEFAULT_LOG_LIMIT_MB,
