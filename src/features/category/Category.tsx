@@ -20,6 +20,7 @@ import { IAward, IBack, IChevR, IClock, IFilm, IFlame, ILayers, ISearch, ISpark,
 import { tr } from "../../shared/i18n";
 import { useTabSwipe } from "../../shared/ui/hooks/useTabSwipe";
 import { VideoSortMenu } from "../../shared/ui/VideoSortMenu";
+import { traceRequest, traceSkeleton } from "../../shared/lib/coverTrace"; // [COVER_TRACE] 临时调试
 import { ScrollEdgeButtons } from "../../shared/ui/ScrollEdgeButtons";
 import { resolveCatalogSortTab, sortVideosByMetric, type CatalogSortTab, type VideoSortDirection, type VideoSortMetric } from "../../shared/model/videoSort";
 import {
@@ -237,27 +238,37 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
     pending.current.add(inFlightKey);
     gate.retrying(key);
     publish({ loading: true, error: undefined });
+    // [COVER_TRACE] 临时调试计时：进入页→响应→解析→骨架屏消失
+    const _t0 = performance.now();
+    traceRequest(`category:${key}`, "start", 0);
     try {
       const cap = configuredLimit(ch);
       const size = cap ?? DEFAULT_PREVIEW_LIMIT;
       const sort = catalogSortDefaultKey(ch?.sorts) || undefined;
       if (key === "__posts__") {
         const result = await api.posts(1, DEFAULT_PREVIEW_LIMIT, "latest");
+        traceRequest(`category:${key}`, "response", performance.now() - _t0);
         publish({ loading: false, posts: result?.items || [] });
       } else if (ch?.kind === "post") {
         const result = await api.postCategory(ch.id, 1, size, sort);
+        traceRequest(`category:${key}`, "response", performance.now() - _t0);
         const items = result?.items || [];
         publish({ loading: false, posts: cap === undefined ? items : items.slice(0, cap) });
       } else if (ch?.kind === "feed" || key === "__feed__") {
         const result = await api.feed(1, DEFAULT_PREVIEW_LIMIT);
+        traceRequest(`category:${key}`, "response", performance.now() - _t0);
         publish({ loading: false, videos: result?.items || [] });
       } else {
         const result = await api.category(ch?.preview?.cate?.trim() || key, 1, size, sort);
+        traceRequest(`category:${key}`, "response", performance.now() - _t0);
         const items = result?.items || [];
         publish({ loading: false, videos: cap === undefined ? items : items.slice(0, cap) });
       }
+      traceRequest(`category:${key}`, "parsed", performance.now() - _t0);
+      traceSkeleton(`category:${key}`, performance.now() - _t0);
       gate.succeeded(key);
     } catch (error) {
+      traceSkeleton(`category:${key}`, performance.now() - _t0);
       const message = (error as Error).message || tr("common.loadFailed");
       if (serializePreviews) gate.failed(key, isSiteVerificationRequired(error), message);
       publish({ loading: false, error: message });

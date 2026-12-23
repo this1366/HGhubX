@@ -15,6 +15,7 @@ import { ErrorRecoveryActions } from "../../shared/ui/ErrorRecoveryActions";
 import { ActiveSourcePill } from "../../shared/ui/ActiveSourcePill";
 import { ScrollEdgeButtons } from "../../shared/ui/ScrollEdgeButtons";
 import { useSearchResults } from "./useSearchResults";
+import { traceRequest, traceSkeleton } from "../../shared/lib/coverTrace"; // [COVER_TRACE] 临时调试
 import { useRankings, type RankKind } from "./useRankings";
 import { SearchTags } from "./SearchTags";
 import { SearchAuthors } from "../authors/SearchAuthors";
@@ -108,6 +109,24 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
   const hotLoadedAt = useRef(0);
   const aliveRef = useRef(true);
   useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
+  // [COVER_TRACE] 临时调试：搜索页首屏请求与骨架屏计时
+  const _traceT0 = useRef(0);
+  const _traceActive = useRef(false);
+  useEffect(() => {
+    if (!submitted) { _traceActive.current = false; return; }
+    _traceT0.current = performance.now();
+    _traceActive.current = true;
+    traceRequest(`search:${tab}`, "start", 0);
+  }, [submitted, tab]);
+  useEffect(() => {
+    if (!_traceActive.current || loading) return;
+    if (request?.page && request.page > 1) return;
+    _traceActive.current = false;
+    const ms = performance.now() - _traceT0.current;
+    traceRequest(`search:${tab}`, "response", ms);
+    traceRequest(`search:${tab}`, "parsed", ms);
+    traceSkeleton(`search:${tab}`, ms);
+  }, [loading, request?.page, tab]);
   useEffect(() => {
     const reset = () => resetSearchRef.current(false);
     window.addEventListener("hg:search-reset", reset);

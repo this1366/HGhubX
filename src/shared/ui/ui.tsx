@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { coverCandidates, isMobile, platform } from "../api/api";
 import { getFullscreenElement, onFullscreenChange } from "../lib/fullscreen";
 import * as coverCache from "../lib/coverCache";
+import { coverHit } from "../lib/coverTrace"; // [COVER_TRACE] 临时调试，后续随该文件一并删除
 import { Modal, useDialogTitle } from "./ios/overlays";
 export { Sheet, Modal } from "./ios/overlays";
 import { useToasts } from "../model/store";
@@ -236,11 +237,27 @@ export function Img({ src, fallbacks, alt = "", className = "", eager = false, f
   // 在缓存判定完成前不发起网络加载，避免切 Tab / 冷启动时缓存命中却仍重新联网与首帧闪烁。
   const [cachedUrl, setCachedUrl] = useState<string | null>(() => (cacheCover && src ? coverCache.peekMemory(src) : null));
   const [cacheChecked, setCacheChecked] = useState<boolean>(() => !cacheCover || !src || coverCache.peekMemory(src) !== null);
+  // [COVER_TRACE] 临时调试：首屏封面加载耗时来源
+  const traceT0 = useRef(0);
+  const memHitLogged = useRef(false);
+  const netLogged = useRef(false);
+  if (cacheCover && src && cachedUrl && !memHitLogged.current) {
+    memHitLogged.current = true;
+    coverHit(src, "hit", "memory", 0, cacheTab);
+  }
   useEffect(() => {
     if (!cacheCover || !src) { setCachedUrl(null); setCacheChecked(true); return; }
     let alive = true;
     setCacheChecked(false);
-    void coverCache.lookup(src, cacheTab).then((u) => { if (!alive) return; setCachedUrl(u ?? null); setCacheChecked(true); });
+    netLogged.current = false;
+    traceT0.current = performance.now();
+    void coverCache.lookup(src, cacheTab).then((u) => {
+      if (!alive) return;
+      const ms = performance.now() - traceT0.current;
+      // 内存已命中的不再重复记 indexeddb；未命中留给 onLoaded/onError 记 network 回源
+      if (u != null && !memHitLogged.current) coverHit(src, "hit", "indexeddb", ms, cacheTab);
+      setCachedUrl(u ?? null); setCacheChecked(true);
+    });
     return () => { alive = false; };
   }, [cacheCover, src]);
   const urls = coverCandidates(src, fallbacks, raw);
@@ -257,8 +274,12 @@ export function Img({ src, fallbacks, alt = "", className = "", eager = false, f
     return <div className={`ios-image absolute inset-0 overflow-hidden ${className}`} data-ui="image-frame" data-cover-fit="cover" aria-hidden="true" />;
   }
   // 每个候选列表独立持有状态，避免换图后的 effect 把缓存命中的 onLoad 重置掉。
-  return <ImageLoad key={urls.join("\n")} urls={urls} alt={alt} className={className} eager={eager} fetchPriority={fetchPriority} raw={raw} loadingIndicator={loadingIndicator} adaptive={adaptive} coverRole={coverRole} shimmer={shimmer} onError={onError}
-    onLoaded={cacheCover && src ? (loaded) => { void coverCache.capture(src, loaded, cacheTab); } : undefined} />;
+  return <ImageLoad key={urls.join("\n")} urls={urls} alt={alt} className={className} eager={eager} fetchPriority={fetchPriority} raw={raw} loadingIndicator={loadingIndicator} adaptive={adaptive} coverRole={coverRole} shimmer={shimmer}
+    onError={cacheCover && src ? () => { if (!memHitLogged.current && !netLogged.current) { netLogged.current = true; coverHit(src, "error", "none", performance.now() - traceT0.current, cacheTab); } onError?.(); } : onError}
+    onLoaded={cacheCover && src ? (loaded) => {
+      if (!memHitLogged.current && !netLogged.current) { netLogged.current = true; coverHit(src, "hit", "network", performance.now() - traceT0.current, cacheTab); }
+      void coverCache.capture(src, loaded, cacheTab);
+    } : undefined} />;
 }
 
 function ImageLoad({ urls, alt, className, eager, fetchPriority, raw, loadingIndicator, adaptive, coverRole, shimmer, onError, onLoaded }: {
