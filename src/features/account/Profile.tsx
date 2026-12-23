@@ -1201,6 +1201,12 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const favoriteSyncFailed = favoriteStateUnknown && !accountSync.busy;
   const syncingFavorites = favoriteStateUnknown && !favoriteSyncFailed;
   const localFilterEmpty = hasLocalQuery && baseIds.length > 0 && ids.length === 0;
+  // 跨源是否命中(按当前筛选词过滤后): 有命中时主列表空态让位给其他视频源区块, 避免遮挡。
+  const hasCrossHits = (showingPosts
+    ? (globalLib?.postFavOthers.filter((e) => !!e.post) ?? [])
+    : tab === "history"
+      ? (globalLib?.historyOthers.filter((e) => !!e.detail) ?? [])
+      : (globalLib?.favOthers.filter((e) => !!e.detail) ?? [])).filter(matchesGlobalQuery).length > 0;
   const hasActiveFavItems = (showingPosts ? postFavs.length > 0 : favs.length > 0)
     || (globalLib?.favOthers.length ?? 0) > 0 || (globalLib?.postFavOthers.length ?? 0) > 0;
   /* 最近一条未看完的观看记录：先读本地快照/内存缓存秒显，再对未覆盖在当前列表里的单条记录后台重验封面与标题。 */
@@ -2233,7 +2239,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
               onAction={() => { if (accountSync.authError) setLoginOpen(true); else void syncAccount({ manual: true }).catch(() => {}); }} />
           ) : syncingFavorites ? (
             <FavoriteSyncState wide={wide} />
-          ) : loading && !cardsCount && !localFilterEmpty ? (
+          ) : loading && !cardsCount && !localFilterEmpty && !hasCrossHits ? (
             <PosterGridSkeleton count={isMobile ? 6 : 10} wide={wide} />
           ) : showingPosts && postCards.length ? (
             <VirtualMediaGrid
@@ -2251,7 +2257,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
               getKey={getMediaItemKey}
               renderItem={renderVideoCard}
             />
-          ) : localFilterEmpty ? (
+          ) : localFilterEmpty && !hasCrossHits ? (
             <Empty
               icon={<ISearch size={24} />}
               title={tr("account.noMatchingItemsFound")}
@@ -2266,7 +2272,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
           ) : filterFailedIds.length ? (
             <Empty icon={<IStar size={24} />} title={tr("account.failedToLoadFavorites")}
               sub={tr("account.someFavoritesFailedToLoadFiltered")} action={tr("common.retry")} onAction={() => setReload(n => n + 1)} />
-          ) : filterEmpty ? (
+          ) : filterEmpty && !hasCrossHits ? (
             <Empty icon={<IStar size={24} />}
               title={favFilter === "watching" ? tr("account.noUnwatchedFavorites")
                 : favFilter === "watched" ? tr("account.noCaughtUpFavorites")
@@ -2277,7 +2283,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
             <Empty icon={tab === "fav" ? <IStar size={24} /> : <IClock size={24} />}
               title={tab === "fav" ? tr("account.failedToLoadFavorites") : tr("account.failedToLoadWatchHistory")}
               sub={tr("account.yourRecordsAreSafeRetryTo")} action={tr("common.retry")} onAction={() => setReload(n => n + 1)} />
-          ) : showingPosts ? (
+          ) : hasCrossHits ? null : showingPosts ? (
             <Empty icon={<IStar size={24} />} title={tr("account.noFavoritePostsYet")}
               sub={tr("account.bookmarkPostsOnThePostsPage")}
               action={tr("account.browsePosts")} onAction={() => push({ kind: "posts" })} />
