@@ -58,6 +58,9 @@ export const clearCompletedOffline = () => invoke<number>("offline_clear_complet
 export const statsOffline = () => invoke<OfflineStats>("offline_stats");
 /** 优先用系统外部视频 App 打开离线单文件; 失败(分片/无外部播放器/拉起异常)时前端回退内置播放器。 */
 export const openOfflineExternal = (id: string) => invoke<void>("offline_open_external", { id });
+/** 将可直读单文件副本导出到公共 Download/HGhubZ; 分片/无权限时报错(不阻塞)。 */
+export const exportOfflineToDownload = (id: string) =>
+  invoke<string>("offline_export_to_download", { id });
 
 export const subscribeOfflineProgress = (onJob: (job: OfflineJob) => void): Promise<UnlistenFn> =>
   listen<OfflineJob>("offline://progress", (e) => onJob(e.payload));

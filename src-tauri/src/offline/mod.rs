@@ -329,6 +329,80 @@ pub async fn offline_clear_completed(app: AppHandle) -> Result<usize, String> {
     Ok(done.len())
 }
 
+/// 清洗用作文件名的标题: 去掉路径/非法字符与控制符, 限长。
+fn sanitize_file_name(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        match c {
+            '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => out.push('_'),
+            c if (c as u32) < 0x20 => {}
+            c => out.push(c),
+        }
+    }
+    let t: String = out.trim().chars().take(60).collect();
+    if t.is_empty() { "video".to_string() } else { t }
+}
+
+/// 公共 Download 候选目录（尽力而为）：优先 EXTERNAL_STORAGE，再常见标准路径。
+fn download_candidates() -> Vec<std::path::PathBuf> {
+    let mut v = Vec::new();
+    if let Ok(p) = std::env::var("EXTERNAL_STORAGE") {
+        if !p.trim().is_empty() {
+            v.push(std::path::PathBuf::from(p).join("Download"));
+        }
+    }
+    for e in ["/storage/emulated/0/Download", "/storage/self/primary/Download", "/sdcard/Download"] {
+        v.push(std::path::PathBuf::from(e));
+    }
+    v
+}
+
+#[tauri::command]
+pub async fn offline_export_to_download(app: AppHandle, id: String) -> Result<String, String> {
+    let _ = &app;
+    // 仅对可直读单文件(mp4/ts 等)导出副本到公共 Download/HGhubZ; 不动私有目录与容量统计。
+    let job = store::snapshot(&id).ok_or_else(|| "job not found".to_string())?;
+    let fname = job
+        .merged_file
+        .clone()
+        .or_else(|| job.local_file.clone())
+        .ok_or_else(|| "no local file".to_string())?;
+    let lower = fname.to_ascii_lowercase();
+    if ![
+        ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".ts", ".m2ts",
+    ]
+    .iter()
+    .any(|e| lower.ends_with(e))
+    {
+        return Err("not_direct_file".to_string());
+    }
+    let src = store::job_dir(&job.id).join(&fname);
+    if !src.is_file() {
+        return Err("file_missing".to_string());
+    }
+    let ext = fname.rsplit_once('.').map(|(_, e)| e).unwrap_or("mp4");
+    let base = format!("{}_ep{}.{ext}", sanitize_file_name(&job.title), job.ep);
+    for d in download_candidates() {
+        let target = d.join("HGhubZ");
+        if std::fs::create_dir_all(&target).is_err() {
+            continue;
+        }
+        let tmp = target.join(format!("{base}.part"));
+        let dst = target.join(&base);
+        if std::fs::copy(&src, &tmp).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+            continue;
+        }
+        match std::fs::rename(&tmp, &dst) {
+            Ok(()) => return Ok(dst.to_string_lossy().into_owned()),
+            Err(_) => {
+                let _ = std::fs::remove_file(&tmp);
+            }
+        }
+    }
+    Err("no_writable_download_dir".to_string())
+}
+
 #[tauri::command]
 pub async fn offline_open_external(app: AppHandle, id: String) -> Result<(), String> {
     // 优先调起外部视频 App: 仅可直读单文件(mp4/mov/webm/mkv)才拉起; 分片/HLS 清单或缺文件均回退内置。

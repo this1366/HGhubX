@@ -7,7 +7,7 @@ import { ConfirmDialog, Img, Toggle } from "../../shared/ui/ui";
 import { usePrecacheSetting, updatePrecache } from "./precache";
 import { useOfflineDownloads } from "./useOfflineDownloads";
 import { OfflinePlayer } from "./OfflinePlayer";
-import { openOfflineExternal, type OfflineJob } from "./api";
+import { openOfflineExternal, exportOfflineToDownload, type OfflineJob } from "./api";
 
 const mb = (b: number) => (b / 1048576).toFixed(1);
 // 容量统一按 GB 展示（适度小数避免全 0 难以辨认，0 字节安全显示为 0 GB）。
@@ -111,6 +111,29 @@ export function OfflinePanel() {
       setPlaying(j);
     }
   }, []);
+  const [exporting, setExporting] = useState<Set<string>>(() => new Set());
+  const canExport = (j: OfflineJob) =>
+    j.status === "done" && !!(j.merged_file || /\.(mp4|m4v|mov|webm|mkv|ts|m2ts)$/i.test(j.local_file || ""));
+  const doExport = useCallback(
+    async (j: OfflineJob) => {
+      if (exporting.has(j.id)) return;
+      setExporting((s) => new Set(s).add(j.id));
+      try {
+        const path = await exportOfflineToDownload(j.id);
+        showToast(`${tr("offline.exportDone")} · ${path}`, "ok", "offline-export");
+      } catch {
+        // 分片/无存储权限 → 胶囊提示, 不阻塞下载完成与私有缓存。
+        showToast(tr("offline.exportFailed"), "info", "offline-export");
+      } finally {
+        setExporting((s) => {
+          const n = new Set(s);
+          n.delete(j.id);
+          return n;
+        });
+      }
+    },
+    [exporting],
+  );
   const askDelete = (j: OfflineJob) => setPendingDelete({ ids: [j.id], name: j.title, episodes: 1, bytes: j.status === "done" ? (j.total_bytes || 0) : (j.downloaded_bytes || 0) });
   const askDeleteGroup = (items: OfflineJob[]) => setPendingDelete({ ids: items.map((i) => i.id), name: items[0].title, episodes: items.length, bytes: groupBytes(items) });
   const closeDelete = () => { if (!deleting) { setPendingDelete(null); setDeleteError(null); } };
@@ -179,6 +202,16 @@ export function OfflinePanel() {
         {j.status === "done" && j.local_file && (
           <Button className="min-h-9 px-3 text-primary" onClick={() => void playJob(j)}>
             {tr("offline.play")}
+          </Button>
+        )}
+        {j.status === "done" && canExport(j) && (
+          <Button
+            className="min-h-9 px-3 text-primary"
+            aria-label={tr("offline.exportToDownload")}
+            disabled={exporting.has(j.id)}
+            onClick={() => void doExport(j)}
+          >
+            {exporting.has(j.id) ? tr("offline.exporting") : tr("offline.exportToDownload")}
           </Button>
         )}
         <Button variant="danger" className="min-h-9 w-9 px-0" aria-label={tr("offline.delete")} onClick={() => askDelete(j)}>
