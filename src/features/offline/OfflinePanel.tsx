@@ -31,6 +31,13 @@ export function OfflinePanel() {
     [jobs, filter],
   );
 
+  // 实时容量: 后端已完成占用 + 下载中/排队/暂停已落盘字节, 随任务进度即时联动(取消/删除/清空经 refresh 与 jobs 更新自动扣减)。
+  const activeBytes = useMemo(
+    () => jobs.reduce((s, j) => (j.status === "downloading" || j.status === "queued" || j.status === "paused" ? s + (j.downloaded_bytes || 0) : s), 0),
+    [jobs],
+  );
+  const liveUsedBytes = (stats.usedBytes || 0) + activeBytes;
+
   return (
     <>
       <div className="mt-2.5 shrink-0 flex flex-wrap items-center gap-2" role="group" aria-label={tr("offline.filter")}>
@@ -44,7 +51,7 @@ export function OfflinePanel() {
           {stats.done > 0 ? `${tr("offline.done")} ${stats.done}` : tr("offline.done")}
         </Button>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <span className="text-[12px] text-mut tabular-nums">{tr("offline.stats", formatGb(stats.usedBytes))}</span>
+          <span className="text-[12px] text-mut tabular-nums">{tr("offline.stats", formatGb(liveUsedBytes))}</span>
           {stats.done > 0 && (
             <Button className="min-h-9 px-2 text-primary" onClick={() => void clear()}>
               {tr("offline.clearDone")}
