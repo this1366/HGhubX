@@ -366,13 +366,20 @@ pub async fn offline_retry_merge(app: AppHandle, id: String) -> Result<String, S
     let dir = store::job_dir(&job.id);
     let plan = match engine::load_merge_plan(&dir) {
         Some(p) => p,
-        None => {
-            let (pfmt, penc, pseg) = engine::probe_merge_diag(&dir);
-            engine::append_merge_diag(&job, &pfmt, &penc, pseg, pseg, "failed", "no_merge_plan", "merge_plan.json missing", engine::DiagExtra { stage: "plan".into(), error_code: "plan_missing".into(), temp_dir: dir.display().to_string(), output_path: String::new(), exit_code: None, stderr: "merge_plan.json missing".into() });
-            job.merge_error = Some("no_merge_plan".to_string());
-            store::upsert(job.clone());
-            return Err("no merge plan".to_string());
-        }
+        None => match engine::rebuild_plan_from_dir(&dir) {
+            Ok(p) => {
+                // 兜底重建成功 → 原子落盘（后续重试直接命中），AES-128 缺 key 已在 rebuild 内显式失败。
+                let _ = engine::save_merge_plan(&dir, &p);
+                p
+            }
+            Err(re) => {
+                let (pfmt, penc, pseg) = engine::probe_merge_diag(&dir);
+                engine::append_merge_diag(&job, &pfmt, &penc, pseg, pseg, "failed", "no_merge_plan", re.as_str(), engine::DiagExtra { stage: "plan".into(), error_code: "plan_missing".into(), temp_dir: dir.display().to_string(), output_path: String::new(), exit_code: None, stderr: re.clone() });
+                job.merge_error = Some("no_merge_plan".to_string());
+                store::upsert(job.clone());
+                return Err(re);
+            }
+        },
     };
     let fmt = if plan.all_ts { "ts" } else if plan.has_map && plan.all_m4s { "fmp4" } else { "unknown" };
     let enc = if plan.has_sample_aes { "sample-aes" } else if plan.metas.iter().any(|m| m.key.is_some()) { "aes-128" } else { "none" };

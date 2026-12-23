@@ -585,7 +585,10 @@ async fn download_hls(
         has_map,
         has_sample_aes,
     };
-    save_merge_plan(dir, &plan);
+    // 原子落盘；失败不阻断本轮（内存 plan 仍可合并），后续重试凭 rebuild_plan_from_dir 兜底重建。
+    if let Err(e) = save_merge_plan(dir, &plan) {
+        eprintln!("[merge] save plan failed: {e}");
+    }
     if !plan.metas.is_empty() {
         let fmt = if plan.all_ts { "ts" } else if plan.has_map && plan.all_m4s { "fmp4" } else { "unknown" };
         let enc = if plan.has_sample_aes { "sample-aes" } else if has_aes128 { "aes-128" } else { "none" };
@@ -730,11 +733,15 @@ fn merge_fmp4_segments(dir: &Path, init_files: &[String], metas: &[SegMeta]) -> 
     Ok(())
 }
 
-/// 持久化合并计划（即使下载中断也便于续合并/重试）。
-pub fn save_merge_plan(dir: &Path, plan: &MergePlan) {
-    if let Ok(json) = serde_json::to_vec(plan) {
-        let _ = std::fs::write(dir.join("merge_plan.json"), json);
-    }
+/// 持久化合并计划（原子写：先写 .tmp 再 rename，规避 Android 作用域存储/瞬时 IO 导致的清单丢失）。
+/// 返回 Result 供调用方记诊断，不再静默吞写失败。
+pub fn save_merge_plan(dir: &Path, plan: &MergePlan) -> Result<(), String> {
+    let json = serde_json::to_vec(plan).map_err(|e| format!("encode plan: {e}"))?;
+    let tmp = dir.join("merge_plan.json.tmp");
+    let dst = dir.join("merge_plan.json");
+    std::fs::write(&tmp, &json).map_err(|e| format!("write plan tmp: {e}"))?;
+    std::fs::rename(&tmp, &dst).map_err(|e| format!("rename plan: {e}"))?;
+    Ok(())
 }
 
 /// 读取已持久化的合并计划（重试合并入口用）。
@@ -742,6 +749,171 @@ pub fn load_merge_plan(dir: &Path) -> Option<MergePlan> {
     std::fs::read(dir.join("merge_plan.json"))
         .ok()
         .and_then(|b| serde_json::from_slice::<MergePlan>(&b).ok())
+}
+
+/// 从 `/off?k=<id>&f=<file>` 形态的本地服务 URL 取回落盘文件名。
+fn fname_from_url(u: &str) -> Option<String> {
+    let (_, q) = u.split_once('?')?;
+    for kv in q.split('&') {
+        if let Some(v) = kv.strip_prefix("f=") {
+            if !v.is_empty() {
+                return Some(v.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// 解析已落盘的本地 playlist.m3u8（serve_url 形态），按行序还原有序 SegMeta 与 EXT-X-KEY 关联。
+fn parse_playlist_for_plan(text: &str) -> Option<MergePlan> {
+    let mut metas: Vec<SegMeta> = Vec::new();
+    let mut init_files: Vec<String> = Vec::new();
+    let mut has_map = false;
+    let mut has_sample_aes = false;
+    let mut all_ts = true;
+    let mut all_m4s = true; // 对齐下载端：仅当全部为 mp4/fmp4 才为 true
+    let mut cur_key: Option<(String, Option<String>)> = None;
+    let mut cur_method = String::new();
+    let mut media_seq = 0u64;
+    let mut seq = 0u64;
+    let mut saw_seg = false;
+    for raw in text.lines() {
+        let t = raw.trim_end();
+        if t.starts_with("#EXT-X-MEDIA-SEQUENCE") {
+            if let Some((v, _)) = split_kv(t, "MEDIA-SEQUENCE") {
+                media_seq = v.trim().parse::<u64>().unwrap_or(0);
+            }
+        }
+        if t.starts_with("#EXT-X-KEY") && t.contains("URI=\"") {
+            let (method, _) = split_kv(t, "METHOD").unwrap_or(("".into(), 0));
+            let mn = method.trim().to_ascii_uppercase();
+            if mn == "NONE" {
+                cur_key = None;
+                cur_method.clear();
+            } else {
+                if mn.starts_with("SAMPLE-AES") {
+                    has_sample_aes = true;
+                }
+                cur_method = mn;
+                let iv = split_kv(t, "IV")
+                    .map(|(v, _)| v.trim().trim_start_matches("0x").to_string());
+                cur_key = extract_uri(t).and_then(|u| fname_from_url(&u)).map(|f| (f, iv));
+            }
+            continue;
+        }
+        if t.starts_with("#EXT-X-MAP") && t.contains("URI=\"") {
+            has_map = true;
+            all_ts = false;
+            if let Some(f) = extract_uri(t).and_then(|u| fname_from_url(&u)) {
+                init_files.push(f);
+            }
+            continue;
+        }
+        if !t.starts_with('#') && !t.trim().is_empty() {
+            let fname = fname_from_url(t)?;
+            saw_seg = true;
+            let ext = fname
+                .rsplit_once('.')
+                .map(|(_, e)| e.to_ascii_lowercase())
+                .unwrap_or_default();
+            if ext != "ts" {
+                all_ts = false;
+            }
+            if ext != "mp4" {
+                all_m4s = false;
+            }
+            metas.push(SegMeta {
+                fname,
+                key: cur_key.clone(),
+                seq: media_seq + seq,
+                method: cur_method.clone(),
+            });
+            seq += 1;
+        }
+    }
+    if !saw_seg {
+        return None;
+    }
+    Some(MergePlan {
+        metas,
+        init_files,
+        all_ts,
+        all_m4s,
+        has_map,
+        has_sample_aes,
+    })
+}
+
+/// 磁盘分片齐但清单缺失时的兜底重建合并计划：
+/// ① 优先解析 playlist.m3u8 还原有序 metas 与 key 关联，AES-128 还原后必须校验本地 key 存在且非空，
+///    缺失/空文件即返回可诊断 Err（read key: ...），严禁伪装合并成功或跳过解密；
+/// ② 无 playlist 时按磁盘 seg_* 文件名顺序重建，但仅在确认无加密 key 文件时才允许（含 key 则显式失败）。
+pub fn rebuild_plan_from_dir(dir: &Path) -> Result<MergePlan, String> {
+    if let Ok(text) = std::fs::read_to_string(dir.join("playlist.m3u8")) {
+        if let Some(plan) = parse_playlist_for_plan(&text) {
+            if !plan.metas.is_empty() {
+                for m in &plan.metas {
+                    if let Some((kfname, _)) = &m.key {
+                        let ok = std::fs::metadata(dir.join(kfname))
+                            .map(|md| md.len() > 0)
+                            .unwrap_or(false);
+                        if !ok {
+                            return Err(format!("read key: {kfname} missing or empty"));
+                        }
+                    }
+                }
+                return Ok(plan);
+            }
+        }
+    }
+    // 回退：磁盘扫描 seg_*.ts/.mp4/.m4s。
+    let mut segs: Vec<(usize, String)> = Vec::new();
+    let mut has_key_file = false;
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.starts_with("key_") {
+                has_key_file = true;
+            }
+            if let Some(rest) = name.strip_prefix("seg_") {
+                if let Some(dot) = rest.find('.') {
+                    if let Ok(idx) = rest[..dot].parse::<usize>() {
+                        let ext = &rest[dot + 1..];
+                        if ext == "ts" || ext == "mp4" || ext == "m4s" {
+                            segs.push((idx, name));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if segs.is_empty() {
+        return Err("no segments on disk".into());
+    }
+    if has_key_file {
+        return Err("cannot rebuild: playlist missing while encrypted segments present".into());
+    }
+    segs.sort_by_key(|(i, _)| *i);
+    let all_ts = segs.iter().all(|(_, n)| n.ends_with(".ts"));
+    let all_mp4 = segs.iter().all(|(_, n)| n.ends_with(".mp4") || n.ends_with(".m4s"));
+    let metas = segs
+        .into_iter()
+        .enumerate()
+        .map(|(i, (_, fname))| SegMeta {
+            fname,
+            key: None,
+            seq: i as u64,
+            method: String::new(),
+        })
+        .collect();
+    Ok(MergePlan {
+        metas,
+        init_files: Vec::new(),
+        all_ts,
+        all_m4s: all_mp4,
+        has_map: false,
+        has_sample_aes: false,
+    })
 }
 
 /// 合成诊断日志条目（仅摘要; 严禁 Cookie/Token/完整鉴权 URL）。
@@ -833,6 +1005,21 @@ pub fn append_merge_diag(job: &JobInfo, fmt: &str, enc: &str, seg_count: u64, do
         .lines()
         .map(|s| s.to_string())
         .collect();
+    // 同源同态去重：若末行的 item/result/reason/fail_reason/seg_count/downloaded_segs 全等，
+    // 视为同一次失败的重复回扫，跳过追加，避免 merge_diag.jsonl 累积重复行（前端整批重放）。
+    if let Some(last) = lines.iter().rev().find(|l| !l.trim().is_empty()) {
+        if let Ok(prev) = serde_json::from_str::<DiagEntry>(last) {
+            if prev.item == entry.item
+                && prev.result == entry.result
+                && prev.reason == entry.reason
+                && prev.fail_reason == entry.fail_reason
+                && prev.seg_count == entry.seg_count
+                && prev.downloaded_segs == entry.downloaded_segs
+            {
+                return;
+            }
+        }
+    }
     if let Ok(json) = serde_json::to_string(&entry) {
         lines.push(json);
     }
