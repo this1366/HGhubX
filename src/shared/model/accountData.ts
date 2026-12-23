@@ -1351,6 +1351,29 @@ export function useAccountData(initialGuest: GuestData, saveGuest: (data: GuestD
     return { addedFavs, addedPostFavs, updatedHistory, sourcesMerged };
   }, [mergePeerLibrary]);
 
+  // B1: 跨源直删——仅改写非激活源的隔离 guest 桶(favs/postFavs/history)并持久化, 不切源、不触发重挂载、不动远端;
+  // 目标源恰为当前激活源时忽略(由 Profile 走 setCollected/removeHistory 本地+远端删)。
+  const removeSourceLibraryEntries = useCallback((sourceId: string, kind: "fav" | "post" | "history", ids: number[]): void => {
+    const sid = sourceId.trim();
+    if (!sid || sid === guestSourceId.current || !ids.length) return;
+    const drop = new Set(ids);
+    const existing = getSourceBucket(sid) ?? empty();
+    const next: AccountData = {
+      ...existing,
+      favs: kind === "fav" ? existing.favs.filter((i) => !drop.has(i)) : existing.favs,
+      postFavs: kind === "post" ? existing.postFavs.filter((i) => !drop.has(i)) : existing.postFavs,
+      history: kind === "history" ? existing.history.filter((h) => !drop.has(h.id)) : existing.history,
+    };
+    setSourceBucket(sid, sanitize(next));
+    try {
+      saveSourceBuckets();
+      storageError.current = "";
+    } catch {
+      storageError.current = tr("shared.failedToSaveLocalAccountCache");
+    }
+    render();
+  }, []);
+
   const exportSourceLibraries = useCallback((
     installedSourceIds?: Iterable<string>,
   ): Record<string, LanSourceLibraryBucket> => {
@@ -1419,7 +1442,7 @@ export function useAccountData(initialGuest: GuestData, saveGuest: (data: GuestD
       isLiked: (id: number, ep?: number, kind: Kind = "video") => kind === "post" ? postLikeSet.has(id)
         : ep !== undefined && likeEpSet ? likeEpSet.has(`${id}:${ep}`) : likeSet.has(id),
       isFollowing: (id: number) => followSet.has(id),
-      setCollected, setLiked, setFollowing, addHistory, clearHistory, removeHistory, mergePeerLibrary, mergePeerLibraries, exportSourceLibraries,
+      setCollected, setLiked, setFollowing, addHistory, clearHistory, removeHistory, mergePeerLibrary, mergePeerLibraries, exportSourceLibraries, removeSourceLibraryEntries,
       actionPending, toggleLikeLocal, toggleFavLocal, toggleFollowLocal,
     };
   }, [rev, drawTick, setUser, setGuestSource, setAccountEnabled, setAccountFeatures, setSilentReloginEnabled, resetUnsupported, restoreSession, generation, logout, syncAccount, seedFavoriteEpisodes, ackFavoriteEpisodes, setCollected, setLiked, setFollowing, addHistory, clearHistory, removeHistory, mergePeerLibrary, mergePeerLibraries, exportSourceLibraries, actionPending, toggleLikeLocal, toggleFavLocal, toggleFollowLocal]);

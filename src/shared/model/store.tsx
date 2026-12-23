@@ -450,6 +450,7 @@ type Store = {
   mergePeerLibrary: (incoming: PeerLibraryMergeInput, targetOrOptions?: string | null | MergePeerLibraryOptions) => PeerLibraryMergeResult;
   mergePeerLibraries: (buckets: Readonly<Record<string, PeerLibraryMergeInput>> | null | undefined, installedSourceIds?: Iterable<string>, expectedAccountScope?: string) => MultiSourceMergeResult;
   exportSourceLibraries: (installedSourceIds?: Iterable<string>) => Record<string, LanSourceLibraryBucket>;
+  removeSourceLibraryEntries: (sourceId: string, kind: "fav" | "post" | "history", ids: number[]) => void;
   toggleFollowLocal: (uid: number) => boolean;
   theater: boolean; setTheater: (v: boolean | ((p: boolean) => boolean)) => void;
   fs: boolean; setFs: (v: boolean | ((p: boolean) => boolean)) => void;
@@ -584,7 +585,7 @@ export type AccountState = Pick<
   | "isLiked" | "isFav" | "isFollowing"
   | "setCollected" | "setLiked" | "setFollowing" | "actionPending"
   | "toggleLikeLocal" | "toggleFavLocal" | "toggleFollowLocal"
-  | "addHistory" | "clearHistory" | "removeHistory" | "mergePeerLibrary" | "mergePeerLibraries" | "exportSourceLibraries"
+  | "addHistory" | "clearHistory" | "removeHistory" | "mergePeerLibrary" | "mergePeerLibraries" | "exportSourceLibraries" | "removeSourceLibraryEntries"
 >;
 export type PreferencesState = Pick<
   Store,
@@ -1556,7 +1557,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     isLiked: account.isLiked, isFav: account.isFav, isFollowing: account.isFollowing,
     setCollected: account.setCollected, setLiked: account.setLiked, setFollowing: account.setFollowing, actionPending: account.actionPending,
     toggleLikeLocal: account.toggleLikeLocal, toggleFavLocal: account.toggleFavLocal, toggleFollowLocal: account.toggleFollowLocal,
-    addHistory: account.addHistory, clearHistory: account.clearHistory, removeHistory: account.removeHistory, mergePeerLibrary: account.mergePeerLibrary, mergePeerLibraries: account.mergePeerLibraries, exportSourceLibraries: account.exportSourceLibraries,
+    addHistory: account.addHistory, clearHistory: account.clearHistory, removeHistory: account.removeHistory, mergePeerLibrary: account.mergePeerLibrary, mergePeerLibraries: account.mergePeerLibraries, exportSourceLibraries: account.exportSourceLibraries, removeSourceLibraryEntries: account.removeSourceLibraryEntries,
   }), [user, setUser, setLoginOpen, logout, account]);
 
   const preferencesValue = useMemo<PreferencesState>(() => ({

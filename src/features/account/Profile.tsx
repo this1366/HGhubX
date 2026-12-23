@@ -94,7 +94,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const {
     user, setLoginOpen, logout, favs, favSet, postFavs, favEpCounts,
     seedFavoriteEpisodes, ackFavoriteEpisodes, setCollected,
-    clearHistory, removeHistory, accountSync, syncAccount, accountGeneration,
+    clearHistory, removeHistory, removeSourceLibraryEntries, accountSync, syncAccount, accountGeneration,
     accountScope, exportSourceLibraries,
   } = useAccount();
   const { push, setTab: setAppTab, activateSourceAndPush } = useNavigationActions();
@@ -338,7 +338,8 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [logoutError, setLogoutError] = useState("");
   const logoutPending = useRef(false);
-  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [libTick, setLibTick] = useState(0);
   const [managing, setManaging] = useState(false);
   const PROFILE_QUERY_KEY = "hghubz:profile:query";
   const [localQuery, setLocalQuery] = useState(() => { try { return sessionStorage.getItem(PROFILE_QUERY_KEY) || ""; } catch { return ""; } });
@@ -721,7 +722,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       return null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sourceReady, exportSourceLibraries, installedSources, activeSource?.id, user?.id, accountGeneration(), accountScope, favs, postFavs, history]);
+  }, [sourceReady, exportSourceLibraries, installedSources, activeSource?.id, user?.id, accountGeneration(), accountScope, favs, postFavs, history, libTick]);
   const globalFavDisplay = (globalLib?.favTotal ?? favs.length) + (globalLib?.postFavTotal ?? postFavs.length);
   const globalHistoryDisplay = globalLib?.historyTotal ?? history.length;
   const openingGlobalRef = useRef(false);
@@ -1196,6 +1197,13 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   }, [hasLocalQuery, localQueryTokens]);
   const failedSet = useMemo(() => new Set(failedIds), [failedIds]);
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const curKey = useCallback((id: number) => `${snapshotSourceId ?? "cur"}:${id}`, [snapshotSourceId]);
+  const libKind: "fav" | "post" | "history" = tab === "history" ? "history" : showingPosts ? "post" : "fav";
+  const crossKeys = useMemo(() => {
+    const others = showingPosts ? (globalLib?.postFavOthers ?? []) : tab === "history" ? (globalLib?.historyOthers ?? []) : (globalLib?.favOthers ?? []);
+    return others.filter(matchesGlobalQuery).map((e) => e.key);
+  }, [globalLib, tab, showingPosts, matchesGlobalQuery]);
+  const selectableKeys = useMemo(() => [...ids.map(curKey), ...crossKeys], [ids, curKey, crossKeys]);
   const hasMore = !hasLocalQuery && visibleIds.length < ids.length;
   const videoCards = useMemo(
     () => (!showingPosts ? visibleIds.map(id => viewVideoCache[id]).filter((card): card is Detail => !!card) : []),
@@ -1555,11 +1563,11 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     }
   };
 
-  const toggleSelection = useCallback((id: number) => {
-    setSelectedIds(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
+  const toggleSelection = useCallback((key: string) => {
+    setSelectedIds(current => current.includes(key) ? current.filter(item => item !== key) : [...current, key]);
   }, []);
-  const beginSelection = useCallback((id: number) => {
-    setSelectedIds(current => current.includes(id) ? current : [...current, id]);
+  const beginSelection = useCallback((key: string) => {
+    setSelectedIds(current => current.includes(key) ? current : [...current, key]);
   }, []);
   const cardActionsRef = useRef({
     selectionMode,
@@ -1587,7 +1595,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   };
   const handleOpenPostCard = useCallback((id: number) => {
     const state = cardActionsRef.current;
-    if (state.selectionMode) { toggleSelection(id); return; }
+    if (state.selectionMode) { toggleSelection(curKey(id)); return; }
     const post = state.viewPostCache[id];
     const reason = post ? state.blockReason(post.tags) : null;
     if (reason) setBlockedPrompt({ id, kind: "post", reason, removableFav: true });
@@ -1595,7 +1603,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   }, [toggleSelection]);
   const handleOpenVideoCard = useCallback((id: number) => {
     const state = cardActionsRef.current;
-    if (state.selectionMode) { toggleSelection(id); return; }
+    if (state.selectionMode) { toggleSelection(curKey(id)); return; }
     const card = state.viewVideoCache[id];
     if (!card) return;
     const reason = state.blockReason(card.tags);
@@ -1630,18 +1638,23 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     return <MediaCard itemId={p.id} blockedReason={reason} title={p.title} cover={p.cover} coverFallbacks={p.cover_fallbacks} coverRole="post" coverCache coverCacheTab="favorites"
       subtitle={p.tags?.slice(0, 2).join(" · ") || tr("common.views", fmt(p.hot))}
       cornerBadges={srcBadge.length ? srcBadge : undefined}
-      selectionMode={selectionMode} selected={selectedSet.has(p.id)} onLongPressId={beginSelection}
+      selectionMode={selectionMode} selected={selectedSet.has(curKey(p.id))} onLongPress={() => beginSelection(curKey(p.id))}
       onOpenId={handleOpenPostCard} />;
-  }, [blockReason, selectionMode, selectedSet, beginSelection, handleOpenPostCard, activeSource?.name]);
+  }, [blockReason, selectionMode, selectedSet, beginSelection, handleOpenPostCard, curKey, activeSource?.name]);
 
   const renderGlobalCard = useCallback((entry: GlobalEntry) => {
     const badges: CornerBadge[] = [{ label: entry.sourceName, tone: "new" }];
+    const openOrToggle = () => {
+      if (selectionMode) { toggleSelection(entry.key); return; }
+      void openGlobalEntry(entry);
+    };
     if (entry.kind === "post") {
       const p = entry.post;
       if (!p) return null;
       return <MediaCard title={p.title} cover={p.cover} coverFallbacks={p.cover_fallbacks} coverRole="post" coverCache coverCacheTab="global"
         subtitle={p.tags?.slice(0, 2).join(" · ")} cornerBadges={badges}
-        onOpen={() => void openGlobalEntry(entry)} />;
+        selectionMode={selectionMode} selected={selectedSet.has(entry.key)} onLongPress={() => beginSelection(entry.key)}
+        onOpen={openOrToggle} />;
     }
     const d = entry.detail;
     if (!d) return null;
@@ -1650,8 +1663,9 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       subtitle={d.tags?.slice(0, 2).join(" · ")}
       progress={entry.kind === "history" ? formatWatchProgress(entry.row, latest, d.is_finished) : undefined}
       cornerBadges={badges}
-      onOpen={() => void openGlobalEntry(entry)} />;
-  }, [openGlobalEntry]);
+      selectionMode={selectionMode} selected={selectedSet.has(entry.key)} onLongPress={() => beginSelection(entry.key)}
+      onOpen={openOrToggle} />;
+  }, [openGlobalEntry, selectionMode, selectedSet, beginSelection, toggleSelection]);
 
   const renderVideoCard = useCallback((c: Detail) => {
     const progress = historyById.get(c.id);
@@ -1670,9 +1684,9 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       cornerBadges={srcBadge.length ? srcBadge : undefined}
       subtitle={tagLine}
       progress={formatWatchProgress(progress, latestCount, c.is_finished)}
-      selectionMode={selectionMode} selected={selectedSet.has(c.id)} onLongPressId={beginSelection}
+      selectionMode={selectionMode} selected={selectedSet.has(curKey(c.id))} onLongPress={() => beginSelection(curKey(c.id))}
       onOpenId={handleOpenVideoCard} />;
-  }, [historyById, blockReason, tab, favFilter, selectionMode, selectedSet, beginSelection, handleOpenVideoCard, activeSource?.name]);
+  }, [historyById, blockReason, tab, favFilter, selectionMode, selectedSet, beginSelection, handleOpenVideoCard, curKey, activeSource?.name]);
 
   const handleProfileScroll = useCallback((e: UIEvent<HTMLDivElement>) => {
     const next = e.currentTarget.scrollTop > 4;
@@ -1716,8 +1730,8 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     window.addEventListener("hg:profile-reset", reset);
     return () => window.removeEventListener("hg:profile-reset", reset);
   }, []);
-  const allSelected = ids.length > 0 && ids.every((id) => selectedSet.has(id));
-  const selectAll = () => setSelectedIds([...ids]);
+  const allSelected = selectableKeys.length > 0 && selectableKeys.every((k) => selectedSet.has(k));
+  const selectAll = () => setSelectedIds([...selectableKeys]);
   const confirmRemoveSelected = async () => {
     if (removalPending.current || !selectedIds.length) return;
     const generation = accountGeneration();
@@ -1725,37 +1739,57 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     const current = () => mounted.current && accountGeneration() === generation && actionRevision.current === revision;
     removalPending.current = true;
     setRemoving(true); setRemoveError("");
-    const targets = [...selectedIds];
-    const targetSet = new Set(targets);
+    const keys = [...selectedIds];
+    // 组合键 sourceId:id 拆分→按源分组：当前激活源走本地+远端删, 其余源走 B1 直删本地库桶(不切源/不重挂载/不动远端)。
+    const activeSid = snapshotSourceId ?? "cur";
+    const curTargets: number[] = [];
+    const crossBySource = new Map<string, number[]>();
+    for (const key of keys) {
+      const sep = key.indexOf(":");
+      if (sep < 0) continue;
+      const sid = key.slice(0, sep);
+      const id = Number(key.slice(sep + 1));
+      if (!Number.isFinite(id)) continue;
+      if (sid === activeSid) curTargets.push(id);
+      else { const arr = crossBySource.get(sid); if (arr) arr.push(id); else crossBySource.set(sid, [id]); }
+    }
     try {
       if (!current()) return;
-      if (tab === "history") {
-        if (history.length > 0 && history.every((h) => targetSet.has(h.id))) await clearHistory();
-        else await removeHistory(targets);
-        if (!current()) return;
-      } else {
-        const failed: number[] = [];
-        for (const id of targets) {
+      if (curTargets.length) {
+        const targetSet = new Set(curTargets);
+        if (tab === "history") {
+          if (history.length > 0 && history.every((h) => targetSet.has(h.id))) await clearHistory();
+          else await removeHistory(curTargets);
           if (!current()) return;
-          try {
-            await setCollected(showingPosts ? "post" : "video", id, false);
+        } else {
+          const failed: number[] = [];
+          for (const id of curTargets) {
             if (!current()) return;
-          } catch {
+            try {
+              await setCollected(showingPosts ? "post" : "video", id, false);
+              if (!current()) return;
+            } catch {
+              if (!current()) return;
+              failed.push(id);
+            }
+          }
+          if (failed.length) {
             if (!current()) return;
-            failed.push(id);
+            setSelectedIds(failed.map(curKey));
+            throw new Error(failed.length === curTargets.length ? tr("account.removeFailedPleaseRetry") : tr("account.removedItemsFailedPleaseRetry", curTargets.length - failed.length, failed.length));
           }
         }
-        if (failed.length) {
-          if (!current()) return;
-          setSelectedIds(failed);
-          throw new Error(failed.length === targets.length ? tr("account.removeFailedPleaseRetry") : tr("account.removedItemsFailedPleaseRetry", targets.length - failed.length, failed.length));
-        }
+      }
+      for (const [sid, idsByKind] of crossBySource) {
+        if (!current()) return;
+        removeSourceLibraryEntries(sid, libKind, idsByKind);
       }
       if (current()) {
         setManaging(false);
         setSelectedIds([]);
         setRemoveOpen(false);
-        toast(tab === "history" ? tr("account.deletedWatchHistoryItems", targets.length) : tr("account.removedItemsFromFavorites", targets.length), "info");
+        setLibTick((t) => t + 1);
+        toast(tab === "history" ? tr("account.deletedWatchHistoryItems", keys.length) : tr("account.removedItemsFromFavorites", keys.length), "info");
       }
     } catch (error) {
       if (current()) setRemoveError(error instanceof Error ? error.message : tr("account.removeFailedPleaseRetry"));
@@ -2244,7 +2278,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
         {selectionMode && <div role="region" aria-label={tr("common.batchManage")} className="sticky top-0 z-20 -mx-[var(--ios-page-inset)] mt-2 shrink-0 flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-[var(--ios-edge)] bg-bg px-[var(--ios-page-inset)] py-2 text-[13px]">
           <span className="font-semibold text-on tabular-nums min-w-0">{tr("account.selected", selectedIds.length)}</span>
           <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 min-w-0">
-            <Button disabled={allSelected || !ids.length} className="min-h-11 px-2 text-primary disabled:opacity-40" onClick={selectAll}>{tr("common.selectAll")}</Button>
+            <Button disabled={allSelected || !selectableKeys.length} className="min-h-11 px-2 text-primary disabled:opacity-40" onClick={selectAll}>{tr("common.selectAll")}</Button>
             <Button className="min-h-11 px-2 text-primary" onClick={exitSelectionMode}>{tr("common.cancel")}</Button>
             <Button variant="danger" disabled={!selectedIds.length} className="min-h-11 rounded-(--r-ctl) px-3.5" onClick={() => { setRemoveError(""); setRemoveOpen(true); }}>{tr("common.remove")}</Button>
           </div>
