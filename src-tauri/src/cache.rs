@@ -680,7 +680,8 @@ pub async fn clear_all(webview: &tauri::Webview) -> Result<CacheClearReport, Str
         if let Some(dir) = cache_dir {
             let _ = tokio::task::spawn_blocking(move || {
                 crate::updater::cleanup_tv_updates(&dir);
-                remove_dir_contents_best_effort(&dir, &["webkit"]);
+                // 显式白名单：保留 WebKit 网站数据目录（localStorage/IndexedDB/cookies），仅清非网站数据缓存。
+                remove_dir_contents_best_effort(&dir, &["webkit", "websitedata", "localstorage", "indexeddb", "cookies"]);
             })
             .await;
         }
@@ -693,7 +694,9 @@ pub async fn clear_all(webview: &tauri::Webview) -> Result<CacheClearReport, Str
         if let Some(dir) = cache_dir {
             let _ = tokio::task::spawn_blocking(move || {
                 crate::updater::cleanup_tv_updates(&dir);
-                remove_dir_contents_best_effort(&dir, &[]);
+                // 显式白名单：保留 WKWebView 网站数据目录（localStorage/IndexedDB/cookies），
+                // 禁止无差别删除 app_cache_dir 父目录内容，避免清理缓存误删承载收藏/历史的本地存储。
+                remove_dir_contents_best_effort(&dir, &["webkit", "websitedata", "localstorage", "indexeddb", "cookies", "webview"]);
             })
             .await;
         }

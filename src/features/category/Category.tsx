@@ -144,7 +144,7 @@ const ChannelVideoRowShelf = memo(function ChannelVideoRowShelf({ label, active,
   return (
     <ShelfRow label={label} active={active} itemCount={visible.length}>
       {visible.map((v, idx) => (
-        <RowCard key={v.id} v={v} fetchPriority={channelIndex >= 2 || idx >= 4 ? "low" : undefined} onOpenVideo={handleOpenVideo} />
+        <RowCard key={v.id} v={v} fetchPriority={channelIndex >= 2 || idx >= 4 ? "low" : undefined} onOpenVideo={handleOpenVideo} coverCache coverCacheTab="category" />
       ))}
     </ShelfRow>
   );
@@ -513,7 +513,7 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
                 ) : (
                   <FilteredContent items={list} scopeKey={`posts:${c.id}`}>{visible => <ShelfRow label={tr("category.contentPreview", c.label)} active={active} itemCount={visible.length}>
                     {visible.map((post, idx) => (
-                      <div key={post.id} className="ios-row-card"><MediaCard itemId={post.id} title={post.title} cover={post.cover} coverFallbacks={post.cover_fallbacks} coverRole="post"
+                      <div key={post.id} className="ios-row-card"><MediaCard itemId={post.id} title={post.title} cover={post.cover} coverFallbacks={post.cover_fallbacks} coverRole="post" coverCache coverCacheTab="category"
                         fetchPriority={ci >= 2 || idx >= 4 ? "low" : undefined}
                         subtitle={tr("common.views", fmt(post.hot))} onOpenId={handleOpenPost} /></div>
                     ))}
@@ -561,7 +561,7 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
             ) : (
               <FilteredContent items={defaultPostPreview.posts} scopeKey="posts">{visible => <ShelfRow label={tr("category.postsPreview")} active={active} itemCount={visible.length}>
                 {visible.map((post, idx) => (
-                  <div key={post.id} className="ios-row-card"><MediaCard itemId={post.id} title={post.title} cover={post.cover} coverFallbacks={post.cover_fallbacks} coverRole="post"
+                  <div key={post.id} className="ios-row-card"><MediaCard itemId={post.id} title={post.title} cover={post.cover} coverFallbacks={post.cover_fallbacks} coverRole="post" coverCache coverCacheTab="category"
                     fetchPriority={channels.length >= 2 || idx >= 4 ? "low" : undefined}
                     subtitle={tr("common.views", fmt(post.hot))} onOpenId={handleOpenPost} /></div>
                 ))}
@@ -1082,7 +1082,7 @@ export function ChannelPage({ cate, name, onBack, wide, sorts }: {
         )}
         {visibleItems.length ? (
           <div inert={replacing || undefined} className={replacing ? "opacity-60" : undefined}>
-            <Masonry videos={visibleItems} scopeKey={`${filterKey(serverSort, orderSort, metricSort)}:${metricDirection}`} wide={wide} onOpen={(v, visible) => { if (!replacing) push(buildCardOpenPage(v, visible, name)); }} />
+            <Masonry videos={visibleItems} scopeKey={`${filterKey(serverSort, orderSort, metricSort)}:${metricDirection}`} wide={wide} onOpen={(v, visible) => { if (!replacing) push(buildCardOpenPage(v, visible, name)); }} coverCache coverCacheTab="category" />
           </div>
         ) : err ? (
           <Empty icon={<ChannelGlyph size={26} />} title={tr("common.loadFailed")} sub={err} action={tr("common.retry")} onAction={() => void (metricSort === "default" ? loadMore(true, serverSort, orderSort, true) : loadMetricPages(metricSort))}>

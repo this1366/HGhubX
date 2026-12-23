@@ -200,6 +200,7 @@ export function AggregateResults({ keyword, active, wide, sourceIds }: { keyword
         subtitle={subtitle}
         cornerBadges={badges}
         onOpen={() => void handleOpen(agg)}
+        coverCache coverCacheTab="search"
       />
     );
   }, [handleOpen]);

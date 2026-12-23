@@ -224,6 +224,8 @@ function mergeSourceLibrary(localRaw: string | null, incomingRaw: string): strin
   const incoming = parse(incomingRaw);
   const lb = (local.buckets && typeof local.buckets === "object" ? local.buckets : {}) as Record<string, unknown>;
   const ib = (incoming.buckets && typeof incoming.buckets === "object" ? incoming.buckets : {}) as Record<string, unknown>;
+  // 防覆盖：incoming 解析失败或无有效桶（空备份/脏数据）时，绝不用其覆盖本地收藏与历史，保留本地原值。
+  if (Object.keys(ib).length === 0) return localRaw ?? JSON.stringify({ version: 1, buckets: {} });
   const out: Record<string, unknown> = { ...lb };
   for (const [sid, incBucket] of Object.entries(ib)) {
     const cur = (out[sid] && typeof out[sid] === "object" ? out[sid] : {}) as Record<string, unknown>;

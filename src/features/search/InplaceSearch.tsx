@@ -89,7 +89,7 @@ export function InplaceSearch({ kind, postLabel = tr("common.posts"), onOpenVide
   const onOpenPostRef = useRef(onOpenPost);
   onOpenPostRef.current = onOpenPost;
   const renderPostCard = useCallback((post: Post) => (
-    <MediaCard title={post.title} cover={post.cover} coverFallbacks={post.cover_fallbacks} coverRole="post" subtitle={tr("common.views", fmt(post.hot))} onOpen={() => onOpenPostRef.current?.(post)} />
+    <MediaCard title={post.title} cover={post.cover} coverFallbacks={post.cover_fallbacks} coverRole="post" subtitle={tr("common.views", fmt(post.hot))} onOpen={() => onOpenPostRef.current?.(post)} coverCache coverCacheTab="search" />
   ), []);
   const [q, setQ] = useState("");
   const [submitted, setSubmitted] = useState("");
@@ -205,6 +205,8 @@ export function InplaceSearch({ kind, postLabel = tr("common.posts"), onOpenVide
                   videos={items}
                   scopeKey={JSON.stringify([submitted, effectiveKind, result.keyword, result.kind])}
                   wide={wide}
+                  coverCache
+                  coverCacheTab="search"
                   onOpen={(v, visible) => {
                     if (isPostCard(v)) {
                       if (onOpenPostRef.current) onOpenPostRef.current(v as unknown as Post);

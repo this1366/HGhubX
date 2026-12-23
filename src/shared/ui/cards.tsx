@@ -152,8 +152,8 @@ function completedEpisodeLabel(v: VideoCard): string {
   return total > 0 ? tr("account.allEps", total) : tr("account.completed");
 }
 
-export const WaterfallCard = memo(function WaterfallCard({ v, onOpen, onOpenVideo, priority = false }: {
-  v: VideoCard; onOpen?: () => void; onOpenVideo?: (v: VideoCard) => void; priority?: boolean;
+export const WaterfallCard = memo(function WaterfallCard({ v, onOpen, onOpenVideo, priority = false, coverCache = false, coverCacheTab = "" }: {
+  v: VideoCard; onOpen?: () => void; onOpenVideo?: (v: VideoCard) => void; priority?: boolean; coverCache?: boolean; coverCacheTab?: string;
 }) {
   const locale = useLocale();
   const handleOpen = useCallback(() => {
@@ -161,11 +161,11 @@ export const WaterfallCard = memo(function WaterfallCard({ v, onOpen, onOpenVide
     else onOpen?.();
   }, [onOpenVideo, onOpen, v]);
   if (isPostCard(v)) {
-    return <MediaCard title={v.title} cover={v.cover} coverFallbacks={v.cover_fallbacks} coverRole="post" onOpen={handleOpen} priority={priority}
+    return <MediaCard title={v.title} cover={v.cover} coverFallbacks={v.cover_fallbacks} coverRole="post" onOpen={handleOpen} priority={priority} coverCache={coverCache} coverCacheTab={coverCacheTab}
       badge={tr("common.posts")}
       subtitle={v.tags?.slice(0, 2).join(" · ") || tr("common.views", fmt(v.hot))} />;
   }
-  return <MediaCard title={v.title} cover={v.cover} coverFallbacks={v.cover_fallbacks} onOpen={handleOpen} priority={priority} score={v.score}
+  return <MediaCard title={v.title} cover={v.cover} coverFallbacks={v.cover_fallbacks} onOpen={handleOpen} priority={priority} score={v.score} coverCache={coverCache} coverCacheTab={coverCacheTab}
     cornerBadges={videoCornerBadges(v, locale)}
     episode={v.is_finished ? completedEpisodeLabel(v) : tr("account.updatedToEp", v.episode_count)}
     subtitle={v.tags?.slice(0, 2).join(" · ") || v.author?.name || ""}
@@ -175,8 +175,8 @@ export const WaterfallCard = memo(function WaterfallCard({ v, onOpen, onOpenVide
 
 const getVideoCardKey = (v: VideoCard) => cardIdentityKey(v);
 
-const MasonryGrid = memo(function MasonryGrid({ visible, onOpen, wide, scopeKey }: {
-  visible: VideoCard[]; onOpen: (v: VideoCard, visible: VideoCard[]) => void; wide: boolean; scopeKey?: string | number;
+const MasonryGrid = memo(function MasonryGrid({ visible, onOpen, wide, scopeKey, coverCache = false, coverCacheTab = "" }: {
+  visible: VideoCard[]; onOpen: (v: VideoCard, visible: VideoCard[]) => void; wide: boolean; scopeKey?: string | number; coverCache?: boolean; coverCacheTab?: string;
 }) {
   const latestRef = useRef({ visible, onOpen });
   latestRef.current = { visible, onOpen };
@@ -184,8 +184,8 @@ const MasonryGrid = memo(function MasonryGrid({ visible, onOpen, wide, scopeKey 
     latestRef.current.onOpen(v, latestRef.current.visible);
   }, []);
   const renderCard = useCallback((v: VideoCard, index: number) => (
-    <WaterfallCard v={v} priority={index < 2} onOpenVideo={handleOpenVideo} />
-  ), [handleOpenVideo]);
+    <WaterfallCard v={v} priority={index < 2} onOpenVideo={handleOpenVideo} coverCache={coverCache} coverCacheTab={coverCacheTab} />
+  ), [handleOpenVideo, coverCache, coverCacheTab]);
   return (
     <VirtualMediaGrid
       items={visible}
@@ -198,8 +198,8 @@ const MasonryGrid = memo(function MasonryGrid({ visible, onOpen, wide, scopeKey 
   );
 });
 
-export function Masonry({ videos, onOpen, wide = false, scopeKey }: {
-  videos: VideoCard[]; onOpen: (v: VideoCard, visible: VideoCard[]) => void; wide?: boolean; gap?: string; scopeKey?: string | number;
+export function Masonry({ videos, onOpen, wide = false, scopeKey, coverCache = false, coverCacheTab = "" }: {
+  videos: VideoCard[]; onOpen: (v: VideoCard, visible: VideoCard[]) => void; wide?: boolean; gap?: string; scopeKey?: string | number; coverCache?: boolean; coverCacheTab?: string;
 }) {
   const onOpenRef = useRef(onOpen);
   onOpenRef.current = onOpen;
@@ -207,13 +207,13 @@ export function Masonry({ videos, onOpen, wide = false, scopeKey }: {
     onOpenRef.current(v, visible);
   }, []);
   const renderGrid = useCallback((visible: VideoCard[]) => (
-    <MasonryGrid visible={visible} onOpen={stableOnOpen} wide={wide} scopeKey={scopeKey} />
-  ), [stableOnOpen, wide, scopeKey]);
+    <MasonryGrid visible={visible} onOpen={stableOnOpen} wide={wide} scopeKey={scopeKey} coverCache={coverCache} coverCacheTab={coverCacheTab} />
+  ), [stableOnOpen, wide, scopeKey, coverCache, coverCacheTab]);
   return <FilteredContent items={videos} scopeKey={scopeKey}>{renderGrid}</FilteredContent>;
 }
 
-export const RowCard = memo(function RowCard({ v, onOpen, onOpenVideo, priority = false, fetchPriority }: {
-  v: VideoCard; onOpen?: () => void; onOpenVideo?: (v: VideoCard) => void; priority?: boolean; fetchPriority?: "high" | "low" | "auto";
+export const RowCard = memo(function RowCard({ v, onOpen, onOpenVideo, priority = false, fetchPriority, coverCache = false, coverCacheTab = "" }: {
+  v: VideoCard; onOpen?: () => void; onOpenVideo?: (v: VideoCard) => void; priority?: boolean; fetchPriority?: "high" | "low" | "auto"; coverCache?: boolean; coverCacheTab?: string;
 }) {
   const locale = useLocale();
   const handleOpen = useCallback(() => {
@@ -222,12 +222,12 @@ export const RowCard = memo(function RowCard({ v, onOpen, onOpenVideo, priority 
   }, [onOpenVideo, onOpen, v]);
   const views = fmt(v.hot);
   if (isPostCard(v)) {
-    return <div className="ios-row-card"><MediaCard title={v.title} cover={v.cover} coverFallbacks={v.cover_fallbacks} coverRole="post" priority={priority} fetchPriority={fetchPriority} onOpen={handleOpen}
+    return <div className="ios-row-card"><MediaCard title={v.title} cover={v.cover} coverFallbacks={v.cover_fallbacks} coverRole="post" priority={priority} fetchPriority={fetchPriority} onOpen={handleOpen} coverCache={coverCache} coverCacheTab={coverCacheTab}
       badge={tr("common.posts")}
       subtitle={v.tags?.slice(0, 2).join(" · ") || tr("common.views", fmt(v.hot))} />
     </div>;
   }
-  return <div className="ios-row-card"><MediaCard title={v.title} cover={v.cover} coverFallbacks={v.cover_fallbacks} score={v.score} priority={priority} fetchPriority={fetchPriority} onOpen={handleOpen}
+  return <div className="ios-row-card"><MediaCard title={v.title} cover={v.cover} coverFallbacks={v.cover_fallbacks} score={v.score} priority={priority} fetchPriority={fetchPriority} onOpen={handleOpen} coverCache={coverCache} coverCacheTab={coverCacheTab}
     cornerBadges={videoCornerBadges(v, locale)}
     episode={v.is_finished ? completedEpisodeLabel(v) : tr("account.updatedToEp", v.episode_count)}
     progress={views}

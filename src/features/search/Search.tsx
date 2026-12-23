@@ -43,7 +43,7 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
   const { push } = useNavigationActions();
   const handleOpenPost = useCallback((id: number) => push({ kind: "post", id }), [push]);
   const renderSearchPostCard = useCallback((post: Post) => (
-    <MediaCard itemId={post.id} title={post.title} cover={post.cover} coverFallbacks={post.cover_fallbacks} coverRole="post" subtitle={tr("common.views", fmt(post.hot))} onOpenId={handleOpenPost} />
+    <MediaCard itemId={post.id} title={post.title} cover={post.cover} coverFallbacks={post.cover_fallbacks} coverRole="post" subtitle={tr("common.views", fmt(post.hot))} onOpenId={handleOpenPost} coverCache coverCacheTab="search" />
   ), [handleOpenPost]);
   const { searchHist, addSearch, removeSearch, clearSearchHist } = useSearchHistory();
   const { lineEpoch, capabilities, activeSource, sourceStateStatus, sourceState } = useSourceState();
@@ -460,7 +460,7 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
             <section aria-label={tr("search.searchResults")} aria-busy={loading}>
               {result && count > 0 ? <>
                 {result.kind === "video" ? (
-                  <Masonry videos={items} scopeKey={JSON.stringify([submitted, tab, result.keyword, result.kind])} wide={wide} onOpen={(v, visible) => push(buildCardOpenPage(v, visible, tr("common.searchWithValue", result.keyword)))} />
+                  <Masonry videos={items} scopeKey={JSON.stringify([submitted, tab, result.keyword, result.kind])} wide={wide} onOpen={(v, visible) => push(buildCardOpenPage(v, visible, tr("common.searchWithValue", result.keyword)))} coverCache coverCacheTab="search" />
                 ) : (
                   <FilteredContent items={posts} scopeKey={JSON.stringify([submitted, tab, result.keyword, result.kind])}>{visible => (
                     <VirtualMediaGrid
