@@ -202,7 +202,7 @@ export default function Feed({
   const episodes = detail?.episodes || [];
   const mainUrl = kind === "post" ? (post?.video_url || "") : (playUrls[playKey] || "");
   const hevcUrl = kind === "post" ? "" : (hevcUrls[playKey] || "");
-  const { nextEpisodeNum, retryStream, retryStreamInteractive, allowInteractivePlayback, handleStreamError, markStreamHealthy, playQualities } = useFeedMediaLoader({
+  const { currentEpisode, nextEpisodeNum, retryStream, retryStreamInteractive, allowInteractivePlayback, handleStreamError, markStreamHealthy, playQualities } = useFeedMediaLoader({
     active, interactiveOnOpen: mode === "context" && curId === videoIds[startIndex],
     mounted, mode, kind, index, effectiveVideoIds, curId, curEp, nextVideoId, episodes,
     accountScope, lineEpoch, activeSourceRev, browserMode: activeSource?.networkMode === "browser", proxyRetry, setProxyRetry, setOriginEpoch, filtering, allowed, blockReason, onBlocked,
@@ -255,7 +255,7 @@ export default function Feed({
   const mediaActive = active && !tagMenu && !showHoldGuide && !searching && !shortcutsOpen;
 
   useEffect(() => { videoRef.current?.trace("page.active", { active, view: mode, video_id: curId, episode: curEp }); }, [active, mode, curId, curEp]);
-  const meta = buildFeedMeta(kind, detail, post);
+  const meta = buildFeedMeta(kind, detail, post, currentEpisode);
 
   const posterUrl = cover(meta.cover, 900);
   const articleHtml = kind === "post" && !post?.video_url ? (post?.content || "") : "";
@@ -334,7 +334,7 @@ export default function Feed({
     getVideo: () => videoRef.current?.el() ?? null,
     backgroundPlay: prefs.backgroundPlay,
     autoPip: prefs.autoPip,
-    title: meta.title && episodes.length > 1 ? `${meta.title}${tr("feed.ep", curEp)}` : meta.title,
+    title: meta.episodeTitle || (meta.title && episodes.length > 1 ? `${meta.title}${tr("feed.ep", curEp)}` : meta.title),
     artist: meta.author,
     album: activeSource ? sourceDisplayName(activeSource, sourceOrganization) : "",
     posterUrl,

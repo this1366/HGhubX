@@ -2,15 +2,15 @@ import { Button, Surface } from "../../shared/ui/ios/controls";
 import { buildCardOpenPage } from "../../shared/model/cardOpen";
 import { Loader } from "../../shared/ui/ios/effects";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, fmt } from "../../shared/api/api";
+import { api, catalogSortDefaultKey, fmt } from "../../shared/api/api";
 import type { Paged, UserProfile, VideoCard } from "../../shared/api/types";
 import { useAccount, useAccountScope, useNavigationActions, useSourceState, useToast } from "../../shared/model/store";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { usePaginatedList } from "../../shared/lib/usePaginatedList";
 import { useAutoLoadMore } from "../../shared/lib/useAutoLoadMore";
 import { Masonry } from "../../shared/ui/cards";
-import { VideoSortMenu } from "../../shared/ui/VideoSortMenu";
-import { sortVideosByMetric, type VideoSortDirection, type VideoSortMetric } from "../../shared/model/videoSort";
+import { VideoSortMenu, type ServerSortOption } from "../../shared/ui/VideoSortMenu";
+import { resolveCatalogSortTab, sortVideosByMetric, type VideoSortDirection, type VideoSortMetric } from "../../shared/model/videoSort";
 import { WorkStatusMenu, type WorkStatus } from "./WorkStatusMenu";
 import { InplaceSearch, useInplaceSearchShortcut } from "../search/InplaceSearch";
 import { Avatar, Empty, PosterGridSkeleton } from "../../shared/ui/ui";
@@ -18,7 +18,7 @@ import { ErrorRecoveryActions } from "../../shared/ui/ErrorRecoveryActions";
 import { HorizontalShelf } from "../../shared/ui/HorizontalShelf";
 import { ScrollEdgeButtons } from "../../shared/ui/ScrollEdgeButtons";
 import { IBack, IChevronDown, IGrid, IHeart, ISearch, IUser } from "../../shared/ui/icons";
-import { formatI18nList, tr } from "../../shared/i18n";
+import { formatI18nList, tr, useLocale } from "../../shared/i18n";
 import {
   CREATOR_FETCH_CONCURRENCY,
   buildUserCacheScope,
@@ -206,6 +206,7 @@ function UserContent({ id, name, onBack, wide }: { id: number; name?: string; on
   const toast = useToast();
   const { followSet, setFollowing, toggleFollowLocal, actionPending, accountScope, user, setLoginOpen } = useAccount();
   const { capabilities, accountFeatures, lineEpoch, activeSource } = useSourceState();
+  const locale = useLocale();
   const cacheScope = buildUserCacheScope(sourceRevision(activeSource), accountScope, lineEpoch);
   const [searching, setSearching] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(() => peekCachedUserProfile(cacheScope, id));
@@ -221,6 +222,19 @@ function UserContent({ id, name, onBack, wide }: { id: number; name?: string; on
   const mounted = useRef(false);
   const followVersion = useRef(0);
   const forceWorksRef = useRef(false);
+  // Server list sorts (catalog.sorts): when the source declares them, the
+  // profile sort menu shows them instead of the local metric sorts
+  // (Category/TagPage pattern: one menu, never both).
+  const listSorts = useMemo<ServerSortOption[]>(
+    () => (activeSource?.catalog?.sorts ?? []).map((sort) => resolveCatalogSortTab(sort, tr)).filter((tab) => tab.key),
+    [activeSource?.catalog?.sorts, locale],
+  );
+  const hasListSorts = listSorts.length > 0;
+  const defaultOrderSort = hasListSorts ? catalogSortDefaultKey(activeSource?.catalog?.sorts) : "";
+  const [orderSort, setOrderSort] = useState(defaultOrderSort);
+  // A choice from another source or a removed sort key falls back to the default.
+  const effectiveOrderSort = listSorts.some((option) => option.key === orderSort) ? orderSort : defaultOrderSort;
+  const serverSort = hasListSorts && effectiveOrderSort ? effectiveOrderSort : undefined;
   const request = useCallback((page: number) => {
     if (page === 1) {
       const force = forceWorksRef.current;
@@ -370,6 +384,27 @@ function UserContent({ id, name, onBack, wide }: { id: number; name?: string; on
     setWorkStatus(value);
     if (value !== "all" && !metricLoaded.current) void loadAllWorks();
   };
+  const changeOrderSort = (value: string) => {
+    if (value === effectiveOrderSort) return;
+    if (state.scroller.current) state.scroller.current.scrollTop = 0;
+    setOrderSort(value);
+    setMetricVisible(20);
+    // The full-list snapshot was fetched in the old server order; drop it and
+    // fall back to the server order.
+    metricSequence.current++;
+    metricLoadingRef.current = false;
+    metricLoaded.current = false;
+    setMetricItems(null);
+    setMetricLoading(false);
+    setMetricError("");
+    if (metricSort !== "default") {
+      setMetricSort("default");
+      setMetricDirection("desc");
+    }
+    // The paginated list reloads from page 1 via its reset key; a status
+    // filter still needs the full list, refetched in the new server order.
+    if (workStatus !== "all") void loadAllWorks();
+  };
 
   const isOwnProfile = user?.id === id;
   const canFollow = !isOwnProfile && (!capabilities.account || accountFeatures.following);
@@ -444,7 +479,12 @@ function UserContent({ id, name, onBack, wide }: { id: number; name?: string; on
       {profile?.sign && <details className="group mt-3 text-[13px] text-mut"><summary className="cursor-pointer min-h-11 flex items-center gap-2 text-on">{tr("account.creatorBio")}<IChevronDown size={16} className="group-open:rotate-180" /></summary><p className="select-text leading-relaxed whitespace-pre-wrap break-words">{profile.sign}</p></details>}
       <div className="mt-4 mb-2.5 flex items-center gap-2">
         <WorkStatusMenu total={worksTotal} status={workStatus} counts={statusCounts} onChange={changeWorkStatus} />
-        <VideoSortMenu className="ml-auto" value={metricSort} direction={metricDirection} onChange={changeMetricSort} />
+        {hasListSorts ? (
+          <VideoSortMenu className="ml-auto" value={metricSort} direction={metricDirection} onChange={changeMetricSort}
+            serverOptions={listSorts} serverValue={effectiveOrderSort} onServerChange={changeOrderSort} />
+        ) : (
+          <VideoSortMenu className="ml-auto" value={metricSort} direction={metricDirection} onChange={changeMetricSort} />
+        )}
       </div>
       {worksLoading && !works.length ? <PosterGridSkeleton count={wide ? 10 : 6} wide={wide} />
         : worksError && !works.length ? (

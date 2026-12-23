@@ -294,6 +294,7 @@ export function FeedPlayerShellChrome({
     ...(capabilities.detail.comments ? ([["comments", tr("common.comments")]] as const) : []),
   ];
   const desktopPanelOpen = isDesktop && !!panel && panel !== "more";
+  const playbackTitle = meta.episodeTitle || meta.title;
   const liveMeta = { ...meta, like: likeCount, collect: collectCount };
   const landscapeStage = rotated || vpLandscape;
   const useSideDrawer = landscapeStage || duo.sheetMode !== "bottom";
@@ -409,9 +410,9 @@ export function FeedPlayerShellChrome({
                 <IBack size={19} />
               </Button>
               <Button type="button" onClick={() => setPanel("detail")}
-                aria-label={meta.title ? tr("feed.viewDetails", meta.title) : tr("feed.videoDetails")}
+                aria-label={playbackTitle ? tr("feed.viewDetails", playbackTitle) : tr("feed.videoDetails")}
                 className="mobile-fs-title-btn pressable">
-                <span className="mobile-fs-title">{meta.title}</span>
+                <span className="mobile-fs-title">{playbackTitle}</span>
               </Button>
               {kind === "video" && episodes.length > 0 && (
                 capabilities.detail.episodes ? (
