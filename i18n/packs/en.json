@@ -1587,7 +1587,7 @@
     "settings.downloadConcurrencyHint": "Concurrent segment/range connections (1-5), default 3; files without Range support fall back to a single connection.",
     "settings.downloadConcurrencySet": "Download concurrency set to {0} lines",
     "settings.linesUnit": "{0} lines",
-    "settings.coverCacheLimit": "Favourites & History Cover Cache",
+    "settings.coverCacheLimit": "Cover Cache",
     "settings.coverCacheCount": "{0} covers",
     "settings.coverCacheUnlimited": "Unlimited",
     "settings.coverCacheUsed": "{0} covers cached · about {1}",

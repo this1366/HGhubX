@@ -373,7 +373,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
   };
   const formatCacheLimitLabel = (mb: number) =>
     mb === 0 ? tr("settings.unlimited") : mb >= 1024 && mb % 1024 === 0 ? `${mb / 1024} GB` : `${mb} MB`;
-  const formatCoverLimitLabel = (n: number) => (n === 0 ? tr("settings.coverCacheUnlimited") : tr("settings.coverCacheCount", n));
+  const formatCoverLimitLabel = (mb: number) => (mb === 0 ? tr("settings.coverCacheUnlimited") : mb >= 1024 && mb % 1024 === 0 ? `${mb / 1024} GB` : `${mb} MB`);
   const cacheLimitRaw = cacheInfo
     ? (cacheInfo.unlimited || cacheInfo.limitMb === 0 ? 0 : (cacheInfo.limitMb ?? Math.round(cacheInfo.limitBytes / (1024 * 1024))))
     : 0;

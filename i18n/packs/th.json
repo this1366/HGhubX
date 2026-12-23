@@ -1481,7 +1481,7 @@
     "settings.downloadConcurrencyHint": "จำนวนการเชื่อมต่อที่ดาวน์โหลดพร้อมกัน (1-5) ค่าเริ่มต้น 3 สาย ไฟล์ที่ไม่รองรับ Range จะกลับเป็นสายเดียวโดยอัตโนมัติ",
     "settings.downloadConcurrencySet": "ตั้งจำนวนสายดาวน์โหลดเป็น {0} แล้ว",
     "settings.linesUnit": "{0} สาย",
-    "settings.coverCacheLimit": "แคชปกของโปรดและประวัติ",
+    "settings.coverCacheLimit": "แคชปก",
     "settings.coverCacheCount": "{0} รูป",
     "settings.coverCacheUnlimited": "ไม่จำกัด",
     "settings.coverCacheUsed": "แคชแล้ว {0} รูป · ประมาณ {1}",

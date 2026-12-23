@@ -20,9 +20,11 @@ const MAX_SIDE = 360;
 const WEBP_QUALITY = 0.72;
 const JPEG_QUALITY = 0.72;
 
-// 档位：100 / 300 / 500 / 0(无上限)
-export const COVER_TIERS: readonly CoverLimit[] = [100, 300, 500, 0];
-export const COVER_DEFAULT_LIMIT: CoverLimit = 300;
+// 档位：按字节容量(MB)上限 —— 1 GB / 3 GB / 5 GB / 0(无上限)。
+export const COVER_TIERS: readonly CoverLimit[] = [1024, 3072, 5120, 0];
+export const COVER_DEFAULT_LIMIT: CoverLimit = 1024;
+// 旧「数量」档位(100/300/500)：迁移时安全映射为 1 GB, 避免越界 / 回退空值。
+const LEGACY_COUNT_TIERS: readonly number[] = [100, 300, 500];
 
 type CoverRecord = { url: string; blob: Blob; bytes: number; created: number; lastAccess: number };
 
@@ -127,7 +129,11 @@ export function getLimit(): CoverLimit {
     const raw = localStorage.getItem(LIMIT_KEY);
     if (raw == null) return COVER_DEFAULT_LIMIT;
     const n = parseInt(raw, 10);
-    return COVER_TIERS.includes(n) ? n : COVER_DEFAULT_LIMIT;
+    if (COVER_TIERS.includes(n)) return n;
+    if (n === 0) return 0; // 无上限沿用现有语义
+    // 旧数量档(100/300/500)或落在 (0,1024) 的未知值：安全映射为 1 GB；其余取最近可用档。
+    if (LEGACY_COUNT_TIERS.includes(n) || (n > 0 && n < 1024)) return COVER_DEFAULT_LIMIT;
+    return COVER_TIERS.find((mb) => mb > 0 && mb >= n) ?? COVER_DEFAULT_LIMIT;
   } catch { return COVER_DEFAULT_LIMIT; }
 }
 
@@ -251,8 +257,19 @@ export async function enforce(): Promise<void> {
     const db = await openDb();
     const all = await reqToPromise<CoverRecord[]>(db.transaction(STORE, "readonly").objectStore(STORE).index("lastAccess").getAll() as IDBRequest<CoverRecord[]>);
     const list = all ?? [];
-    if (list.length <= limit) return;
-    const doomed = list.slice(0, list.length - limit); // 升序，前段为最旧
+    if (!list.length) return;
+    const limitBytes = limit * 1024 * 1024; // limit 单位为 MB
+    // lastAccess 升序：从最新往旧累计，保留总字节 <= 上限；装不下的更旧条目淘汰。
+    let total = 0;
+    let keepFrom = list.length;
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const b = list[i]?.bytes || 0;
+      if (total + b <= limitBytes) { total += b; keepFrom = i; } else { keepFrom = i + 1; break; }
+    }
+    // 至少保留最新一条，避免单条即超上限导致缓存被清空。
+    keepFrom = Math.min(keepFrom, list.length - 1);
+    const doomed = list.slice(0, keepFrom);
+    if (!doomed.length) return;
     const t = db.transaction(STORE, "readwrite");
     for (const rec of doomed) { if (rec && rec.url) { t.objectStore(STORE).delete(rec.url); revokeUrl(rec.url); } }
     await done(t);
