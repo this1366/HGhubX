@@ -26,7 +26,7 @@ import { LanHandoffIcon } from "../settings/lan/lanIcons";
 const FEED_BUFFERING_INDICATOR_DELAY_MS = 750;
 
 /** 未锁屏、仅隐藏控件时，右侧悬浮锁屏入口的无操作自动隐藏时长。 */
-const CLEAN_LOCK_AUTO_HIDE_MS = 10000;
+const CLEAN_LOCK_AUTO_HIDE_MS = 5000;
 
 function MobileTagHint() {
   const tagHint = useTagHint();
@@ -163,7 +163,7 @@ const FeedItemChrome = memo(function FeedItemChrome({
   const progressActive = effectiveActive && (!idle || scrubbing);
 
   /* 场景 B：未锁屏 + 单击隐藏控件（clean）后出现的悬浮锁屏入口。
-     此前它一旦显现就常驻，这里补上 10 秒无操作自动淡出。
+     此前它一旦显现就常驻，这里补上 5 秒无操作自动淡出。
      注意：已锁屏（controlsLocked）后的解锁按钮由 PlaybackLock 负责，其显隐与自动隐藏逻辑完全不变。 */
   const showCleanLock = !isDesktop && !fs && clean && (kind === "video" || !!post?.video_url)
     && !controlsLocked && !isHidden("lockControls");
