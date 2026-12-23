@@ -9,7 +9,7 @@ import { isPlaybackButtonAlwaysVisible, type PlaybackButton } from "../../shared
 import { BufferingIndicator, PlaybackProgress, playbackLockRightInset, type PlaybackClock } from "../playback";
 import {
   IBack, IChevR, IChevronDown, IChevronUp, IComment, IExpand, IFileText,
-  IHeart, IHeartF, IList, ILockF, IMore, IPlayF, IStar, IStarF, IVertSwap, IVol, IVolMute,
+  IHeart, IHeartF, IList, ILockF, IMore, INext, IPlayF, IStar, IStarF, IVertSwap, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import { CurrentVideoTags } from "./CurrentVideoTags";
 import { ScrubTimePill, type ScrubPreviewStore } from "./scrubPreviewStore";
@@ -100,6 +100,8 @@ type Props = {
   enterFs: (landscape: boolean) => void;
   stepDir: (dir: number) => void;
   canStep: (dir: number) => boolean;
+  skipSeries: () => void;
+  canSkip: boolean;
   onLike: () => Promise<void>;
   onFav: () => Promise<void>;
   setPanel: Dispatch<SetStateAction<FeedPanel>>;
@@ -129,7 +131,7 @@ const FeedItemChrome = memo(function FeedItemChrome({
   landscapeVideo, capsuleOn, zoom, setZoom,
   liked, collected, likePending, collectPending, heartBurst, likeCount, collectCount,
   paused, onTogglePlay, waiting, err, scrubbing: isScrubbing, scrubPreview, scrub = null, barPct = null, barRef, playbackClock,
-  onBack, enterFs, stepDir, canStep, onLike, onFav, setPanel, openTag, openTagMenu, onOpenAuthor,
+  onBack, enterFs, stepDir, canStep, skipSeries, canSkip, onLike, onFav, setPanel, openTag, openTagMenu, onOpenAuthor,
   muted, onToggleMuted, swipeEnabled, swipeEp, onToggleSwipe, onLock,
   onBarDown, onBarMove, onBarUp, onRetryStream, onSiteAccessResolved, recoveryKey, topTools,
 }: Props) {
@@ -277,6 +279,11 @@ const FeedItemChrome = memo(function FeedItemChrome({
             <DownloadControl variant="rail" vid={videoId} ep={curEp} kind={kind}
               sourceId={activeSource.id} title={meta.title || title} cover={meta.cover || ""}
               preferredQualityId={null} />
+          )}
+          {kind === "video" && canSkip && (
+            <Button onClick={skipSeries} className="mobile-action-skip flex flex-col items-center gap-1 pressable" aria-label={tr("feed.skipSeries")}>
+              <INext size={26} className="hg-ink hg-ov-shadow" />
+            </Button>
           )}
           <Button onClick={() => setPanel("more")} className="mobile-action-more flex flex-col items-center gap-1 pressable" aria-label={tr("feed.morePlaybackSettings")}>
             <IMore size={26} className="hg-ink hg-ov-shadow" />

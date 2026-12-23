@@ -732,6 +732,22 @@ export function useFeedViewport({
     go(dir);
   }, [isDesktop, resolveDesktopStep, fs, swipeEp, kind, epMap, curId, totalEpisodes, setEpMap, setPanel, go, toast]);
 
+  // 跳过整部剧：多集剧集下直接定位下一部首集并重置播放状态（单集/无下一部不受影响）。
+  const skipSeriesBusyRef = useRef(false);
+  const skipSeries = useCallback(() => {
+    if (kind !== "video" || skipSeriesBusyRef.current) return;
+    const base = scrollAnimRef.current?.target ?? pendingGoRef.current?.target ?? idxRef.current;
+    const nextId = effectiveVideoIds[base + 1];
+    if (nextId === undefined) { toast?.(tr("feed.noNextSeries"), "info", "playback-hint"); return; }
+    skipSeriesBusyRef.current = true;
+    // 下一部重置为首集, 避免沿用上次的集号。
+    setEpMap((m) => (m[nextId] === 1 ? m : { ...m, [nextId]: 1 }));
+    go(1);
+    setPanel(null);
+    toast?.(tr("feed.skipSeriesHint"), "info", "playback-hint");
+    window.setTimeout(() => { skipSeriesBusyRef.current = false; }, 700);
+  }, [kind, effectiveVideoIds, setEpMap, setPanel, go, toast]);
+
   /* 移动端（overflow-hidden）与桌面端开启「上下划切集」或全屏时，拦截播放区滚轮/触控板纵向滚动并转为 stepDir：
      桌面端 touch-action:none 不影响 wheel 事件，移动端则兼容外接触控板/鼠标滚轮切剧。 */
   const stepDirRef = useRef(stepDir);
@@ -1210,6 +1226,7 @@ export function useFeedViewport({
     settleDrag,
     stepDir,
     canStep,
+    skipSeries,
     desktopNext,
     toggleFull,
     enterFs,

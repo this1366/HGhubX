@@ -90,7 +90,7 @@ function Probe() {
       liked={liked} collected={collected} likePending={false} collectPending={false} heartBurst={0}
       likeCount={120 + (liked ? 1 : 0)} collectCount={36 + (collected ? 1 : 0)} paused={false} onTogglePlay={() => {}} waiting={false} err="" scrub={null}
       barRef={{ current: null }} barPct={null} playbackClock={clock}
-      onBack={() => {}} enterFs={landscape => { setFullscreen(landscape); setFsPreview(true); }} stepDir={() => {}} canStep={() => false}
+      onBack={() => {}} enterFs={landscape => { setFullscreen(landscape); setFsPreview(true); }} stepDir={() => {}} canStep={() => false} skipSeries={() => {}} canSkip={false}
       onLike={async () => { setLiked(v => !v); }} onFav={async () => { setCollected(v => !v); }} setPanel={setPanel}
       openTag={setOpenedTag} openTagMenu={openTagMenu}
       muted={muted} onToggleMuted={() => setMuted(value => !value)}

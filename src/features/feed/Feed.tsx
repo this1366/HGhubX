@@ -139,7 +139,7 @@ export default function Feed({
 
   const {
     idsRef, index, renderIndex, fullscreen, vpLandscape, duo, orientTransition, portraitFit, setPortraitFit,
-    onScroll, go, dragFeed, settleDrag, stepDir, canStep, desktopNext, toggleFull, enterFs, exitFs, requestLandscapeOrientation,
+    onScroll, go, dragFeed, settleDrag, stepDir, canStep, skipSeries, desktopNext, toggleFull, enterFs, exitFs, requestLandscapeOrientation,
   } = useFeedViewport({
     playerRootRef, boxRef, videoRef, pinchRef, videoIds, effectiveVideoIds, startIndex, mode, kind, active,
     isItemAllowed, isDesktop, fs, setFs, setClean, paused, wake, swipeEp, epMap: episodeState.epMap, setEpMap: episodeState.setEpMap,
@@ -522,7 +522,7 @@ export default function Feed({
                   liked={liked} collected={collected} likePending={likePending} collectPending={collectPending}
                   heartBurst={heartBurst} likeCount={likeCount} collectCount={collectCount}
                   paused={paused} onTogglePlay={togglePlayback} waiting={waiting} err={err} scrubbing={scrubbing} scrubPreview={scrubPreview} barRef={barRef}
-                  playbackClock={playbackClock} onBack={onBack} enterFs={enterFs} stepDir={stepDir} canStep={canStep}
+                  playbackClock={playbackClock} onBack={onBack} enterFs={enterFs} stepDir={stepDir} canStep={canStep} skipSeries={skipSeries} canSkip={kind === "video" && episodes.length > 1 && index < effectiveVideoIds.length - 1}
                   onLike={onLike} onFav={onFav} setPanel={setPanel} openTag={openTag} openTagMenu={openTagMenu}
                   onOpenAuthor={() => { if (capabilities.catalog.authors && meta.authorId > 0) { closePanels(); push({ kind: "user", id: meta.authorId, name: meta.author }); } }}
                   muted={muted} onToggleMuted={() => setMuted(value => !value)}
