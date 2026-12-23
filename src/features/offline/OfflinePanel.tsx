@@ -3,8 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { tr } from "../../shared/i18n";
 import { showToast } from "../../shared/model/store";
 import { Button } from "../../shared/ui/ios/controls";
-import { ConfirmDialog, Img, Toggle } from "../../shared/ui/ui";
-import { usePrecacheSetting, updatePrecache } from "./precache";
+import { ConfirmDialog, Img } from "../../shared/ui/ui";
 import { useOfflineDownloads } from "./useOfflineDownloads";
 import { OfflinePlayer } from "./OfflinePlayer";
 import { openOfflineExternal, exportOfflineToDownload, type OfflineJob } from "./api";
@@ -34,7 +33,6 @@ const groupBytes = (items: OfflineJob[]) =>
 
 export function OfflinePanel() {
   const { jobs, stats, cancel, remove, clear, resume } = useOfflineDownloads();
-  const pc = usePrecacheSetting();
   const [filter, setFilter] = useState<"all" | "downloading" | "done">("all");
   const [playing, setPlaying] = useState<OfflineJob | null>(null);
   const [clearOpen, setClearOpen] = useState(false);
@@ -290,19 +288,7 @@ export function OfflinePanel() {
         </div>
       </div>
 
-      <div className="mt-2.5 shrink-0 flex items-center gap-2 rounded-(--r-xs) bg-s1 px-2.5 py-2">
-        <Toggle on={pc.enabled} onChange={(v: boolean) => updatePrecache(v, pc.count)} label={tr("offline.precacheSetting")} />
-        <span className="text-[13px] text-on/90 flex-1 min-w-0 truncate">{pc.enabled ? tr("offline.precacheActive", pc.count) : tr("offline.precacheSetting")}</span>
-        {pc.enabled && (
-          <div className="flex items-center gap-1 shrink-0" role="group" aria-label={tr("offline.precacheCount")}>
-            {[1, 2, 3, 5].map((n) => (
-              <Button key={n} aria-pressed={pc.count === n} onClick={() => updatePrecache(pc.enabled, n)} className="ios-filter-pill min-h-8 px-2 text-[12px] tabular-nums">
-                {tr("offline.precacheN", n)}
-              </Button>
-            ))}
-          </div>
-        )}
-      </div>
+      {/* 预缓存控件已迁至 设置→存储（并发数与缓存上限之间） */}
 
       {shown.length === 0 ? (
         <div className="mt-6 flex-1 flex items-center justify-center text-mut text-[13px]">{tr("offline.empty")}</div>

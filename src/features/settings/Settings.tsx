@@ -11,6 +11,7 @@ import { PageCoveredContext } from "../../shared/model/pageVisibility";
 import { clearFavoriteSnapshots } from "../../shared/model/favoriteDetailCache";
 import * as coverCache from "../../shared/lib/coverCache";
 import { ConfirmDialog, DialogHeader, Empty, Modal, Sheet, Toggle } from "../../shared/ui/ui";
+import { usePrecacheSetting, updatePrecache } from "../offline/precache";
 import { LocalSearchInput } from "../../shared/ui/LocalSearchInput";
 import { ScrollEdgeButtons } from "../../shared/ui/ScrollEdgeButtons";
 import { LanInterconnectIcon } from "./lan/lanIcons";
@@ -217,6 +218,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
   const [clearError, setClearError] = useState("");
   const [cacheInfo, setCacheInfo] = useState<CacheStatsReport | null>(null);
   const [cacheSavingLimit, setCacheSavingLimit] = useState(false);
+  const pc = usePrecacheSetting();
   const [coverLimit, setCoverLimit] = useState<number>(() => coverCache.getLimit());
   const [coverStats, setCoverStats] = useState<coverCache.CoverStats>({ count: 0, bytes: 0 });
   const [coverSaving, setCoverSaving] = useState(false);
@@ -1017,6 +1019,29 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                   }))}
                 />
               </div>
+            </div>
+            <div className="ios-settings-row flex-wrap">
+              <span className="ios-setting-icon"><IFilm size={16} /></span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] text-on">{pc.enabled ? tr("settings.precacheOn", pc.count) : tr("settings.precacheOff")}</div>
+                <div className="text-[12px] text-mut">{tr("settings.precacheDesc")}</div>
+              </div>
+              <Toggle desktop on={pc.enabled} onChange={(v: boolean) => updatePrecache(v, pc.count)} label={pc.enabled ? tr("settings.precacheOn", pc.count) : tr("settings.precacheOff")} />
+              {pc.enabled && (
+                <div className="basis-full pt-0.5">
+                  <SettingsOptionPicker
+                    ariaLabel={tr("offline.precacheCount")}
+                    desktopClassName={wideDesktop ? "is-compact" : "w-full"}
+                    activeIndex={[1, 2, 3, 5].indexOf(pc.count)}
+                    options={[1, 2, 3, 5].map((n) => ({
+                      key: n,
+                      label: tr("offline.precacheN", n),
+                      active: pc.count === n,
+                      onSelect: () => { updatePrecache(true, n); },
+                    }))}
+                  />
+                </div>
+              )}
             </div>
             <div className="ios-settings-row flex-wrap">
               <span className="ios-setting-icon"><ICompress size={16} /></span>
