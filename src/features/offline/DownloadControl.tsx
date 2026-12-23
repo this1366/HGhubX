@@ -80,7 +80,6 @@ function ButtonLikeRail({ busy, onClick }: { busy: boolean; onClick: () => void 
       style={{ opacity: busy ? 0.6 : 1 }}
     >
       <span className="hg-ink hg-ov-shadow"><DownloadIcon size={26} /></span>
-      <span className="text-[12px] text-white/95 hg-ov-shadow-strong">{tr("offline.download")}</span>
     </Button>
   );
 }
