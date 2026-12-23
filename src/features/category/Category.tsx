@@ -22,6 +22,8 @@ import { useTabSwipe } from "../../shared/ui/hooks/useTabSwipe";
 import { VideoSortMenu } from "../../shared/ui/VideoSortMenu";
 import { traceRequest, traceSkeleton } from "../../shared/lib/coverTrace"; // [COVER_TRACE] 临时调试
 import { ScrollEdgeButtons } from "../../shared/ui/ScrollEdgeButtons";
+import { PullToRefresh } from "../../shared/ui/PullToRefresh";
+import * as coverCache from "../../shared/lib/coverCache";
 import { resolveCatalogSortTab, sortVideosByMetric, type CatalogSortTab, type VideoSortDirection, type VideoSortMetric } from "../../shared/model/videoSort";
 import {
   ensureChannelCacheScope,
@@ -166,6 +168,9 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
   const activeRef = useRef(active);
   activeRef.current = active;
   const loadedKeysRef = useRef(new Set<string>());
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const isRefreshingRef = useRef(false);
+  const refreshToken = useRef(0);
   const shelfNodesRef = useRef(new Map<string, HTMLElement>());
   const shelfChannelMapRef = useRef(new Map<string, ResolvedChannel | undefined>());
   const observerRef = useRef<IntersectionObserver | null>(null);
@@ -376,15 +381,18 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
       : null;
   const [runtimeSiteAccess, setRuntimeSiteAccess] = useState<{ scope: string; error: string } | null>(null);
   const categoriesVerification = runtimeSiteAccess?.scope === runtimeCategoriesScope ? runtimeSiteAccess.error : null;
-  const loadRuntimeCategories = useCallback(() => {
+  const loadRuntimeCategories = useCallback(async (force = false): Promise<void> => {
     const waiting = gate.first();
     if (!activeRef.current || !capabilities.catalog.categories || (waiting && waiting.target !== DIRECTORY)) return;
     const scope = runtimeCategoriesScope;
-    if (runtimeCategoriesLoadedScope.current === scope || runtimeCategoriesPendingScope.current === scope) return;
+    if (runtimeCategoriesPendingScope.current === scope) return;
+    // force（下拉刷新）绕过已加载标记，重拉分类目录；非 force 命中快照则跳过。
+    if (!force && runtimeCategoriesLoadedScope.current === scope) return;
     runtimeCategoriesPendingScope.current = scope;
     gate.retrying(DIRECTORY);
     setRuntimeSiteAccess(null);
-    void api.categories().then((result) => {
+    try {
+      const result = await api.categories();
       if (!mounted.current || runtimeCategoriesScopeRef.current !== scope) return;
       gate.succeeded(DIRECTORY);
       runtimeCategoriesLoadedScope.current = scope;
@@ -392,25 +400,50 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
         scope,
         items: result?.supported === false ? [] : sanitizeRuntimeCategories(result?.items),
       });
-    }).catch((error) => {
+    } catch (error) {
       if (!mounted.current || runtimeCategoriesScopeRef.current !== scope) return;
       const message = (error as Error).message || tr("common.loadFailed");
+      // 失败保留错误可见性与既有分类数据（不清空旧数据）。
       if (serializePreviews) gate.failed(DIRECTORY, isSiteVerificationRequired(error), message);
       if (isSiteAccessError(error)) setRuntimeSiteAccess({ scope, error: message });
-      // Other failures may retry when the overview is reactivated; manifest channels remain visible.
-    }).finally(() => {
+    } finally {
       if (runtimeCategoriesPendingScope.current === scope) {
         runtimeCategoriesPendingScope.current = "";
       }
-    });
+    }
   }, [runtimeCategoriesScope, capabilities.catalog.categories, serializePreviews, gate]);
+
+  // 下拉刷新：forceRefresh 联动 —— 带 refreshToken 防重入/乱序，绕过内存列表快照(loadedKeysRef)先拉分类再重拉各频道预览；
+  // finally 必定复位 isRefreshing 并清理封面去重批次。
+  const pullRefresh = useCallback(async () => {
+    if (isRefreshingRef.current) return;
+    const tk = ++refreshToken.current;
+    isRefreshingRef.current = true;
+    setIsRefreshing(true);
+    coverCache.beginBatch();
+    try {
+      await loadRuntimeCategories(true);
+      if (tk !== refreshToken.current) return;
+      loadedKeysRef.current.clear();
+      await Promise.all([
+        ...channels.map((c) => loadPreview(c.id, c).catch(() => { /* 错误可见性由 loadPreview 内部保留 */ })),
+        ...(showDefaultPosts ? [loadPreview("__posts__").catch(() => { /* noop */ })] : []),
+      ]);
+    } finally {
+      if (tk === refreshToken.current) {
+        isRefreshingRef.current = false;
+        setIsRefreshing(false);
+      }
+      coverCache.endBatch();
+    }
+  }, [channels, showDefaultPosts, loadRuntimeCategories, loadPreview]);
   useEffect(() => {
-    if (active && !paused && !categoriesVerification) loadRuntimeCategories();
+    if (active && !paused && !categoriesVerification) void loadRuntimeCategories();
   }, [active, paused, categoriesVerification, loadRuntimeCategories]);
 
   const retryBlocked = () => {
     if (!block || block.busy || gate.first() !== block || !activeRef.current) return;
-    if (block.target === DIRECTORY) loadRuntimeCategories();
+    if (block.target === DIRECTORY) void loadRuntimeCategories();
     else void loadPreview(block.target, channels.find(channel => channel.id === block.target));
   };
 
@@ -446,6 +479,7 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
         </div>
       )}
 
+      <PullToRefresh scrollRef={scrollRef} enabled={isMobile} refreshing={isRefreshing} onRefresh={() => void pullRefresh()}>
       <div ref={scrollRef} className={`flex-1 scroll-y ${isMobile ? "pb-24" : "pb-8"} pt-2`} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)}>
         {hasShortcuts && (
           <CollectionLinks className="ios-category-links mb-6">
@@ -583,6 +617,7 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
 
         <div className="text-center text-[12px] text-dim pt-1">{tr("category.allChannelsShown")}</div>
       </div>
+      </PullToRefresh>
       <ScrollEdgeButtons target={scrollRef} inset="tab" active={active} />
     </div>
   );

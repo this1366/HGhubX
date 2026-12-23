@@ -29,6 +29,13 @@ type CoverRecord = { url: string; blob: Blob; bytes: number; created: number; la
 let dbPromise: Promise<IDBDatabase> | null = null;
 const objectUrls = new Map<string, string>();
 const inFlight = new Set<string>();
+// 刷新批次去重：一次下拉刷新内对同帧重复的封面 key（url）仅抓取/落盘一次，避免批量重渲染造成的重复 capture。
+let batchActive = false;
+const batchSeen = new Set<string>();
+/** 开启去重批次（下拉刷新开始时调用）。 */
+export function beginBatch(): void { batchActive = true; batchSeen.clear(); }
+/** 关闭并清空批次（务必在 finally 调用，避免跨分页 / 切源误吞后续正常抓取）。 */
+export function endBatch(): void { batchActive = false; batchSeen.clear(); }
 
 function available(): boolean {
   return typeof indexedDB !== "undefined"
@@ -202,6 +209,8 @@ export async function capture(url: string, loadedUrl: string, tab?: string): Pro
   if (!available()) { logCoverCache({ op: "capture", url, tab, status: "idb-unavailable" }); return; }
   if (url.startsWith("blob:") || url.startsWith("data:")) return; // 已是缓存/内联
   if (inFlight.has(url)) return;
+  // 同批次同 key 已处理过则跳过（消除刷新批次内同帧重复 key_hash 抓取）。
+  if (batchActive) { if (batchSeen.has(url)) return; batchSeen.add(url); }
   inFlight.add(url);
   const diag = playbackLogEnabled();
   try {
@@ -227,6 +236,7 @@ export async function capture(url: string, loadedUrl: string, tab?: string): Pro
     try { if (!objectUrls.has(url)) objectUrls.set(url, URL.createObjectURL(payload)); } catch { /* noop */ }
     await enforce();
     if (diag) logCoverCache({ op: "capture", url, tab, source: "network", status: 200, beforeCount: before, afterCount: await countNow() });
+    // 计数快照更新严格晚于 put 事务 commit 与 enforce() 淘汰，保证订阅方读到落盘后的最终值。
     emitChange();
   } catch (e) {
     logCoverCache({ op: "capture", url, tab, source: "network", status: e instanceof Error ? e.name : "error" });
