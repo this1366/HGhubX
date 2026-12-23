@@ -102,6 +102,24 @@ export function OfflinePanel() {
     showToast(tr("offline.clearedDone"), "ok", "offline-clear");
     setClearOpen(false);
   };
+  // 「全部」长按展开清理菜单(短按仍仅切筛选); 独立「清空」按钮已移除。
+  const lpTimer = useRef<number | null>(null);
+  const lpFired = useRef(false);
+  const startLong = useCallback(() => {
+    lpFired.current = false;
+    if (lpTimer.current) clearTimeout(lpTimer.current);
+    lpTimer.current = window.setTimeout(() => {
+      lpFired.current = true;
+      setClearOpen((v) => !v);
+    }, 450);
+  }, []);
+  const cancelLong = useCallback(() => {
+    if (lpTimer.current) {
+      clearTimeout(lpTimer.current);
+      lpTimer.current = null;
+    }
+  }, []);
+  useEffect(() => () => cancelLong(), [cancelLong]);
   const playJob = useCallback(async (j: OfflineJob) => {
     try {
       await openOfflineExternal(j.id);
@@ -224,36 +242,49 @@ export function OfflinePanel() {
   return (
     <>
       <div className="mt-2.5 shrink-0 flex flex-wrap items-center gap-2" role="group" aria-label={tr("offline.filter")}>
-        <Button aria-pressed={filter === "all"} onClick={() => setFilter("all")} className="ios-filter-pill gap-1.5">
-          {tr("offline.all")}
-        </Button>
+        <div className="relative">
+          <Button
+            aria-pressed={filter === "all"}
+            onClick={() => {
+              if (lpFired.current) {
+                lpFired.current = false;
+                return;
+              }
+              setFilter("all");
+            }}
+            onPointerDown={startLong}
+            onPointerUp={cancelLong}
+            onPointerLeave={cancelLong}
+            onPointerCancel={cancelLong}
+            aria-haspopup="menu"
+            aria-expanded={clearOpen}
+            title={tr("offline.clear")}
+            className="ios-filter-pill gap-1.5"
+          >
+            {tr("offline.all")}
+            <span className="text-[10px] opacity-60">{clearOpen ? "▲" : "⋯"}</span>
+          </Button>
+          {clearOpen && (activeJobs.length > 0 || stats.done > 0) && (
+            <>
+              <div className="fixed inset-0 z-20" onClick={() => setClearOpen(false)} aria-hidden="true" />
+              <div className="absolute left-0 top-full z-30 mt-1 w-36 rounded-(--r-sm) bg-s2 elev-3 p-1 ring-1 ring-black/5" role="menu">
+                <Button role="menuitem" disabled={activeJobs.length === 0} onClick={doClearDownloading} className="w-full justify-start min-h-10 px-3 text-[13px]">
+                  {tr("offline.clearDownloading")}
+                </Button>
+                <Button role="menuitem" disabled={stats.done === 0} onClick={doClearDone} className="w-full justify-start min-h-10 px-3 text-[13px]">
+                  {tr("offline.clearDone")}
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
         <Button aria-pressed={filter === "downloading"} onClick={() => setFilter("downloading")} className="ios-filter-pill gap-1.5">
           {tr("offline.downloading")}
         </Button>
         <Button aria-pressed={filter === "done"} onClick={() => setFilter("done")} className="ios-filter-pill gap-1.5">
           {stats.done > 0 ? `${tr("offline.done")} ${stats.done}` : tr("offline.done")}
         </Button>
-        {(activeJobs.length > 0 || stats.done > 0) && (
-          <div className="relative">
-            <Button aria-haspopup="menu" aria-expanded={clearOpen} onClick={() => setClearOpen((v) => !v)} className="ios-filter-pill gap-1">
-              {tr("offline.clear")}
-              <span className="text-[10px] opacity-70">{clearOpen ? "▲" : "▼"}</span>
-            </Button>
-            {clearOpen && (
-              <>
-                <div className="fixed inset-0 z-20" onClick={() => setClearOpen(false)} aria-hidden="true" />
-                <div className="absolute right-0 top-full z-30 mt-1 w-36 rounded-(--r-sm) bg-s2 elev-3 p-1 ring-1 ring-black/5" role="menu">
-                  <Button role="menuitem" disabled={activeJobs.length === 0} onClick={doClearDownloading} className="w-full justify-start min-h-10 px-3 text-[13px]">
-                    {tr("offline.clearDownloading")}
-                  </Button>
-                  <Button role="menuitem" disabled={stats.done === 0} onClick={doClearDone} className="w-full justify-start min-h-10 px-3 text-[13px]">
-                    {tr("offline.clearDone")}
-                  </Button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
+        {/* 独立「清空 ▾」按钮已移除; 清理能力迁至「全部」长按菜单 */}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <span className="text-[12px] text-mut tabular-nums">{tr("offline.stats", formatGb(liveUsedBytes))}</span>
         </div>
