@@ -313,7 +313,9 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const logoutPending = useRef(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [managing, setManaging] = useState(false);
-  const [localQuery, setLocalQuery] = useState("");
+  const PROFILE_QUERY_KEY = "hghubz:profile:query";
+  const [localQuery, setLocalQuery] = useState(() => { try { return sessionStorage.getItem(PROFILE_QUERY_KEY) || ""; } catch { return ""; } });
+  useEffect(() => { try { sessionStorage.setItem(PROFILE_QUERY_KEY, localQuery); } catch { /* ignore */ } }, [localQuery]);
   const localSearchRef = useRef<HTMLInputElement>(null);
   const [removeOpen, setRemoveOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -334,7 +336,6 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       setTab(next);
       setManaging(false);
       setSelectedIds([]);
-      setLocalQuery("");
     },
   });
   const [blockedPrompt, setBlockedPrompt] = useState<{
@@ -1158,6 +1159,14 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   );
   const visibleIds = useMemo(() => (hasLocalQuery ? ids : ids.slice(0, limits[limitKey])), [hasLocalQuery, ids, limits, limitKey]);
   const visibleSet = useMemo(() => new Set(visibleIds), [visibleIds]);
+  // 跨源关键词匹配：其他源条目按标题/作者/标签命中当前筛选词（空词全显, 恢复原分组）。
+  const matchesGlobalQuery = useCallback((e: GlobalEntry) => {
+    if (!hasLocalQuery) return true;
+    const src = (e.detail ?? e.post) as { title?: string; author?: { name?: string }; tags?: string[] } | undefined;
+    if (!src) return false;
+    const haystack = [src.title, src.author?.name, ...(src.tags ?? [])].filter(Boolean).join("\n").toLowerCase();
+    return haystack.length > 0 && localQueryTokens.every((t) => haystack.includes(t));
+  }, [hasLocalQuery, localQueryTokens]);
   const failedSet = useMemo(() => new Set(failedIds), [failedIds]);
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const hasMore = !hasLocalQuery && visibleIds.length < ids.length;
@@ -1192,7 +1201,8 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const favoriteSyncFailed = favoriteStateUnknown && !accountSync.busy;
   const syncingFavorites = favoriteStateUnknown && !favoriteSyncFailed;
   const localFilterEmpty = hasLocalQuery && baseIds.length > 0 && ids.length === 0;
-  const hasActiveFavItems = showingPosts ? postFavs.length > 0 : favs.length > 0;
+  const hasActiveFavItems = (showingPosts ? postFavs.length > 0 : favs.length > 0)
+    || (globalLib?.favOthers.length ?? 0) > 0 || (globalLib?.postFavOthers.length ?? 0) > 0;
   /* 最近一条未看完的观看记录：先读本地快照/内存缓存秒显，再对未覆盖在当前列表里的单条记录后台重验封面与标题。 */
   const continueWatching = useMemo(() => {
     if (!history.length) return null;
@@ -2122,7 +2132,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
             {segmentedTabs}
             {tab === "fav" && !favoriteStateUnknown && showFavKindBar && favKindPills}
             <div className="ml-auto flex flex-wrap items-center gap-2">
-              {((tab === "fav" && !favoriteStateUnknown && hasActiveFavItems) || (tab === "history" && history.length > 0)) && (
+              {((tab === "fav" && !favoriteStateUnknown && hasActiveFavItems) || (tab === "history" && globalHistoryDisplay > 0)) && (
                 <LocalSearchInput
                   ref={localSearchRef}
                   value={localQuery}
@@ -2141,7 +2151,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
                   {showFavKindBar && hasActiveFavItems && manageButton}
                 </>
               )}
-              {tab === "history" && history.length > 0 && (
+              {tab === "history" && globalHistoryDisplay > 0 && (
                 <div className="flex items-center gap-1.5 shrink-0" role="toolbar" aria-label={tr("account.watchHistoryActions")}>
                   {manageButton}
                   {clearHistoryButton}
@@ -2173,7 +2183,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
                 </div>
               </div>
             )}
-            {tab === "history" && history.length > 0 && (
+            {tab === "history" && globalHistoryDisplay > 0 && (
               <div className="mt-2.5 shrink-0 flex flex-wrap items-center gap-2" role="toolbar" aria-label={tr("account.watchHistoryActions")}>
                 <LocalSearchInput
                   ref={localSearchRef}
@@ -2283,11 +2293,11 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
                 : undefined} />
           )}
           {tab !== "offline" && (() => {
-            const items = showingPosts
+            const items = (showingPosts
               ? (globalLib?.postFavOthers.filter((e) => !!e.post) ?? [])
               : tab === "history"
                 ? (globalLib?.historyOthers.filter((e) => !!e.detail) ?? [])
-                : (globalLib?.favOthers.filter((e) => !!e.detail) ?? []);
+                : (globalLib?.favOthers.filter((e) => !!e.detail) ?? [])).filter(matchesGlobalQuery);
             if (!items.length) return null;
             return (
               <div className="mt-5">
