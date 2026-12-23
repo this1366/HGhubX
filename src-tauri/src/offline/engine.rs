@@ -586,12 +586,16 @@ async fn download_hls(
         let seg_n = plan.metas.len() as u64;
         match attempt_merge(dir, &plan) {
             Ok((product, soft)) => {
-                let (playlist, used) = apply_merge_success(dir, &job.id, &plan, &product);
+                let (playlist, used, rewrite_err) = apply_merge_success(dir, &job.id, &plan, &product);
                 final_playlist = playlist;
                 job.downloaded_bytes = used;
                 job.total_bytes = used;
                 job.merged_file = Some(product);
-                append_merge_diag(&job, fmt, enc, seg_n, seg_n, if soft { "soft_warn" } else { "merged" }, "", "");
+                let (result, diag_reason, fail_reason) = match &rewrite_err {
+                    Some(e) => ("soft_warn", "playlist_rewrite".to_string(), format!("playlist_rewrite_failed: {e}")),
+                    None => (if soft { "soft_warn" } else { "merged" }, String::new(), String::new()),
+                };
+                append_merge_diag(&job, fmt, enc, seg_n, seg_n, result, &diag_reason, &fail_reason);
             }
             Err(reason) => {
                 // 失败：仅清临时残渣, 完整保留已下分片/m3u8 供内置播放与后续重试合并。
@@ -655,7 +659,7 @@ pub fn attempt_merge(dir: &Path, plan: &MergePlan) -> Result<(String, bool), Str
 }
 
 /// 合并成功收尾：删除冗余分片/密钥/init 与 .part 残渣, 重写 playlist.m3u8 为指向单文件, 返回(清单文本, 占用字节)。
-pub fn apply_merge_success(dir: &Path, id: &str, plan: &MergePlan, product: &str) -> (String, u64) {
+pub fn apply_merge_success(dir: &Path, id: &str, plan: &MergePlan, product: &str) -> (String, u64, Option<String>) {
     for m in &plan.metas {
         let _ = std::fs::remove_file(dir.join(&m.fname));
     }
@@ -672,9 +676,9 @@ pub fn apply_merge_success(dir: &Path, id: &str, plan: &MergePlan, product: &str
         dur,
         serve_url(id, product)
     );
-    let _ = std::fs::write(dir.join("playlist.m3u8"), &playlist);
+    let rewrite_err = std::fs::write(dir.join("playlist.m3u8"), &playlist).err().map(|e| e.to_string());
     let used = bytes + playlist.len() as u64 + fs_size(dir, "state.json");
-    (playlist, used)
+    (playlist, used, rewrite_err)
 }
 
 /// 明文 fMP4：init 段 + 各 m4s 无损直通串接为单一 fragmented MP4, 校验非空后原子落盘 episode.mp4。

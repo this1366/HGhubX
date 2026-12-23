@@ -385,9 +385,14 @@ pub async fn offline_retry_merge(app: AppHandle, id: String) -> Result<String, S
     }
     match engine::attempt_merge(&dir, &plan) {
         Ok((product, soft)) => {
-            let (playlist, used) = engine::apply_merge_success(&dir, &job.id, &plan, &product);
+            let (playlist, used, rewrite_err) = engine::apply_merge_success(&dir, &job.id, &plan, &product);
             let _ = playlist;
-            engine::append_merge_diag(&job, fmt, enc, plan.metas.len() as u64, plan.metas.len() as u64, if soft { "soft_warn" } else { "merged" }, "", "");
+            // 合并产物已成功落盘, 但若收尾重写 playlist.m3u8 失败仍报成功会断掉「断网可播」→ 记 soft_warn + fail_reason, 保留分片可回退 /off 播放。
+            let (result, diag_reason, fail_reason) = match &rewrite_err {
+                Some(e) => ("soft_warn", "playlist_rewrite".to_string(), format!("playlist_rewrite_failed: {e}")),
+                None => (if soft { "soft_warn" } else { "merged" }, String::new(), String::new()),
+            };
+            engine::append_merge_diag(&job, fmt, enc, plan.metas.len() as u64, plan.metas.len() as u64, result, &diag_reason, &fail_reason);
             job.merged_file = Some(product.clone());
             job.merge_error = None;
             job.downloaded_bytes = used;

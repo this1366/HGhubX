@@ -916,10 +916,13 @@ pub fn run() {
             // 它同时是 m3u8 分片/key 改写用的前缀，必须与前端 src/shared/api/api.ts 的 LOCAL 一致。
             tauri::async_runtime::spawn(async move {
                 if let Some((method, log_range)) = log_req {
-                    let resource = url::form_urlencoded::parse(query.as_bytes())
-                        .find(|(key, _)| key == "u")
-                        .map(|(_, value)| playback_log::resource_id(&value));
-                    let route = match path.as_str() { "/hls" => "playlist", "/seg" => "segment_or_key", "/img" => "image", _ => "unknown" };
+                    // 离线 /off 用 k=<jobId>&f=<file> 且无 u=; resource 依次回退 u→f→k, 避免离线请求 resource 恒为空。
+                    let parsed: Vec<(String, String)> = url::form_urlencoded::parse(query.as_bytes())
+                        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+                        .collect();
+                    let resource = ["u", "f", "k"].iter()
+                        .find_map(|key| parsed.iter().find(|(k, _)| k == key).map(|(_, v)| playback_log::resource_id(v)));
+                    let route = match path.as_str() { "/hls" => "playlist", "/seg" => "segment_or_key", "/img" => "image", "/off" => "offline", _ => "unknown" };
                     let origin_kind = match request_origin.as_deref() { None => "missing", Some("null") => "null", Some(origin) if allowed_frontend_origin(origin) => "app", _ => "other" };
                     playback_log::record("protocol.request", serde_json::json!({"resource": resource, "route": route, "method": method, "range": log_range, "origin_kind": origin_kind}));
                 }

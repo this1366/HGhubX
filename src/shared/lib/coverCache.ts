@@ -30,6 +30,10 @@ type CoverRecord = { url: string; blob: Blob; bytes: number; created: number; la
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 const objectUrls = new Map<string, string>();
+// 同批 key_hash 去重 + 短节流: inflight 复用同 url 并发查询; missUntil 对近期未命中 url 短路, 避免重复开 IndexedDB 事务。
+const inflight = new Map<string, Promise<string | null>>();
+const missUntil = new Map<string, number>();
+const MISS_TTL_MS = 3000;
 const inFlight = new Set<string>();
 // 刷新批次去重：一次下拉刷新内对同帧重复的封面 key（url）仅抓取/落盘一次，避免批量重渲染造成的重复 capture。
 let batchActive = false;
@@ -153,16 +157,30 @@ export async function lookup(url: string, tab?: string): Promise<string | null> 
   // 内存镜像优先：已建 objectURL 直接返回（同会话切 Tab 秒开、零 IndexedDB 读、不联网）。
   const mem = objectUrls.get(url);
   if (mem) { void bumpAccess(url); logCoverCache({ op: "lookup", url, tab, source: "memory" }); return mem; }
-  try {
-    const db = await openDb();
-    const rec = await reqToPromise<CoverRecord>(db.transaction(STORE, "readonly").objectStore(STORE).get(url) as IDBRequest<CoverRecord>);
-    if (!rec || !rec.blob) { logCoverCache({ op: "lookup", url, tab, source: "miss" }); return null; }
-    let u = objectUrls.get(url);
-    if (!u) { u = URL.createObjectURL(rec.blob); objectUrls.set(url, u); }
-    void bumpAccess(url);
-    logCoverCache({ op: "lookup", url, tab, source: "local" });
-    return u;
-  } catch (e) { logCoverCache({ op: "lookup", url, tab, source: "miss", status: e instanceof Error ? "openDb:" + e.name : "openDb-error" }); return null; }
+  // 短节流: 近期 miss 的 url 直接返回 null, 不再重复开 IndexedDB 事务。
+  const until = missUntil.get(url);
+  if (until !== undefined) {
+    if (Date.now() < until) { logCoverCache({ op: "lookup", url, tab, source: "miss", status: "throttled" }); return null; }
+    missUntil.delete(url);
+  }
+  // 同批去重: 同 url 并发复用同一 Promise, 一屏多卡命中同一封面只走一次 IDB。
+  const pending = inflight.get(url);
+  if (pending) { logCoverCache({ op: "lookup", url, tab, status: "inflight" }); return pending; }
+  const task = (async (): Promise<string | null> => {
+    try {
+      const db = await openDb();
+      const rec = await reqToPromise<CoverRecord>(db.transaction(STORE, "readonly").objectStore(STORE).get(url) as IDBRequest<CoverRecord>);
+      if (!rec || !rec.blob) { missUntil.set(url, Date.now() + MISS_TTL_MS); logCoverCache({ op: "lookup", url, tab, source: "miss" }); return null; }
+      let u = objectUrls.get(url);
+      if (!u) { u = URL.createObjectURL(rec.blob); objectUrls.set(url, u); }
+      void bumpAccess(url);
+      logCoverCache({ op: "lookup", url, tab, source: "local" });
+      return u;
+    } catch (e) { missUntil.set(url, Date.now() + MISS_TTL_MS); logCoverCache({ op: "lookup", url, tab, source: "miss", status: e instanceof Error ? "openDb:" + e.name : "openDb-error" }); return null; }
+    finally { inflight.delete(url); }
+  })();
+  inflight.set(url, task);
+  return task;
 }
 
 /** 命中缓存的 objectURL 渲染失败时，删除坏条目以便回退网络。 */
