@@ -43,7 +43,6 @@
     "account.createSourceAccount": "註冊 {0}",
     "account.creatorBio": "作者簡介",
     "account.creators": "共 {0} 位",
-    "account.currentSourceSupportsLocalFavoritesAnd": "目前影片來源僅支援本地收藏與觀看紀錄",
     "account.deleteSelectedWatchHistory": "刪除所選觀看歷史",
     "account.deleteSelectedWatchHistoryItems": "確認刪除選中的 {0} 條觀看歷史？收藏不會受影響。",
     "account.deletedWatchHistoryItems": "已刪除 {0} 條觀看歷史",

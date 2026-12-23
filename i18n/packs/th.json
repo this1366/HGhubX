@@ -43,7 +43,6 @@
     "account.createSourceAccount": "สร้างบัญชี {0}",
     "account.creatorBio": "ประวัติครีเอเตอร์",
     "account.creators": "ครีเอเตอร์ {0} คน",
-    "account.currentSourceSupportsLocalFavoritesAnd": "แหล่งวิดีโอปัจจุบันรองรับเฉพาะรายการโปรดและประวัติการรับชมในเครื่อง",
     "account.deleteSelectedWatchHistory": "ลบประวัติการรับชมที่เลือก",
     "account.deleteSelectedWatchHistoryItems": "ยืนยันการลบประวัติการรับชมที่เลือก {0} รายการหรือไม่? รายการโปรดจะไม่ได้รับผลกระทบ",
     "account.deletedWatchHistoryItems": "ลบรายการประวัติการรับชม {0} รายการแล้ว",

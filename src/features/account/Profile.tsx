@@ -1785,8 +1785,8 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       aria-label={tr("account.myLibrary")}
       activeIndex={tabIndex}
     >
-      {([["fav", tr("account.favorites")], ["history", tr("account.watchHistory")], ["offline", tr("account.offlinePlay")]] as const).map(([k, l]) => (
-        <Button aria-pressed={tab === k} key={k} onClick={() => { setTab(k); setManaging(false); setSelectedIds([]); setLocalQuery(""); }}>{l}</Button>
+      {([["fav", `${tr("account.favorites")} ${globalFavDisplay}`], ["history", `${tr("account.watchHistory")} ${globalHistoryDisplay}`], ["offline", tr("account.offlinePlay")]] as const).map(([k, l]) => (
+        <Button aria-pressed={tab === k} key={k} onClick={() => { setTab(k); setManaging(false); setSelectedIds([]); setLocalQuery(""); }} className="whitespace-nowrap">{l}</Button>
       ))}
     </SegmentedControl>
   );
@@ -2091,19 +2091,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
               <span className={`inline-flex items-center justify-center gap-0.5 rounded-full bg-primary text-on-primary text-[13px] font-semibold shrink-0 ${isMobile ? "min-h-10 h-10 pl-4 pr-3 max-[420px]:w-full" : "h-9 pl-3.5 pr-2.5"}`}>{tr("account.signIn2")}<IChevR size={14} />
               </span>
             </Button>
-          ) : (
-            <Surface className={`ios-account-card shrink-0 w-full text-left flex items-center gap-3.5 a-rise ${!isMobile ? "!py-3 !px-4" : ""}`}>
-              <Avatar size={isMobile ? 56 : 42} icon={<IUser size={isMobile ? 26 : 20} />} hue={220} ring />
-              <div className="flex-1 min-w-0">
-                <div className="text-[16px] font-bold text-on">{tr("account.localLibrary")}</div>
-                <div className="text-[12px] text-mut mt-0.5">{tr("account.currentSourceSupportsLocalFavoritesAnd")}</div>
-                <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1.5 text-[12px] text-mut">
-                  <span className="whitespace-nowrap">{tr("common.favorites")}{" "}<b className="text-on">{globalFavDisplay}</b></span>
-                  <span className="whitespace-nowrap">{tr("account.watched")}{" "}<b className="text-on">{globalHistoryDisplay}</b></span>
-                </div>
-              </div>
-            </Surface>
-          )
+          ) : null
         ) : null}
 
         {user && capabilities.account && accountSync.error && <div role="alert" className="mt-3 shrink-0 rounded-(--r-sm) bg-s3 px-3.5 py-3 text-[13px] flex flex-wrap items-center justify-between gap-2">

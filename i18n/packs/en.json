@@ -43,7 +43,6 @@
     "account.createSourceAccount": "Create {0} Account",
     "account.creatorBio": "Creator Bio",
     "account.creators": "{0} creators",
-    "account.currentSourceSupportsLocalFavoritesAnd": "Current source supports local favorites and watch history only",
     "account.deleteSelectedWatchHistory": "Delete selected watch history",
     "account.deleteSelectedWatchHistoryItems": "Delete {0} selected watch history items? Favorites will not be affected.",
     "account.deletedWatchHistoryItems": "Deleted {0} watch history items",
