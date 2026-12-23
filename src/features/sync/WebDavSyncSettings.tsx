@@ -1,10 +1,10 @@
 // Android 端手动 WebDAV 同步设置面板（仅在「设置 → 存储与诊断」内、isAndroid 时渲染）。
 import { useEffect, useState } from "react";
-import { useAccount, useSourceState } from "../../shared/model/store";
+import { showToast, useAccount, useSourceState } from "../../shared/model/store";
 import { tr } from "../../shared/i18n";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { Toggle } from "../../shared/ui/ui";
-import { IGlobe, IEye, IEyeOff, IChevR, ICheck, IInfo } from "../../shared/ui/icons";
+import { IGlobe, IEye, IEyeOff, IChevR } from "../../shared/ui/icons";
 import {
   buildConfig,
   readPublicConfig,
@@ -18,9 +18,8 @@ import { restoreNow, uploadNow } from "./webdavSync";
 import { ensureAutoSyncStarted, type AutoSyncState } from "./webdavAutoSync";
 
 export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { defaultExpanded?: boolean; forceOpen?: boolean } = {}) {
-  // WebDAV 专属反馈：组件内自绘浅色 Material 3 卡片（替代全应用共享的黑底 ToastHost，仅本 Android 组件生效）。
-  const [feedback, setFeedback] = useState<{ msg: string; ok: boolean; nonce: number } | null>(null);
-  const notify = (msg: string, ok: boolean) => setFeedback({ msg, ok, nonce: Date.now() });
+  // WebDAV 四操作反馈统一走全局底部胶囊浮层(同 tag 原地更新不堆叠); 不再自绘内联横幅。
+  const notify = (msg: string, ok: boolean) => showToast(msg, ok ? "ok" : "info", "webdav");
   // 复用实时 store 的多源收藏合并（与 LAN 同步同一通路），用于恢复后刷新“我的”。
   const { mergePeerLibraries, mergePeerLibrary } = useAccount();
   const { sourceState, refreshSourceState } = useSourceState();
@@ -93,14 +92,6 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
     window.addEventListener("hg:webdav-autosync-status", on);
     return () => window.removeEventListener("hg:webdav-autosync-status", on);
   }, []);
-
-  // 反馈卡自动消失（成功短停、失败多停留便于阅读）；仅控制显隐，不改变触发逻辑。
-  useEffect(() => {
-    if (!feedback) return;
-    const ms = feedback.ok ? 2600 : 4200;
-    const id = window.setTimeout(() => setFeedback((cur) => (cur && cur.nonce === feedback.nonce ? null : cur)), ms);
-    return () => window.clearTimeout(id);
-  }, [feedback]);
 
   // “同步观看历史”开关：即时持久化，自动同步器下次触发即读取新值。
   // 即时落盘，无需点保存；关掉后 runAutoUpload 会因 !cfg.autoSync 直接跳过后台上传。
@@ -467,38 +458,8 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
           </Button>
         </div>
 
-        {/* WebDAV 浅色 M3 反馈卡：置于按钮区下方，不遮挡操作按钮与右侧控件，自动消失 */}
-        {feedback && (
-          <div
-            role="status"
-            aria-live="polite"
-            style={{
-              marginTop: 2,
-              display: "flex",
-              alignItems: "flex-start",
-              gap: 8,
-              padding: "10px 12px",
-              borderRadius: 14,
-              fontSize: 13,
-              lineHeight: 1.4,
-              // 浅色 tonal surface，主题无关，避免深色黑条；成功/失败仅做克制图标与边框区分
-              background: feedback.ok ? "#F1F8F4" : "#FDF4F3",
-              color: feedback.ok ? "#183A2A" : "#4A1D1B",
-              border: `1px solid ${feedback.ok ? "rgba(28,120,84,0.34)" : "rgba(180,70,60,0.38)"}`,
-              boxShadow: "0 1px 3px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.06)",
-            }}
-          >
-            <span style={{ flexShrink: 0, marginTop: 1, display: "inline-flex", color: feedback.ok ? "#1C7854" : "#B4463C" }}>
-              {feedback.ok ? <ICheck size={16} /> : <IInfo size={16} />}
-            </span>
-            <span style={{ minWidth: 0, wordBreak: "break-word" }}>{feedback.msg}</span>
-          </div>
-        )}
-
-        {/* 状态回显槽：与上方反馈卡同源（均由本次结果派生），故仅在反馈卡不在场时回显，
-            避免“立即上传/恢复/保存/测试”四个按钮都渲染两份相同提示；
-            反馈卡自动消失后仍由本行保留上一次结果结论（“最近同步”时间在 header，不重复）。 */}
-        {!feedback && statusText ? (
+        {/* 状态回显槽：常驻保留上一次结果结论与“最近同步”时间(header)，四操作即时反馈改走全局胶囊浮层, 不再双份 */}
+        {statusText ? (
           <div style={{ marginTop: 4, display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "2px 12px", fontSize: 12, color: "var(--md-sys-color-on-surface-variant, #5F6368)", textAlign: "left" }}>
             {baseUrl.trim() && lastSyncAt > 0 && (
               <span style={{ flex: "0 0 auto", whiteSpace: "nowrap" }}>{`${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)}`}</span>

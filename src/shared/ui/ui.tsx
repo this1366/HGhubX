@@ -126,7 +126,7 @@ export function ToastHost({ bottomOffset }: { bottomOffset?: number } = {}) {
         t.line ? (
           <div
             key={t.id}
-            className="a-toast pointer-events-auto relative flex items-center gap-2.5 max-w-full bg-s2 rounded-[16px] pl-2 pr-3 py-2 elev-3 ring-1 ring-white/10"
+            className="a-toast pointer-events-auto relative flex items-center gap-2.5 max-w-full bg-s2/85 rounded-[20px] pl-2 pr-3 py-2 elev-3 ring-1 ring-black/5 backdrop-blur-md"
           >
             <span
               className={`grid place-items-center size-9 rounded-[12px] shrink-0 ${
@@ -161,7 +161,7 @@ export function ToastHost({ bottomOffset }: { bottomOffset?: number } = {}) {
             </div>
           </div>
         ) : (
-          <Surface key={t.id} className="a-toast pointer-events-auto flex items-center gap-2.5 max-w-full bg-s2 rounded-(--r-sm) pl-3.5 pr-4 py-2.5 elev-3">
+          <Surface key={t.id} className="a-toast pointer-events-auto flex items-center gap-2.5 max-w-full bg-s2/85 rounded-[20px] pl-3.5 pr-5 py-2.5 elev-3 ring-1 ring-black/5 backdrop-blur-md">
             {t.icon === "ok" && <ICheck size={16} className="text-mint shrink-0" />}
             {t.icon === "heart" && <IHeartF size={16} className="text-neon shrink-0" />}
             {t.icon === "star" && <IStarF size={16} className="text-amber shrink-0" />}
