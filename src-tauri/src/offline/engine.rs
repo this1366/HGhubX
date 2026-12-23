@@ -403,20 +403,41 @@ async fn download_hls(
     let mut seg_idx = 0usize;
     let mut key_idx = 0usize;
     let mut map_idx = 0usize;
+    // 合并元数据：每个媒体分片的本地文件名 + 生效密钥(文件名,IV hex) + 媒体序列号；用于完成后尝试合并为单文件。
+    let mut seg_metas: Vec<SegMeta> = Vec::new();
+    let mut cur_key: Option<(String, Option<String>)> = None;
+    let mut media_seq_start: u64 = 0;
+    let mut seg_seq = 0u64;
+    let mut has_map = false;
+    let mut has_sample_aes = false;
+    let mut all_ts = true;
     for raw in text.lines() {
         let t = raw.trim_end();
+        if t.starts_with("#EXT-X-MEDIA-SEQUENCE") {
+            if let Some((v, _)) = split_kv(t, "MEDIA-SEQUENCE") {
+                media_seq_start = v.trim().parse::<u64>().unwrap_or(0);
+            }
+        }
         if t.starts_with("#EXT-X-KEY") && t.contains("URI=\"") {
             let (method, _) = split_kv(t, "METHOD").unwrap_or(("".into(), 0));
-            if !method.eq_ignore_ascii_case("NONE") {
+            if method.eq_ignore_ascii_case("NONE") {
+                cur_key = None;
+            } else {
+                if method.eq_ignore_ascii_case("SAMPLE-AES") {
+                    has_sample_aes = true;
+                }
+                let iv = split_kv(t, "IV").map(|(v, _)| v.trim().trim_start_matches("0x").to_string());
                 let abs = resolve(&base, &extract_uri(t).unwrap_or_default());
                 let fname = format!("key_{key_idx}.bin");
                 key_idx += 1;
                 tasks.push((fname.clone(), abs));
                 out_lines.push(replace_uri(t, &serve_url(&job.id, &fname)));
+                cur_key = Some((fname, iv));
                 continue;
             }
         }
         if t.starts_with("#EXT-X-MAP") && t.contains("URI=\"") {
+            has_map = true;
             let abs = resolve(&base, &extract_uri(t).unwrap_or_default());
             let fname = format!("init_{map_idx}.{}", ext_of(&abs));
             map_idx += 1;
@@ -426,10 +447,20 @@ async fn download_hls(
         }
         if !t.starts_with('#') && !t.trim().is_empty() {
             let abs = resolve(&base, t.trim());
-            let fname = format!("seg_{seg_idx}.{}", ext_of(&abs));
+            let ext = ext_of(&abs);
+            let fname = format!("seg_{seg_idx}.{ext}");
+            if ext != "ts" {
+                all_ts = false;
+            }
             seg_idx += 1;
             tasks.push((fname.clone(), abs));
             out_lines.push(serve_url(&job.id, &fname));
+            seg_metas.push(SegMeta {
+                fname,
+                key: cur_key.clone(),
+                seq: media_seq_start + seg_seq,
+            });
+            seg_seq += 1;
             continue;
         }
         out_lines.push(t.to_string());
@@ -526,14 +557,162 @@ async fn download_hls(
     if let Some(e) = first_err {
         return Err(format!("seg fetch: {e}"));
     }
-    let out = out_lines.join("\n");
-    std::fs::write(dir.join("playlist.m3u8"), out).map_err(|e| format!("write playlist: {e}"))?;
+    // 合并：仅在标准 TS 分片、无 EXT-X-MAP/init、非 SAMPLE-AES 时尝试 AES-128-CBC 解密并直通拼接为单文件 episode.ts。
+    let mut final_playlist = out_lines.join("\n");
+    let mergeable = all_ts && !has_map && !has_sample_aes && !seg_metas.is_empty();
+    job.merged_file = None;
+    if mergeable {
+        match merge_ts_segments(dir, &seg_metas) {
+            Ok(merged_bytes) => {
+                // 清理冗余分片与密钥（保留 state.json / episode.ts / 新清单）。
+                for m in &seg_metas {
+                    let _ = std::fs::remove_file(dir.join(&m.fname));
+                }
+                for f in list_dir_files(dir) {
+                    if f.starts_with("seg_") || f.starts_with("key_") || f.starts_with("init_") || f.ends_with(".part") {
+                        let _ = std::fs::remove_file(dir.join(&f));
+                    }
+                }
+                // 重写为单段清单（明文 episode.ts, 无 EXT-X-KEY）, 内置 hls.js 仍可直接解 mux 播放。
+                let dur = (merged_bytes / 400_000).max(1);
+                final_playlist = format!(
+                    "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{}\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:{},\n{}\n#EXT-X-ENDLIST\n",
+                    dur,
+                    dur,
+                    serve_url(&job.id, "episode.ts")
+                );
+                let used = fs_size(dir, "episode.ts") + final_playlist.len() as u64 + fs_size(dir, "state.json");
+                job.downloaded_bytes = used;
+                job.total_bytes = used;
+                job.merged_file = Some("episode.ts".to_string());
+            }
+            Err(_) => {
+                // 缺分片/非 TS 同步/IO 异常 → 保留原分片目录兜底, 删除半成品。
+                let _ = std::fs::remove_file(dir.join("episode.ts.part"));
+            }
+        }
+    }
+    std::fs::write(dir.join("playlist.m3u8"), final_playlist).map_err(|e| format!("write playlist: {e}"))?;
     Ok("playlist.m3u8".to_string())
 }
 
 /// 仅当目标文件缺失或长度不符时写入（避免覆盖已校验完成的分片）。
 fn write_if(path: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::write(path, bytes).map_err(|e| format!("write {}: {e}", path.display()))
+}
+
+/// 媒体分片合并元数据（模块级，供 merge_ts_segments 与 download_hls 共用）。
+struct SegMeta {
+    fname: String,
+    key: Option<(String, Option<String>)>,
+    seq: u64,
+}
+
+/// 列出目录内文件名（用于合并后清理冗余分片）。
+fn list_dir_files(dir: &Path) -> Vec<String> {
+    let mut v = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            if let Some(n) = e.path().file_name().and_then(|s| s.to_str()) {
+                v.push(n.to_string());
+            }
+        }
+    }
+    v
+}
+
+/// 安全读取目录内单文件长度（缺失/错误返回 0）。
+fn fs_size(dir: &Path, name: &str) -> u64 {
+    std::fs::metadata(dir.join(name)).map(|m| m.len()).unwrap_or(0)
+}
+
+/// 由媒体序列号构造 HLS 默认 IV（128-bit 大端，高 8 字节为 0）。
+fn iv_from_seq(seq: u64) -> [u8; 16] {
+    let mut iv = [0u8; 16];
+    iv[8..].copy_from_slice(&seq.to_be_bytes());
+    iv
+}
+
+/// 解析 IV=0x… 十六进制为 16 字节（不足前补 0；非法返回 None）。
+fn parse_iv_hex(hex: &str) -> Option<[u8; 16]> {
+    let h = hex.trim().trim_start_matches("0x").trim_start_matches("0X");
+    if h.is_empty() || h.len() > 32 || h.len() % 2 != 0 {
+        return None;
+    }
+    let bytes: Option<Vec<u8>> = (0..h.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&h[i..i + 2], 16).ok())
+        .collect();
+    let bytes = bytes?;
+    let mut iv = [0u8; 16];
+    let off = 16 - bytes.len();
+    iv[off..].copy_from_slice(&bytes);
+    Some(iv)
+}
+
+/// AES-128-CBC 解密（标准 HLS 分片；末块按 PKCS#7 去除，非法则原样保留）。仅依赖已有 aes crate。
+fn decrypt_aes128_cbc(data: &[u8], key: &[u8; 16], iv: &[u8; 16]) -> Result<Vec<u8>, String> {
+    if data.is_empty() || data.len() % 16 != 0 {
+        return Err("cipher len not multiple of 16".into());
+    }
+    use aes::cipher::generic_array::GenericArray;
+    use aes::cipher::{BlockDecrypt, KeyInit};
+    let cipher = aes::Aes128::new_from_slice(key).map_err(|e| e.to_string())?;
+    let mut out = Vec::with_capacity(data.len());
+    let mut prev: [u8; 16] = *iv;
+    for chunk in data.chunks_exact(16) {
+        let mut block = GenericArray::clone_from_slice(chunk);
+        cipher.decrypt_block(&mut block);
+        for i in 0..16 {
+            out.push(block[i] ^ prev[i]);
+        }
+        prev.copy_from_slice(chunk);
+    }
+    if let Some(&p) = out.last() {
+        let n = p as usize;
+        if (1..=16).contains(&n) && out.len() >= n && out[out.len() - n..].iter().all(|&b| b == p) {
+            out.truncate(out.len() - n);
+        }
+    }
+    Ok(out)
+}
+
+/// 把已解密（或明文）的标准 TS 分片按序直通拼接为单个 episode.ts，校验非空且首字节为 TS 同步 0x47 后原子落盘。
+fn merge_ts_segments(dir: &Path, metas: &[SegMeta]) -> Result<u64, String> {
+    let mut out: Vec<u8> = Vec::new();
+    for m in metas {
+        let data = std::fs::read(dir.join(&m.fname)).map_err(|e| format!("read {}: {e}", m.fname))?;
+        if data.is_empty() {
+            return Err("empty seg".into());
+        }
+        let plain = match &m.key {
+            None => data,
+            Some((kfname, iv_hex)) => {
+                let kb = std::fs::read(dir.join(kfname)).map_err(|e| format!("read key: {e}"))?;
+                if kb.len() != 16 {
+                    return Err("bad key len".into());
+                }
+                let key: [u8; 16] = kb[..16].try_into().map_err(|_| "key".to_string())?;
+                let iv = match iv_hex {
+                    Some(h) => parse_iv_hex(h).ok_or("bad iv")?,
+                    None => iv_from_seq(m.seq),
+                };
+                decrypt_aes128_cbc(&data, &key, &iv)?
+            }
+        };
+        out.extend_from_slice(&plain);
+    }
+    if out.is_empty() {
+        return Err("empty merged".into());
+    }
+    if out[0] != 0x47 {
+        return Err("not ts sync".into());
+    }
+    let total = out.len() as u64;
+    let part = dir.join("episode.ts.part");
+    std::fs::write(&part, &out).map_err(|e| format!("write part: {e}"))?;
+    std::fs::rename(&part, dir.join("episode.ts")).map_err(|e| format!("rename ts: {e}"))?;
+    Ok(total)
 }
 
 fn extract_uri(line: &str) -> Option<String> {

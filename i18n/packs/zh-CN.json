@@ -2524,6 +2524,7 @@
     "offline.deleteConfirmTitle": "删除离线内容？",
     "offline.deleteConfirmBody": "将删除《{0}》的 {1} 个离线文件（约 {2}），本地缓存将被移除且不可恢复。",
     "offline.externalFallback": "未找到可用的外部播放器，已使用内置播放器",
+    "offline.notMerged": "部分视频无法合并为单文件，已按分片保存",
     "offline.stats": "已用 {0}",
     "offline.episodeLabel": "第{0}集",
     "offline.play": "播放",

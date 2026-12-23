@@ -2240,6 +2240,7 @@
     "offline.deleteConfirmTitle": "ลบเนื้อหาออฟไลน์?",
     "offline.deleteConfirmBody": "จะลบไฟล์ออฟไลน์ {1} รายการของ “{0}” (ประมาณ {2}) แคชในเครื่องจะถูกลบและไม่สามารถกู้คืนได้",
     "offline.externalFallback": "ไม่พบแอปเล่นวิดีโอนอก ใช้เครื่องเล่นในตัว",
+    "offline.notMerged": "วิดีโอบางส่วนรวมเป็นไฟล์เดียวไม่ได้ จึงเก็บแบบแยกส่วน",
     "offline.stats": "ใช้ {0}",
     "offline.episodeLabel": "ตอนที่ {0}",
     "offline.play": "เล่น",

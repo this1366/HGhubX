@@ -27,6 +27,7 @@ export type OfflineJob = {
   total_bytes: number;
   error?: string | null;
   local_file?: string | null;
+  merged_file?: string | null;
   dir?: string;
 };
 

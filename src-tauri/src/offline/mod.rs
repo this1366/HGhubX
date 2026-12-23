@@ -189,6 +189,7 @@ pub async fn offline_enqueue(app: AppHandle, request: EnqueueRequest) -> Result<
         total_bytes: 0,
         error: None,
         local_file: None,
+        merged_file: None,
         dir: store::job_dir(&id),
     };
     store::upsert(job.clone());
@@ -332,9 +333,14 @@ pub async fn offline_clear_completed(app: AppHandle) -> Result<usize, String> {
 pub async fn offline_open_external(app: AppHandle, id: String) -> Result<(), String> {
     // 优先调起外部视频 App: 仅可直读单文件(mp4/mov/webm/mkv)才拉起; 分片/HLS 清单或缺文件均回退内置。
     let job = store::snapshot(&id).ok_or_else(|| "job not found".to_string())?;
-    let lf = job.local_file.clone().ok_or_else(|| "no local file".to_string())?;
+    // 优先合并单文件 episode.ts(外部播放)，否则回退原生单文件 mp4。
+    let lf = job
+        .merged_file
+        .clone()
+        .or_else(|| job.local_file.clone())
+        .ok_or_else(|| "no local file".to_string())?;
     let lower = lf.to_ascii_lowercase();
-    if !(lower.ends_with(".mp4") || lower.ends_with(".m4v") || lower.ends_with(".mov") || lower.ends_with(".webm") || lower.ends_with(".mkv")) {
+    if !(lower.ends_with(".mp4") || lower.ends_with(".m4v") || lower.ends_with(".mov") || lower.ends_with(".webm") || lower.ends_with(".mkv") || lower.ends_with(".ts") || lower.ends_with(".m2ts")) {
         return Err("not_direct_file".to_string());
     }
     let path = store::job_dir(&job.id).join(&lf);

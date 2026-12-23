@@ -2524,6 +2524,7 @@
     "offline.deleteConfirmTitle": "Delete offline content?",
     "offline.deleteConfirmBody": "This will delete {1} offline file(s) of “{0}” (about {2}). Local cache will be removed and cannot be recovered.",
     "offline.externalFallback": "No external player found, using the built-in player",
+    "offline.notMerged": "Some videos couldn't be merged into one file and are kept as segments",
     "offline.stats": "{0} used",
     "offline.episodeLabel": "Ep {0}",
     "offline.play": "Play",

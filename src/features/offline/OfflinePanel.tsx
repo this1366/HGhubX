@@ -1,5 +1,5 @@
 // “离线播放”面板：筛选胶囊 + 可伸缩清空 + 统计摘要 + 按「同源+同剧集」聚合的任务卡片。
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { tr } from "../../shared/i18n";
 import { showToast } from "../../shared/model/store";
 import { Button } from "../../shared/ui/ios/controls";
@@ -43,6 +43,18 @@ export function OfflinePanel() {
   const [pendingDelete, setPendingDelete] = useState<{ ids: string[]; name: string; episodes: number; bytes: number } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  // 分片兜底提示: 下载完成但无法合并为单文件(SAMPLE-AES/fMP4/缺片)的 HLS 任务, 首次出现时弹一次胶囊。
+  const mergeNoticed = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    let hit = false;
+    for (const j of jobs) {
+      if (j.status === "done" && (j.local_file?.endsWith(".m3u8") ?? false) && !j.merged_file && !mergeNoticed.current.has(j.id)) {
+        mergeNoticed.current.add(j.id);
+        hit = true;
+      }
+    }
+    if (hit) showToast(tr("offline.notMerged"), "info", "offline-merge");
+  }, [jobs]);
 
   const shown = useMemo(
     () =>

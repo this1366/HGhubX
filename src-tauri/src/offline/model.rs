@@ -69,6 +69,9 @@ pub struct JobInfo {
     pub error: Option<String>,
     /// 本地清单的离线服务文件名（HLS: playlist.m3u8；MP4: episode.mp4），相对任务目录。
     pub local_file: Option<String>,
+    /// HLS 合并产物（成功 remux 为单文件 episode.ts 时记录文件名，供外部播放器优先直读；未合并为空）。
+    #[serde(default)]
+    pub merged_file: Option<String>,
     /// 任务目录（绝对路径，仅后端记录用）。
     #[serde(default)]
     pub dir: PathBuf,
