@@ -2235,6 +2235,8 @@
     "offline.clearedDownloading": "ล้างงานกำลังดาวน์โหลดแล้ว",
     "offline.clearedDone": "ล้างรายการที่เสร็จแล้ว",
     "offline.precacheActive": "พรีแคช {0} ตอนถัดไป",
+    "offline.episodesCount": "{0} ตอน",
+    "offline.expandGroup": "ขยายตอน",
     "offline.stats": "ใช้ {0}",
     "offline.episodeLabel": "ตอนที่ {0}",
     "offline.play": "เล่น",

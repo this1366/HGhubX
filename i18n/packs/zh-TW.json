@@ -2519,6 +2519,8 @@
     "offline.clearedDownloading": "已清除下載任務",
     "offline.clearedDone": "已清空已完成",
     "offline.precacheActive": "預快取下一 {0} 集",
+    "offline.episodesCount": "{0} 集",
+    "offline.expandGroup": "展開分集",
     "offline.stats": "已用 {0}",
     "offline.episodeLabel": "第{0}集",
     "offline.play": "播放",

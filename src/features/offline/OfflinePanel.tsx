@@ -1,4 +1,4 @@
-// “离线播放”面板：筛选胶囊 + 清空已完成 + 统计摘要 + 任务卡片（封面/标题/集数/状态/进度/大小，▶本地播放 / ×删除）。
+// “离线播放”面板：筛选胶囊 + 可伸缩清空 + 统计摘要 + 按「同源+同剧集」聚合的任务卡片。
 import { useMemo, useState } from "react";
 import { tr } from "../../shared/i18n";
 import { showToast } from "../../shared/model/store";
@@ -18,31 +18,62 @@ const formatGb = (bytes: number) => {
   return `${g < 10 ? g.toFixed(2) : g.toFixed(1)} GB`;
 };
 
+const isActive = (j: OfflineJob) => j.status === "downloading" || j.status === "queued" || j.status === "paused";
+// 归一化片名: 去除常见集数/话数后缀, 用于无稳定 vid 时的聚合兜底。
+const normalizeTitle = (t: string) =>
+  (t || "")
+    .replace(/[ 　]*[-–—_·]?[ 　]*(第\s*\d+\s*[集话话话]|第\s*\d+\s*话|\d+\s*话|EP\.?\s*\d+|E\d{1,4}|\(\d+\)|\[\d+\]|\d+\s*集)\s*$/i, "")
+    .trim()
+    .toLowerCase();
+// 分组键: 同一视频源(source_id) + 同一剧集(优先 vid, 退化归一化片名); 不同源同名不混并。
+const groupKey = (j: OfflineJob) => `${j.source_id}|${j.vid || normalizeTitle(j.title)}`;
+const groupBytes = (items: OfflineJob[]) =>
+  items.reduce((s, j) => s + (j.status === "done" ? (j.total_bytes || 0) : isActive(j) ? (j.downloaded_bytes || 0) : 0), 0);
+
 export function OfflinePanel() {
   const { jobs, stats, cancel, remove, clear, resume } = useOfflineDownloads();
   const pc = usePrecacheSetting();
   const [filter, setFilter] = useState<"all" | "downloading" | "done">("all");
   const [playing, setPlaying] = useState<OfflineJob | null>(null);
   const [clearOpen, setClearOpen] = useState(false);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
   const shown = useMemo(
     () =>
       jobs.filter((j) =>
-        filter === "all" ? true : filter === "downloading" ? j.status === "downloading" || j.status === "queued" || j.status === "paused" : j.status === "done",
+        filter === "all" ? true : filter === "downloading" ? isActive(j) : j.status === "done",
       ),
     [jobs, filter],
   );
 
-  // 实时容量: 后端已完成占用 + 下载中/排队/暂停已落盘字节, 随任务进度即时联动(取消/删除/清空经 refresh 与 jobs 更新自动扣减)。
+  // 实时容量: 后端已完成占用 + 下载中/排队/暂停已落盘字节, 随任务进度即时联动。
   const activeBytes = useMemo(
-    () => jobs.reduce((s, j) => (j.status === "downloading" || j.status === "queued" || j.status === "paused" ? s + (j.downloaded_bytes || 0) : s), 0),
+    () => jobs.reduce((s, j) => (isActive(j) ? s + (j.downloaded_bytes || 0) : s), 0),
     [jobs],
   );
   const liveUsedBytes = (stats.usedBytes || 0) + activeBytes;
-  const activeJobs = useMemo(
-    () => jobs.filter((j) => j.status === "downloading" || j.status === "queued" || j.status === "paused"),
-    [jobs],
-  );
+  const activeJobs = useMemo(() => jobs.filter(isActive), [jobs]);
+
+  // 聚合: 同源同剧集合并为 1 组; 组内按集数升序, 组间保持首次出现顺序。
+  const groups = useMemo(() => {
+    const map = new Map<string, OfflineJob[]>();
+    for (const j of shown) {
+      const k = groupKey(j);
+      const arr = map.get(k);
+      if (arr) arr.push(j);
+      else map.set(k, [j]);
+    }
+    return [...map.entries()].map(([key, items]) => ({ key, items: [...items].sort((a, b) => a.ep - b.ep) }));
+  }, [shown]);
+
+  const toggleGroup = (key: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
   const doClearDownloading = () => {
     activeJobs.forEach((j) => void cancel(j.id));
     showToast(tr("offline.clearedDownloading"), "ok", "offline-clear");
@@ -53,6 +84,69 @@ export function OfflinePanel() {
     showToast(tr("offline.clearedDone"), "ok", "offline-clear");
     setClearOpen(false);
   };
+  const doRemoveGroup = (items: OfflineJob[]) => {
+    items.forEach((j) => void remove(j.id));
+    showToast(tr("offline.clearedDone"), "ok", "offline-clear");
+  };
+
+  const renderJob = (j: OfflineJob) => (
+    <div key={j.id} className="flex items-center gap-3 rounded-(--r-xs) bg-s1 p-2.5">
+      <div className="relative w-14 h-20 shrink-0 overflow-hidden rounded-(--r-xs) bg-s1">
+        {j.cover ? <Img src={j.cover} cacheCover cacheTab="offline" alt="" /> : null}
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="font-medium truncate">{j.title}</div>
+        <div className="text-[12px] text-mut mt-0.5">
+          {tr("offline.episodeLabel", j.ep)}
+          {j.quality_label ? ` · ${j.quality_label}` : ""}
+        </div>
+        {isActive(j) ? (
+          <div className="mt-1.5">
+            <div className="h-1.5 rounded bg-s2 overflow-hidden">
+              <div className={`h-full transition-[width] ${j.status === "paused" ? "bg-mut" : "bg-primary"}`} style={{ width: `${j.progress}%` }} />
+            </div>
+            <div className="text-[11px] text-mut mt-1 tabular-nums">
+              {j.status === "queued" ? tr("offline.queued") : j.status === "paused" ? `${tr("offline.paused")} · ${j.progress}% · ${mb(j.downloaded_bytes)} MB` : `${j.progress}% · ${mb(j.downloaded_bytes)} MB`}
+            </div>
+          </div>
+        ) : j.status === "done" ? (
+          <div className="text-[12px] text-mut mt-0.5 tabular-nums">
+            {tr("offline.done")}
+            {j.total_bytes ? ` · ${mb(j.total_bytes)} MB` : ""}
+          </div>
+        ) : j.status === "failed" ? (
+          <div className="text-[12px] text-danger mt-0.5">{tr("offline.failed")}</div>
+        ) : (
+          <div className="text-[12px] text-mut mt-0.5">{tr("offline.canceled")}</div>
+        )}
+      </div>
+      <div className="flex items-center gap-1.5 shrink-0 justify-end">
+        {(j.status === "downloading" || j.status === "queued") && (
+          <Button className="min-h-9 px-2" onClick={() => void cancel(j.id)}>
+            {tr("offline.cancel")}
+          </Button>
+        )}
+        {j.status === "paused" && (
+          <Button className="min-h-9 px-3 text-primary" onClick={() => void resume(j.id)}>
+            {tr("offline.resume")}
+          </Button>
+        )}
+        {(j.status === "failed" || j.status === "canceled") && (
+          <Button className="min-h-9 px-2 text-primary" onClick={() => void resume(j.id)}>
+            {tr("common.retry")}
+          </Button>
+        )}
+        {j.status === "done" && j.local_file && (
+          <Button className="min-h-9 px-3 text-primary" onClick={() => setPlaying(j)}>
+            {tr("offline.play")}
+          </Button>
+        )}
+        <Button variant="danger" className="min-h-9 w-9 px-0" aria-label={tr("offline.delete")} onClick={() => void remove(j.id)}>
+          ✕
+        </Button>
+      </div>
+    </div>
+  );
 
   return (
     <>
@@ -96,7 +190,7 @@ export function OfflinePanel() {
         <Toggle on={pc.enabled} onChange={(v: boolean) => updatePrecache(v, pc.count)} label={tr("offline.precacheSetting")} />
         <span className="text-[13px] text-on/90 flex-1 min-w-0 truncate">{pc.enabled ? tr("offline.precacheActive", pc.count) : tr("offline.precacheSetting")}</span>
         {pc.enabled && (
-          <div className="flex items-center gap-1 ml-auto shrink-0" role="group" aria-label={tr("offline.precacheCount")}>
+          <div className="flex items-center gap-1 shrink-0" role="group" aria-label={tr("offline.precacheCount")}>
             {[1, 2, 3, 5].map((n) => (
               <Button key={n} aria-pressed={pc.count === n} onClick={() => updatePrecache(pc.enabled, n)} className="ios-filter-pill min-h-8 px-2 text-[12px] tabular-nums">
                 {tr("offline.precacheN", n)}
@@ -109,67 +203,40 @@ export function OfflinePanel() {
       {shown.length === 0 ? (
         <div className="mt-6 flex-1 flex items-center justify-center text-mut text-[13px]">{tr("offline.empty")}</div>
       ) : (
-        <div className="mt-3 flex-1 flex flex-col gap-2.5">
-          {shown.map((j) => (
-            <div key={j.id} className="flex items-center gap-3 rounded-(--r-xs) bg-s3 p-2.5">
-              <div className="relative w-14 h-20 shrink-0 overflow-hidden rounded-(--r-xs) bg-s1">
-                {j.cover ? (
-                  <Img src={j.cover} cacheCover cacheTab="offline" alt="" />
-                ) : null}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="font-medium truncate">{j.title}</div>
-                <div className="text-[12px] text-mut mt-0.5">
-                  {tr("offline.episodeLabel", j.ep)}
-                  {j.quality_label ? ` · ${j.quality_label}` : ""}
+        <div className="mt-3 flex-1 flex flex-col gap-2">
+          {groups.map(({ key, items }) => {
+            const rep = items[0];
+            const single = items.length === 1;
+            const open = single || expanded.has(key);
+            const bytes = groupBytes(items);
+            if (single) return renderJob(rep);
+            return (
+              <div key={key} className="rounded-(--r-xs) bg-s3 p-1.5">
+                <div className="flex items-center gap-3 px-1 py-1">
+                  <div className="relative w-14 h-20 shrink-0 overflow-hidden rounded-(--r-xs) bg-s1">
+                    {rep.cover ? <Img src={rep.cover} cacheCover cacheTab="offline" alt="" /> : null}
+                  </div>
+                  <button type="button" onClick={() => toggleGroup(key)} className="flex-1 min-w-0 text-left" aria-expanded={open}>
+                    <div className="font-medium truncate">{rep.title}</div>
+                    <div className="text-[12px] text-mut mt-0.5 tabular-nums truncate">
+                      {tr("offline.episodesCount", items.length)} · {formatGb(bytes)}
+                    </div>
+                  </button>
+                  <Button className="min-h-9 w-9 px-0 shrink-0" aria-label={tr("offline.delete")} onClick={() => doRemoveGroup(items)}>
+                    ✕
+                  </Button>
+                  <button type="button" onClick={() => toggleGroup(key)} aria-label={tr("offline.expandGroup")} className="w-7 shrink-0 text-center text-[10px] opacity-70">
+                    {open ? "▲" : "▼"}
+                  </button>
                 </div>
-                {j.status === "downloading" || j.status === "queued" || j.status === "paused" ? (
-                  <div className="mt-1.5">
-                    <div className="h-1.5 rounded bg-s1 overflow-hidden">
-                      <div className={`h-full transition-[width] ${j.status === "paused" ? "bg-mut" : "bg-primary"}`} style={{ width: `${j.progress}%` }} />
-                    </div>
-                    <div className="text-[11px] text-mut mt-1 tabular-nums">
-                      {j.status === "queued" ? tr("offline.queued") : j.status === "paused" ? `${tr("offline.paused")} · ${j.progress}% · ${mb(j.downloaded_bytes)} MB` : `${j.progress}% · ${mb(j.downloaded_bytes)} MB`}
-                    </div>
+                {open && (
+                  <div className="flex flex-col gap-2 px-1 pb-1 pt-1.5">
+                    {items.map(renderJob)}
                   </div>
-                ) : j.status === "done" ? (
-                  <div className="text-[12px] text-mut mt-0.5 tabular-nums">
-                    {tr("offline.done")}
-                    {j.total_bytes ? ` · ${mb(j.total_bytes)} MB` : ""}
-                  </div>
-                ) : j.status === "failed" ? (
-                  <div className="text-[12px] text-danger mt-0.5">{tr("offline.failed")}</div>
-                ) : (
-                  <div className="text-[12px] text-mut mt-0.5">{tr("offline.canceled")}</div>
                 )}
               </div>
-              <div className="flex items-center gap-1.5 shrink-0 justify-end">
-                {(j.status === "downloading" || j.status === "queued") && (
-                  <Button className="min-h-9 px-2" onClick={() => void cancel(j.id)}>
-                    {tr("offline.cancel")}
-                  </Button>
-                )}
-                {j.status === "paused" && (
-                  <Button className="min-h-9 px-3 text-primary" onClick={() => void resume(j.id)}>
-                    {tr("offline.resume")}
-                  </Button>
-                )}
-                {(j.status === "failed" || j.status === "canceled") && (
-                  <Button className="min-h-9 px-2 text-primary" onClick={() => void resume(j.id)}>
-                    {tr("common.retry")}
-                  </Button>
-                )}
-                {j.status === "done" && j.local_file && (
-                  <Button className="min-h-9 px-3 text-primary" onClick={() => setPlaying(j)}>
-                    {tr("offline.play")}
-                  </Button>
-                )}
-                <Button variant="danger" className="min-h-9 w-9 px-0" aria-label={tr("offline.delete")} onClick={() => void remove(j.id)}>
-                  ✕
-                </Button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
