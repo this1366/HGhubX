@@ -80,11 +80,11 @@ export function OfflinePanel() {
         <div className="mt-3 flex-1 flex flex-col gap-2.5">
           {shown.map((j) => (
             <div key={j.id} className="flex items-center gap-3 rounded-(--r-xs) bg-s3 p-2.5">
-              {j.cover ? (
-                <Img src={j.cover} cacheCover cacheTab="offline" alt="" className="w-14 h-20 object-cover rounded-(--r-xs) bg-s1 shrink-0" />
-              ) : (
-                <div className="w-14 h-20 rounded-(--r-xs) bg-s1 shrink-0" />
-              )}
+              <div className="relative w-14 h-20 shrink-0 overflow-hidden rounded-(--r-xs) bg-s1">
+                {j.cover ? (
+                  <Img src={j.cover} cacheCover cacheTab="offline" alt="" />
+                ) : null}
+              </div>
               <div className="flex-1 min-w-0">
                 <div className="font-medium truncate">{j.title}</div>
                 <div className="text-[12px] text-mut mt-0.5">
