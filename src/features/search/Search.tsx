@@ -378,7 +378,6 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
                   onClick={() => { setGroupId(null); setMode("all"); setGroupMenuOpen(false); }}
                   className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-[13px] ${!groupId ? "text-primary" : "text-on"}`}>
                   <span className="truncate">{tr("search.groupAllSources")}</span>
-                  {!groupId && <IChevR size={14} className="shrink-0 text-primary" />}
                 </Button>
                 {groupOptions.length === 0 ? (
                   <p className="px-3 py-2.5 text-[12px] text-mut">{tr("search.noGroupsAvailable")}</p>
