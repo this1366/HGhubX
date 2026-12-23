@@ -271,6 +271,12 @@ export async function clearPlaybackLog(): Promise<ClearPlaybackLogResult> {
     dropped = undefined;
     await writing?.done;
     dropped = undefined;
+    writeMergeCursor(0);
+    try {
+      await invoke("offline_clear_merge_diag");
+    } catch {
+      /* merge diag cleanup is best-effort */
+    }
     const res = await playbackLogApi.clear();
     const status = normalizeStatus(res.status);
     publish({ ...status, pending: false });
@@ -280,6 +286,48 @@ export async function clearPlaybackLog(): Promise<ClearPlaybackLogResult> {
       status,
     };
   } finally { if (state.pending) publish({ pending: false }); }
+}
+
+type MergeDiagRow = { ts: number; item: string; fmt: string; enc: string; seg_count: number; result: string; reason: string };
+const MERGE_DIAG_CURSOR = "hg.merge.diag.cursor";
+function readMergeCursor(): number {
+  try {
+    return Number(localStorage.getItem(MERGE_DIAG_CURSOR) || "0") || 0;
+  } catch {
+    return 0;
+  }
+}
+function writeMergeCursor(v: number) {
+  try {
+    localStorage.setItem(MERGE_DIAG_CURSOR, String(v));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/**
+ * 将离线合并诊断摘要并入播放诊断日志记录流（事件 merge.diag, 仅时间戳/剧集源标识/格式/加密/分片数/结果, 不含 Cookie/Token/鉴权 URL）。
+ * localStorage 游标去重, 避免重启后重复写入。供导出与查看前刷新调用。
+ */
+export async function syncMergeDiag(): Promise<void> {
+  if (!playbackLogEnabled()) return;
+  let rows: MergeDiagRow[] = [];
+  try {
+    rows = (await invoke<MergeDiagRow[]>("offline_merge_diag")) ?? [];
+  } catch {
+    return;
+  }
+  const cursor = readMergeCursor();
+  let mx = cursor;
+  let added = 0;
+  for (const d of rows) {
+    if (d.ts <= cursor) continue;
+    if (d.ts > mx) mx = d.ts;
+    added += 1;
+    tracePlayback("merge.diag", { merge_ts: d.ts, item: d.item, fmt: d.fmt, enc: d.enc, seg_count: d.seg_count, result: d.result, reason: d.reason || undefined });
+  }
+  if (mx > cursor) writeMergeCursor(mx);
+  if (added) await flushPlaybackLog();
 }
 
 export function formatLogSize(bytes: number): string {
@@ -339,6 +387,7 @@ async function tryWebShareFile(filename: string, content: string, title: string)
 }
 
 export async function exportPlaybackLog(opts: { title: string; isMobile: boolean; platform: string }): Promise<ExportLogResult> {
+  await syncMergeDiag();
   await flushPlaybackLog();
   const isHarmony = opts.platform === "harmony";
   const isIos = opts.platform === "ios";

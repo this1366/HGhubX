@@ -65,18 +65,6 @@ export const exportOfflineToDownload = (id: string) =>
 /** 重试合并: 基于后端持久化的合并计划从已存分片重新合并为单文件; 失败保留分片。 */
 export const retryMergeOffline = (id: string) =>
   invoke<string>("offline_retry_merge", { id });
-/** 合成诊断日志条目（后端仅记摘要, 不含 Cookie/Token/鉴权 URL）。 */
-export interface MergeDiag {
-  ts: number;
-  item: string;
-  fmt: string;
-  enc: string;
-  seg_count: number;
-  result: string;
-  reason: string;
-}
-export const getMergeDiag = () => invoke<MergeDiag[]>("offline_merge_diag");
-export const clearMergeDiag = () => invoke<void>("offline_clear_merge_diag");
 
 export const subscribeOfflineProgress = (onJob: (job: OfflineJob) => void): Promise<UnlistenFn> =>
   listen<OfflineJob>("offline://progress", (e) => onJob(e.payload));
