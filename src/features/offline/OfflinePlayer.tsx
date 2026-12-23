@@ -2,6 +2,7 @@
 import { useEffect, useRef } from "react";
 import { LOCAL } from "../../shared/api/api";
 import { tr } from "../../shared/i18n";
+import { registerOverlayBack } from "../../shared/lib/back";
 import type { OfflineJob } from "./api";
 
 const offUrl = (job: OfflineJob, file: string) =>
@@ -9,6 +10,22 @@ const offUrl = (job: OfflineJob, file: string) =>
 
 export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClose: () => void }) {
   const vRef = useRef<HTMLVideoElement | null>(null);
+  const jobRef = useRef(job); jobRef.current = job;
+  const onCloseRef = useRef(onClose); onCloseRef.current = onClose;
+
+  // 系统返回：优先退出当前离线播放（释放播放状态），不再静默穿透/转后台；若正处于画中画则先退出。
+  useEffect(() => {
+    const removeBack = registerOverlayBack(() => {
+      if (!jobRef.current || !jobRef.current.local_file) return false;
+      const v = vRef.current;
+      if (v && document.pictureInPictureElement === v && typeof document.exitPictureInPicture === "function") {
+        void document.exitPictureInPicture().catch(() => { /* noop */ });
+      }
+      onCloseRef.current();
+      return true;
+    });
+    return removeBack;
+  }, []);
 
   useEffect(() => {
     if (!job || !job.local_file) return;
@@ -51,7 +68,7 @@ export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClos
 
   return (
     <div className="fixed inset-0 z-[100] bg-black flex flex-col" role="dialog" aria-label={job.title}>
-      <div className="shrink-0 flex items-center gap-2 px-3 py-2 text-white">
+      <div className="shrink-0 flex items-center gap-2 px-3 py-2 text-white" style={{ paddingTop: "calc(max(var(--sat, 0px), env(safe-area-inset-top, 0px)) + 8px)" }}>
         <button
           type="button"
           onClick={onClose}
