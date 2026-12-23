@@ -44,7 +44,7 @@ const consumeProfilePendingTab = (): "fav" | "history" | null => {
 };
 import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { CollectionLink, CollectionLinks } from "../../shared/ui/CollectionLink";
-import { ICheck, IChevR, IClock, IHeart, ILogout, IPlayF, IRefresh, IScan, ISearch, ISettingsF, IStar, IUser, IFilter } from "../../shared/ui/icons";
+import { ICheck, IChevR, IClock, IHeart, ILogout, IPlayF, IRefresh, IScan, ISearch, ISettingsF, IStar, IUpload, IUser, IFilter } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { OfflinePanel } from "../offline/OfflinePanel";
 import { triggerHaptic } from "../../shared/lib/haptics";
@@ -1968,7 +1968,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
               {isAndroid && (
                 <Button onClick={() => void doQuickUpload()} aria-label={tr("webdav.uploadNow")} title={tr("webdav.uploadNow")}
                   className="ios-icon-button ios-profile-heading-icon" disabled={webdavBusy}>
-                  <IRefresh size={18} className={webdavBusy ? "animate-spin" : undefined} />
+                  <IUpload size={18} strokeWidth={1.8} className={webdavBusy ? "animate-spin" : undefined} />
                 </Button>
               )}
               <Button onClick={() => setScanOpen(true)} aria-label={tr("account.scanQr")}
