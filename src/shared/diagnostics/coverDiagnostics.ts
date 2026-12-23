@@ -17,6 +17,12 @@ export function coverKeyHash(url: string): string {
 
 export type CoverHitSource = "memory" | "local" | "network" | "miss";
 
+// 封面高频 lookup 短窗口聚合: 同一 session/tab/key_hash/hitSource 的命中只出 1 条汇总, 抑制刷屏。
+const COVER_SESSION = Math.random().toString(36).slice(2, 10);
+const COVER_WINDOW_MS = 2000;
+const coverAgg = new Map<string, { tab: string; key: string; hit: string; count: number }>();
+let coverFlushTimer: ReturnType<typeof setTimeout> | undefined;
+
 // 封面缓存命中/写入埋点。
 //  - lookup：报告命中源（memory=内存镜像 / local=IndexedDB / miss=未命中）。
 //  - capture：报告写入前后缓存张数与网络状态/异常摘要。
@@ -30,15 +36,45 @@ export function logCoverCache(fields: {
   afterCount?: number;
 }): void {
   if (!playbackLogEnabled()) return;
-  tracePlayback("cover.cache", {
-    op: fields.op,
-    tab: fields.tab || "unknown",
-    key_hash: coverKeyHash(fields.url),
-    source: fields.source ?? null,
-    status: fields.status ?? null,
-    count_before: fields.beforeCount ?? null,
-    count_after: fields.afterCount ?? null,
-  });
+  const key = coverKeyHash(fields.url);
+  const tab = fields.tab || "unknown";
+  // 默认保留: 未命中(miss) 与所有 capture(写入/抓取错误/淘汰) 事件——逐条输出便于定位异常。
+  if (fields.op === "capture" || fields.source === "miss") {
+    tracePlayback("cover.cache", {
+      op: fields.op,
+      tab,
+      key_hash: key,
+      source: fields.source ?? null,
+      status: fields.status ?? null,
+      count_before: fields.beforeCount ?? null,
+      count_after: fields.afterCount ?? null,
+      session: COVER_SESSION,
+    });
+    return;
+  }
+  // 命中类(memory/local/inflight/throttled/idb-unavailable): 按 (session, tab, coverKey, hitSource) 短窗口合并, 仅输出一条汇总, 抑制高频 lookup 刷屏。
+  const hit = fields.source ?? (fields.status !== undefined && fields.status !== null ? String(fields.status) : "hit");
+  const ak = `${tab}|${key}|${hit}`;
+  const rec = coverAgg.get(ak);
+  if (rec) rec.count += 1;
+  else coverAgg.set(ak, { tab, key, hit, count: 1 });
+  if (coverFlushTimer === undefined) coverFlushTimer = setTimeout(flushCoverAgg, COVER_WINDOW_MS);
+}
+
+function flushCoverAgg(): void {
+  coverFlushTimer = undefined;
+  if (!playbackLogEnabled()) { coverAgg.clear(); return; }
+  for (const rec of coverAgg.values()) {
+    tracePlayback("cover.cache", {
+      op: "lookup_batch",
+      tab: rec.tab,
+      key_hash: rec.key,
+      hit_source: rec.hit,
+      count: rec.count,
+      session: COVER_SESSION,
+    });
+  }
+  coverAgg.clear();
 }
 
 // 「我的」页面下拉刷新埋点：触发条数、起止时间、空列表分支、refreshing 复位状态。
