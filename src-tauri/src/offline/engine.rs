@@ -406,6 +406,7 @@ async fn download_hls(
     // 合并元数据：每个媒体分片的本地文件名 + 生效密钥(文件名,IV hex) + 媒体序列号；用于完成后尝试合并为单文件。
     let mut seg_metas: Vec<SegMeta> = Vec::new();
     let mut cur_key: Option<(String, Option<String>)> = None;
+    let mut cur_method = String::new();
     let mut media_seq_start: u64 = 0;
     let mut seg_seq = 0u64;
     let mut has_map = false;
@@ -423,14 +424,18 @@ async fn download_hls(
         }
         if t.starts_with("#EXT-X-KEY") && t.contains("URI=\"") {
             let (method, _) = split_kv(t, "METHOD").unwrap_or(("".into(), 0));
-            if method.eq_ignore_ascii_case("NONE") {
+            let method_norm = method.trim().to_ascii_uppercase();
+            if method_norm == "NONE" {
                 cur_key = None;
+                cur_method.clear();
             } else {
-                if method.eq_ignore_ascii_case("SAMPLE-AES") {
+                if method_norm.starts_with("SAMPLE-AES") {
                     has_sample_aes = true;
-                } else {
+                } else if method_norm == "AES-128" {
                     has_aes128 = true;
                 }
+                // AES-256 / AES-256-CTR 等其它方法: 记入 cur_method, 交由 merge_ts_segments 明确拒绝(不再误判为 bad key len)。
+                cur_method = method_norm;
                 let iv = split_kv(t, "IV").map(|(v, _)| v.trim().trim_start_matches("0x").to_string());
                 let abs = resolve(&base, &extract_uri(t).unwrap_or_default());
                 let fname = format!("key_{key_idx}.bin");
@@ -468,6 +473,7 @@ async fn download_hls(
                 fname,
                 key: cur_key.clone(),
                 seq: media_seq_start + seg_seq,
+                method: cur_method.clone(),
             });
             seg_seq += 1;
             continue;
@@ -637,6 +643,9 @@ pub struct SegMeta {
     pub fname: String,
     pub key: Option<(String, Option<String>)>,
     pub seq: u64,
+    /// EXT-X-KEY METHOD 归一值(AES-128/AES-256/AES-256-CTR/SAMPLE-AES/...), 空=无 key 或旧 plan。
+    #[serde(default)]
+    pub method: String,
 }
 
 /// 一次 HLS 下载解析出的合并计划（持久化到 merge_plan.json, 供完成即合与后续「重试合并」复用）。
@@ -794,6 +803,7 @@ pub fn classify_merge_failure(reason: &str, soft: bool) -> (&'static str, &'stat
     else if reason.contains("no playlist") { ("plan", "no_playlist") }
     else if reason.contains("seg status") { ("fetch", "http_status") }
     else if reason.contains("seg fetch") { ("fetch", "net") }
+    else if reason.contains("unsupported_method") { ("decrypt", "method_unsupported") }
     else if reason.contains("encrypted_unsupported") { ("plan", "sample_aes_unsupported") }
     else if reason.contains("unsupported_format") { ("plan", "unsupported_format") }
     else if reason.contains("playlist_rewrite") { ("rewrite", "playlist_write_failed") }
@@ -859,6 +869,8 @@ pub fn probe_merge_diag(dir: &Path) -> (String, String, u64) {
                             enc = "sample-aes".into();
                         } else if enc == "none" && txt.contains("METHOD=AES-128") {
                             enc = "aes-128".into();
+                        } else if enc == "none" && (txt.contains("METHOD=AES-256-CTR") || txt.contains("METHOD=AES-256")) {
+                            enc = "aes-256".into();
                         }
                         if txt.contains("#EXT-X-MAP") {
                             has_map = true;
@@ -972,6 +984,9 @@ fn merge_ts_segments(dir: &Path, metas: &[SegMeta]) -> Result<(u64, bool), Strin
         let plain = match &m.key {
             None => data,
             Some((kfname, iv_hex)) => {
+                if !m.method.is_empty() && m.method != "AES-128" {
+                    return Err(format!("unsupported_method:{}", m.method));
+                }
                 let kb = std::fs::read(dir.join(kfname)).map_err(|e| format!("read key: {e}"))?;
                 if kb.len() != 16 {
                     return Err("bad key len".into());
