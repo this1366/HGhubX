@@ -1,9 +1,8 @@
 // “离线播放”面板：筛选胶囊 + 清空已完成 + 统计摘要 + 任务卡片（封面/标题/集数/状态/进度/大小，▶本地播放 / ×删除）。
 import { useMemo, useState } from "react";
-import { LOCAL } from "../../shared/api/api";
 import { tr } from "../../shared/i18n";
 import { Button } from "../../shared/ui/ios/controls";
-import { Toggle } from "../../shared/ui/ui";
+import { Img, Toggle } from "../../shared/ui/ui";
 import { usePrecacheSetting, updatePrecache } from "./precache";
 import { useOfflineDownloads } from "./useOfflineDownloads";
 import { OfflinePlayer } from "./OfflinePlayer";
@@ -17,7 +16,6 @@ const formatGb = (bytes: number) => {
   if (g < 0.01) return "< 0.01 GB";
   return `${g < 10 ? g.toFixed(2) : g.toFixed(1)} GB`;
 };
-const img = (u: string) => (u ? `${LOCAL}/img?u=${encodeURIComponent(u)}` : "");
 
 export function OfflinePanel() {
   const { jobs, stats, cancel, remove, clear, resume } = useOfflineDownloads();
@@ -55,13 +53,13 @@ export function OfflinePanel() {
         </div>
       </div>
 
-      <div className="mt-2.5 shrink-0 flex flex-wrap items-center gap-2">
-        <span className="text-[13px] text-on/90">{tr("offline.precacheSetting")}</span>
+      <div className="mt-2.5 shrink-0 flex items-center gap-2 rounded-(--r-xs) bg-s1 px-2.5 py-2">
         <Toggle on={pc.enabled} onChange={(v: boolean) => updatePrecache(v, pc.count)} label={tr("offline.precacheSetting")} />
+        <span className="text-[13px] text-on/90 truncate">{tr("offline.precacheSetting")}</span>
         {pc.enabled && (
-          <div className="flex items-center gap-1 ml-auto" role="group" aria-label={tr("offline.precacheCount")}>
+          <div className="flex items-center gap-1 ml-auto shrink-0" role="group" aria-label={tr("offline.precacheCount")}>
             {[1, 2, 3, 5].map((n) => (
-              <Button key={n} aria-pressed={pc.count === n} onClick={() => updatePrecache(pc.enabled, n)} className="ios-filter-pill min-h-9 px-2.5 text-[12px] tabular-nums">
+              <Button key={n} aria-pressed={pc.count === n} onClick={() => updatePrecache(pc.enabled, n)} className="ios-filter-pill min-h-8 px-2 text-[12px] tabular-nums">
                 {tr("offline.precacheN", n)}
               </Button>
             ))}
@@ -76,7 +74,7 @@ export function OfflinePanel() {
           {shown.map((j) => (
             <div key={j.id} className="flex items-center gap-3 rounded-(--r-xs) bg-s3 p-2.5">
               {j.cover ? (
-                <img src={img(j.cover)} alt="" loading="lazy" className="w-14 h-20 object-cover rounded-(--r-xs) bg-s1 shrink-0" />
+                <Img src={j.cover} cacheCover cacheTab="offline" alt="" className="w-14 h-20 object-cover rounded-(--r-xs) bg-s1 shrink-0" />
               ) : (
                 <div className="w-14 h-20 rounded-(--r-xs) bg-s1 shrink-0" />
               )}
@@ -106,7 +104,7 @@ export function OfflinePanel() {
                   <div className="text-[12px] text-mut mt-0.5">{tr("offline.canceled")}</div>
                 )}
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0 justify-end">
                 {(j.status === "downloading" || j.status === "queued") && (
                   <Button className="min-h-9 px-2" onClick={() => void cancel(j.id)}>
                     {tr("offline.cancel")}
