@@ -29,8 +29,8 @@ function normalizePreferences(value: unknown): ContentPreferences {
     pinnedTags: tagList(data.pinnedTags, MAX_PINNED_TAGS),
     paused: data.paused === true,
     hideUntagged: data.hideUntagged === true,
-    // 默认显示（历史快照无此字段时保持原有行为不变）。
-    showPlayerTags: data.showPlayerTags !== false,
+    // 默认关闭（未显式开启过时不展示选集上方标签；历史已显式保存为 true 的用户不受影响）。
+    showPlayerTags: data.showPlayerTags === true,
   };
 }
 function readPreferences(): ContentPreferences {
