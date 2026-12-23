@@ -591,14 +591,15 @@ async fn download_hls(
                 job.downloaded_bytes = used;
                 job.total_bytes = used;
                 job.merged_file = Some(product);
-                append_merge_diag(&job, fmt, enc, seg_n, if soft { "soft_warn" } else { "merged" }, "");
+                append_merge_diag(&job, fmt, enc, seg_n, seg_n, if soft { "soft_warn" } else { "merged" }, "", "");
             }
             Err(reason) => {
                 // 失败：仅清临时残渣, 完整保留已下分片/m3u8 供内置播放与后续重试合并。
                 let _ = std::fs::remove_file(dir.join("episode.ts.part"));
                 let _ = std::fs::remove_file(dir.join("episode.mp4.part"));
+                let disk = probe_merge_diag(dir).2;
                 let result = if reason == "encrypted_unsupported" || reason == "unsupported_format" { "kept_segments" } else { "failed" };
-                append_merge_diag(&job, fmt, enc, seg_n, result, &reason);
+                append_merge_diag(&job, fmt, enc, seg_n, disk, result, &reason, &reason);
                 job.merge_error = Some(reason);
             }
         }
@@ -724,8 +725,12 @@ pub struct DiagEntry {
     pub fmt: String,
     pub enc: String,
     pub seg_count: u64,
+    #[serde(default)]
+    pub downloaded_segs: u64,
     pub result: String,
     pub reason: String,
+    #[serde(default)]
+    pub fail_reason: String,
 }
 
 const MERGE_DIAG_MAX: usize = 200;
@@ -735,14 +740,14 @@ fn merge_diag_path() -> Option<std::path::PathBuf> {
 }
 
 /// 追加一条合成诊断日志, 滚动保留最近 MERGE_DIAG_MAX 条。
-pub fn append_merge_diag(job: &JobInfo, fmt: &str, enc: &str, seg_count: u64, result: &str, reason: &str) {
+pub fn append_merge_diag(job: &JobInfo, fmt: &str, enc: &str, seg_count: u64, downloaded_segs: u64, result: &str, reason: &str, fail_reason: &str) {
     let Some(path) = merge_diag_path() else { return };
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let item = format!("{}\u{00b7}{} EP{}", job.source_id, job.title, job.ep);
-    let entry = DiagEntry { ts, item, fmt: fmt.into(), enc: enc.into(), seg_count, result: result.into(), reason: reason.into() };
+    let entry = DiagEntry { ts, item, fmt: fmt.into(), enc: enc.into(), seg_count, downloaded_segs, result: result.into(), reason: reason.into(), fail_reason: fail_reason.into() };
     let mut lines: Vec<String> = std::fs::read_to_string(&path)
         .unwrap_or_default()
         .lines()

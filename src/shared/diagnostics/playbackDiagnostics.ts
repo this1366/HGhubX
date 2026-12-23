@@ -288,7 +288,7 @@ export async function clearPlaybackLog(): Promise<ClearPlaybackLogResult> {
   } finally { if (state.pending) publish({ pending: false }); }
 }
 
-type MergeDiagRow = { ts: number; item: string; fmt: string; enc: string; seg_count: number; result: string; reason: string };
+type MergeDiagRow = { ts: number; item: string; fmt: string; enc: string; seg_count: number; downloaded_segs: number; result: string; reason: string; fail_reason: string };
 const MERGE_DIAG_SEEN = "hg.merge.diag.seen";
 function readMergeSeen(): Set<string> {
   try {
@@ -325,7 +325,7 @@ export async function syncMergeDiag(): Promise<void> {
   if (!playbackLogEnabled()) return;
   for (const d of fresh) {
     seen.add(mergeDiagKey(d));
-    tracePlayback("merge.diag", { merge_ts: d.ts, item: d.item, fmt: d.fmt, enc: d.enc, seg_count: d.seg_count, result: d.result, reason: d.reason || undefined });
+    tracePlayback("merge.diag", { merge_ts: d.ts, item: d.item, fmt: d.fmt, enc: d.enc, seg_count: d.seg_count, downloaded_segs: d.downloaded_segs ?? 0, result: d.result, reason: d.reason || undefined, fail_reason: d.fail_reason || undefined });
   }
   writeMergeSeen(seen);
   await flushPlaybackLog();

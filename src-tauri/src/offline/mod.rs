@@ -368,7 +368,7 @@ pub async fn offline_retry_merge(app: AppHandle, id: String) -> Result<String, S
         Some(p) => p,
         None => {
             let (pfmt, penc, pseg) = engine::probe_merge_diag(&dir);
-            engine::append_merge_diag(&job, &pfmt, &penc, pseg, "failed", "no_merge_plan");
+            engine::append_merge_diag(&job, &pfmt, &penc, pseg, pseg, "failed", "no_merge_plan", "merge_plan.json missing");
             job.merge_error = Some("no_merge_plan".to_string());
             store::upsert(job.clone());
             return Err("no merge plan".to_string());
@@ -378,7 +378,7 @@ pub async fn offline_retry_merge(app: AppHandle, id: String) -> Result<String, S
     let enc = if plan.has_sample_aes { "sample-aes" } else if plan.metas.iter().any(|m| m.key.is_some()) { "aes-128" } else { "none" };
     if plan.metas.is_empty() {
         let (pfmt, penc, pseg) = engine::probe_merge_diag(&dir);
-        engine::append_merge_diag(&job, &pfmt, &penc, pseg, "failed", "no_segments");
+        engine::append_merge_diag(&job, &pfmt, &penc, pseg, pseg, "failed", "no_segments", "merge_plan has empty metas");
         job.merge_error = Some("no_segments".to_string());
         store::upsert(job.clone());
         return Err("no segments".to_string());
@@ -387,7 +387,7 @@ pub async fn offline_retry_merge(app: AppHandle, id: String) -> Result<String, S
         Ok((product, soft)) => {
             let (playlist, used) = engine::apply_merge_success(&dir, &job.id, &plan, &product);
             let _ = playlist;
-            engine::append_merge_diag(&job, fmt, enc, plan.metas.len() as u64, if soft { "soft_warn" } else { "merged" }, "");
+            engine::append_merge_diag(&job, fmt, enc, plan.metas.len() as u64, plan.metas.len() as u64, if soft { "soft_warn" } else { "merged" }, "", "");
             job.merged_file = Some(product.clone());
             job.merge_error = None;
             job.downloaded_bytes = used;
@@ -399,8 +399,9 @@ pub async fn offline_retry_merge(app: AppHandle, id: String) -> Result<String, S
         Err(reason) => {
             let _ = std::fs::remove_file(dir.join("episode.ts.part"));
             let _ = std::fs::remove_file(dir.join("episode.mp4.part"));
+            let disk = engine::probe_merge_diag(&dir).2;
             let result = if reason == "encrypted_unsupported" || reason == "unsupported_format" { "kept_segments" } else { "failed" };
-            engine::append_merge_diag(&job, fmt, enc, plan.metas.len() as u64, result, &reason);
+            engine::append_merge_diag(&job, fmt, enc, plan.metas.len() as u64, disk, result, &reason, &reason);
             job.merge_error = Some(reason.clone());
             store::upsert(job.clone());
             let _ = app.emit("offline://progress", &job);
