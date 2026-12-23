@@ -8,6 +8,7 @@ import { setMobileImmersive } from "../../shared/lib/mobileOrientation";
 import { readPlaybackRate, writePlaybackRate } from "../../shared/storage/storage";
 import { Button } from "../../shared/ui/ios/controls";
 import { PLAYBACK_RATES, formatPlaybackRate } from "../playback/playbackRates";
+import { tracePlayback } from "../../shared/diagnostics/playbackDiagnostics";
 import type { OfflineJob } from "./api";
 
 const offUrl = (job: OfflineJob, file: string) =>
@@ -67,6 +68,7 @@ export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClos
     let cancelled = false;
     let lastSave = 0;
     const savedPos = readPos(job.id);
+    tracePlayback("offline.open", { title: job.title, file: job.local_file, direct, resume: savedPos });
 
     const onLoaded = () => {
       const d = video.duration || 0;
@@ -75,6 +77,7 @@ export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClos
       }
       // 重进/换源/全屏后与共享倍速保持同步。
       video.playbackRate = rateRef.current;
+      tracePlayback("offline.loaded", { dur: Math.round(video.duration || 0), resume: savedPos });
     };
     const saveNow = () => {
       const d = video.duration || 0;
@@ -88,8 +91,8 @@ export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClos
       lastSave = now;
       saveNow();
     };
-    const onPause = () => { saveNow(); lastSave = Date.now(); };
-    const onEnded = () => writePos(job.id, 0);
+    const onPause = () => { saveNow(); lastSave = Date.now(); tracePlayback("offline.pause", { t: Math.round(video.currentTime || 0) }); };
+    const onEnded = () => { writePos(job.id, 0); tracePlayback("offline.ended", {}); };
     const onHide = () => { if (document.hidden) onPause(); };
 
     video.addEventListener("loadedmetadata", onLoaded);
@@ -121,6 +124,7 @@ export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClos
     return () => {
       cancelled = true;
       saveNow();
+      tracePlayback("offline.close", { t: Math.round(video.currentTime || 0) });
       video.removeEventListener("loadedmetadata", onLoaded);
       video.removeEventListener("timeupdate", onTimeUpdate);
       video.removeEventListener("pause", onPause);
@@ -143,6 +147,7 @@ export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClos
     const v = vRef.current;
     if (v) v.playbackRate = r;
     writePlaybackRate(r); // 与首页同一持久化链路
+    tracePlayback("offline.rate", { rate: r });
     setSpeedOpen(false);
   };
 

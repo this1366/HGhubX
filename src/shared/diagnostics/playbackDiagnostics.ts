@@ -271,7 +271,7 @@ export async function clearPlaybackLog(): Promise<ClearPlaybackLogResult> {
     dropped = undefined;
     await writing?.done;
     dropped = undefined;
-    writeMergeCursor(0);
+    writeMergeSeen(new Set());
     try {
       await invoke("offline_clear_merge_diag");
     } catch {
@@ -289,45 +289,46 @@ export async function clearPlaybackLog(): Promise<ClearPlaybackLogResult> {
 }
 
 type MergeDiagRow = { ts: number; item: string; fmt: string; enc: string; seg_count: number; result: string; reason: string };
-const MERGE_DIAG_CURSOR = "hg.merge.diag.cursor";
-function readMergeCursor(): number {
+const MERGE_DIAG_SEEN = "hg.merge.diag.seen";
+function readMergeSeen(): Set<string> {
   try {
-    return Number(localStorage.getItem(MERGE_DIAG_CURSOR) || "0") || 0;
+    const arr = JSON.parse(localStorage.getItem(MERGE_DIAG_SEEN) || "[]") as unknown;
+    return new Set(Array.isArray(arr) ? (arr as string[]) : []);
   } catch {
-    return 0;
+    return new Set();
   }
 }
-function writeMergeCursor(v: number) {
+function writeMergeSeen(s: Set<string>) {
   try {
-    localStorage.setItem(MERGE_DIAG_CURSOR, String(v));
+    const arr = [...s];
+    localStorage.setItem(MERGE_DIAG_SEEN, JSON.stringify(arr.length > 400 ? arr.slice(arr.length - 400) : arr));
   } catch {
     /* storage unavailable */
   }
 }
+const mergeDiagKey = (d: MergeDiagRow) => `${d.ts}|${d.item}|${d.result}|${d.reason}`;
 
 /**
  * 将离线合并诊断摘要并入播放诊断日志记录流（事件 merge.diag, 仅时间戳/剧集源标识/格式/加密/分片数/结果, 不含 Cookie/Token/鉴权 URL）。
- * localStorage 游标去重, 避免重启后重复写入。供导出与查看前刷新调用。
+ * 以内容指纹集合去重(规避同秒多条被 ts 游标漏掉), 持久化 localStorage; 仅在诊断日志开启时消费游标。供导出与查看前刷新调用。
  */
 export async function syncMergeDiag(): Promise<void> {
-  if (!playbackLogEnabled()) return;
   let rows: MergeDiagRow[] = [];
   try {
     rows = (await invoke<MergeDiagRow[]>("offline_merge_diag")) ?? [];
   } catch {
     return;
   }
-  const cursor = readMergeCursor();
-  let mx = cursor;
-  let added = 0;
-  for (const d of rows) {
-    if (d.ts <= cursor) continue;
-    if (d.ts > mx) mx = d.ts;
-    added += 1;
+  const seen = readMergeSeen();
+  const fresh = rows.filter((d) => !seen.has(mergeDiagKey(d)));
+  if (!fresh.length) return;
+  if (!playbackLogEnabled()) return;
+  for (const d of fresh) {
+    seen.add(mergeDiagKey(d));
     tracePlayback("merge.diag", { merge_ts: d.ts, item: d.item, fmt: d.fmt, enc: d.enc, seg_count: d.seg_count, result: d.result, reason: d.reason || undefined });
   }
-  if (mx > cursor) writeMergeCursor(mx);
-  if (added) await flushPlaybackLog();
+  writeMergeSeen(seen);
+  await flushPlaybackLog();
 }
 
 export function formatLogSize(bytes: number): string {

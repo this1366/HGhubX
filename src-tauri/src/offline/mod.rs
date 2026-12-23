@@ -364,12 +364,23 @@ pub async fn offline_retry_merge(app: AppHandle, id: String) -> Result<String, S
     // 重试合并入口：基于持久化的 merge_plan.json 重跑合并; 失败仍仅清 .part、保留分片。
     let mut job = store::snapshot(&id).ok_or_else(|| "job not found".to_string())?;
     let dir = store::job_dir(&job.id);
-    let plan = engine::load_merge_plan(&dir).ok_or_else(|| "no merge plan".to_string())?;
-    if plan.metas.is_empty() {
-        return Err("no segments".to_string());
-    }
+    let plan = match engine::load_merge_plan(&dir) {
+        Some(p) => p,
+        None => {
+            engine::append_merge_diag(&job, "unknown", "unknown", 0, "failed", "no_merge_plan");
+            job.merge_error = Some("no_merge_plan".to_string());
+            store::upsert(job.clone());
+            return Err("no merge plan".to_string());
+        }
+    };
     let fmt = if plan.all_ts { "ts" } else if plan.has_map && plan.all_m4s { "fmp4" } else { "unknown" };
     let enc = if plan.has_sample_aes { "sample-aes" } else if plan.metas.iter().any(|m| m.key.is_some()) { "aes-128" } else { "none" };
+    if plan.metas.is_empty() {
+        engine::append_merge_diag(&job, fmt, enc, 0, "failed", "no_segments");
+        job.merge_error = Some("no_segments".to_string());
+        store::upsert(job.clone());
+        return Err("no segments".to_string());
+    }
     match engine::attempt_merge(&dir, &plan) {
         Ok((product, soft)) => {
             let (playlist, used) = engine::apply_merge_success(&dir, &job.id, &plan, &product);
