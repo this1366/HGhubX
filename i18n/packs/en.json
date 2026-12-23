@@ -2512,7 +2512,7 @@
     "offline.downloading": "Downloading",
     "offline.done": "Done",
     "offline.clearDone": "Clear completed",
-    "offline.stats": "{0} done · {1} MB used",
+    "offline.stats": "{0} used",
     "offline.episodeLabel": "Ep {0}",
     "offline.play": "Play",
     "offline.delete": "Delete",

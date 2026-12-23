@@ -2228,7 +2228,7 @@
     "offline.downloading": "กำลังดาวน์โหลด",
     "offline.done": "เสร็จสิ้น",
     "offline.clearDone": "ล้างที่เสร็จแล้ว",
-    "offline.stats": "เสร็จแล้ว {0} ตอน · ใช้ {1} MB",
+    "offline.stats": "ใช้ {0}",
     "offline.episodeLabel": "ตอนที่ {0}",
     "offline.play": "เล่น",
     "offline.delete": "ลบ",

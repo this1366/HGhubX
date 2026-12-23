@@ -10,6 +10,13 @@ import { OfflinePlayer } from "./OfflinePlayer";
 import type { OfflineJob } from "./api";
 
 const mb = (b: number) => (b / 1048576).toFixed(1);
+// 容量统一按 GB 展示（适度小数避免全 0 难以辨认，0 字节安全显示为 0 GB）。
+const formatGb = (bytes: number) => {
+  if (bytes <= 0) return "0 GB";
+  const g = bytes / 1073741824;
+  if (g < 0.01) return "< 0.01 GB";
+  return `${g < 10 ? g.toFixed(2) : g.toFixed(1)} GB`;
+};
 const img = (u: string) => (u ? `${LOCAL}/img?u=${encodeURIComponent(u)}` : "");
 
 export function OfflinePanel() {
@@ -36,10 +43,10 @@ export function OfflinePanel() {
           {tr("offline.downloading")}
         </Button>
         <Button aria-pressed={filter === "done"} onClick={() => setFilter("done")} className="ios-filter-pill gap-1.5">
-          {tr("offline.done")}
+          {stats.done > 0 ? `${tr("offline.done")} ${stats.done}` : tr("offline.done")}
         </Button>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <span className="text-[12px] text-mut tabular-nums">{tr("offline.stats", stats.done, stats.usedMb)}</span>
+          <span className="text-[12px] text-mut tabular-nums">{tr("offline.stats", formatGb(stats.usedBytes))}</span>
           {stats.done > 0 && (
             <Button className="min-h-9 px-2 text-primary" onClick={() => void clear()}>
               {tr("offline.clearDone")}

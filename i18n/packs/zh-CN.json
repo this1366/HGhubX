@@ -2512,7 +2512,7 @@
     "offline.downloading": "下载中",
     "offline.done": "已完成",
     "offline.clearDone": "清空已完成",
-    "offline.stats": "已完成 {0} 集 · 已用 {1} MB",
+    "offline.stats": "已用 {0}",
     "offline.episodeLabel": "第{0}集",
     "offline.play": "播放",
     "offline.delete": "删除",
