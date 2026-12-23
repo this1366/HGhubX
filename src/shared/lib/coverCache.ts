@@ -66,11 +66,11 @@ function reqToPromise<T>(req: IDBRequest<T>): Promise<T | null> {
   });
 }
 
-function done(t: IDBTransaction): Promise<void> {
+function done(t: IDBTransaction): Promise<boolean> {
   return new Promise((resolve) => {
-    t.oncomplete = () => resolve();
-    t.onerror = () => resolve();
-    t.onabort = () => resolve();
+    t.oncomplete = () => resolve(true);
+    t.onerror = () => resolve(false);
+    t.onabort = () => resolve(false);
   });
 }
 
@@ -220,7 +220,11 @@ export async function capture(url: string, loadedUrl: string, tab?: string): Pro
     if (!payload || !payload.size) { logCoverCache({ op: "capture", url, tab, source: "network", status: "compress-fail", beforeCount: before }); return; }
     const t = db.transaction(STORE, "readwrite");
     t.objectStore(STORE).put({ url, blob: payload, bytes: payload.size, created: Date.now(), lastAccess: Date.now() } satisfies CoverRecord);
-    await done(t);
+    const committed = await done(t);
+    // 仅在事务真正 commit 后才报成功；失败暴露可观测状态，不再吞错伪报 200。
+    if (!committed) { logCoverCache({ op: "capture", url, tab, source: "network", status: "put-abort", beforeCount: before }); emitChange(); return; }
+    // 回填内存镜像：同会话即时命中，规避并发多事务对 IndexedDB 可见性时序造成的「刚写即 miss / 重复重抓」。
+    try { if (!objectUrls.has(url)) objectUrls.set(url, URL.createObjectURL(payload)); } catch { /* noop */ }
     await enforce();
     if (diag) logCoverCache({ op: "capture", url, tab, source: "network", status: 200, beforeCount: before, afterCount: await countNow() });
     emitChange();
