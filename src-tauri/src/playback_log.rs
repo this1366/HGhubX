@@ -315,7 +315,6 @@ fn scrub(value: &Value, depth: usize) -> Value {
                         "body",
                         "message",
                         "secret",
-                        "reason",
                     ]
                     .iter()
                     .any(|s| k.contains(s))
