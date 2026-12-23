@@ -1,22 +1,52 @@
-// 离线播放器：用 hls.js / 原生 <video> 直接读取本地 `/off` 资源，完全不联网。
-import { useEffect, useRef } from "react";
+// 离线播放器：hls.js / 原生 <video> 直接读取本地 `/off` 资源, 完全不联网。
+// 自定义全屏切换、按任务记忆播放进度、倍速一级菜单 + 速度选项面板, 系统返回键逐层退出。
+import { useCallback, useEffect, useRef, useState } from "react";
 import { LOCAL } from "../../shared/api/api";
 import { tr } from "../../shared/i18n";
 import { registerOverlayBack } from "../../shared/lib/back";
+import { setMobileImmersive } from "../../shared/lib/mobileOrientation";
+import { PLAYBACK_RATES, formatPlaybackRate } from "../playback/playbackRates";
 import type { OfflineJob } from "./api";
 
 const offUrl = (job: OfflineJob, file: string) =>
   `${LOCAL}/off?k=${encodeURIComponent(job.id)}&f=${encodeURIComponent(file)}`;
+
+// 记忆播放进度: 按离线任务维度持久化秒数。
+const posKey = (id: string) => `hghubz:offline:pos:${id}`;
+const readPos = (id: string) => { try { return Number(localStorage.getItem(posKey(id))) || 0; } catch { return 0; } };
+const writePos = (id: string, sec: number) => { try { localStorage.setItem(posKey(id), String(Math.max(0, Math.floor(sec)))); } catch { /* ignore */ } };
+// 距片尾该秒数以内视为已看完, 恢复时安全归零。
+const RESUME_TAIL_GUARD = 15;
 
 export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClose: () => void }) {
   const vRef = useRef<HTMLVideoElement | null>(null);
   const jobRef = useRef(job); jobRef.current = job;
   const onCloseRef = useRef(onClose); onCloseRef.current = onClose;
 
-  // 系统返回：优先退出当前离线播放（释放播放状态），不再静默穿透/转后台；若正处于画中画则先退出。
+  const [immersive, setImmersive] = useState(false);
+  const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
+  const [speedPickerOpen, setSpeedPickerOpen] = useState(false);
+  const [rate, setRate] = useState(1);
+
+  // 镜像给返回键处理器读最新层级状态。
+  const layerRef = useRef({ immersive: false, speedMenuOpen: false, speedPickerOpen: false });
+  layerRef.current = { immersive, speedMenuOpen, speedPickerOpen };
+  const rateRef = useRef(1); rateRef.current = rate;
+
+  const closeSpeed = useCallback(() => { setSpeedPickerOpen(false); setSpeedMenuOpen(false); }, []);
+  const toggleImmersive = useCallback((next: boolean) => {
+    setImmersive(next);
+    try { setMobileImmersive(next); } catch { /* ignore */ }
+  }, []);
+
+  // 系统返回逐层退出: 速度选项面板 → 播放速度菜单 → 退出全屏 → 退出离线播放器(含先退画中画)。
   useEffect(() => {
     const removeBack = registerOverlayBack(() => {
+      const l = layerRef.current;
+      if (l.speedPickerOpen) { setSpeedPickerOpen(false); return true; }
+      if (l.speedMenuOpen) { setSpeedMenuOpen(false); return true; }
       if (!jobRef.current || !jobRef.current.local_file) return false;
+      if (l.immersive) { toggleImmersive(false); return true; }
       const v = vRef.current;
       if (v && document.pictureInPictureElement === v && typeof document.exitPictureInPicture === "function") {
         void document.exitPictureInPicture().catch(() => { /* noop */ });
@@ -25,8 +55,9 @@ export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClos
       return true;
     });
     return removeBack;
-  }, []);
+  }, [toggleImmersive]);
 
+  // 媒体加载 + 记忆进度恢复 + 定时/暂停/切后台/退出保存。
   useEffect(() => {
     if (!job || !job.local_file) return;
     const video = vRef.current;
@@ -35,10 +66,41 @@ export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClos
     const direct = /\.(mp4|m4v|mov|webm|mkv)$/i.test(job.local_file);
     let hls: { destroy: () => void } | null = null;
     let cancelled = false;
+    let lastSave = 0;
+    const savedPos = readPos(job.id);
+
+    const onLoaded = () => {
+      const d = video.duration || 0;
+      if (savedPos > 0 && d > 0 && savedPos < d - RESUME_TAIL_GUARD) {
+        try { video.currentTime = savedPos; } catch { /* ignore */ }
+      }
+      video.playbackRate = rateRef.current;
+    };
+    const saveNow = () => {
+      const d = video.duration || 0;
+      const t = video.currentTime || 0;
+      if (d > 0 && d - t <= RESUME_TAIL_GUARD) writePos(job.id, 0);
+      else if (t > 0) writePos(job.id, t);
+    };
+    const onTimeUpdate = () => {
+      const now = Date.now();
+      if (now - lastSave < 3000) return;
+      lastSave = now;
+      saveNow();
+    };
+    const onPause = () => { saveNow(); lastSave = Date.now(); };
+    const onEnded = () => writePos(job.id, 0);
+    const onHide = () => { if (document.hidden) onPause(); };
+
+    video.addEventListener("loadedmetadata", onLoaded);
+    video.addEventListener("timeupdate", onTimeUpdate);
+    video.addEventListener("pause", onPause);
+    video.addEventListener("ended", onEnded);
+    document.addEventListener("visibilitychange", onHide);
 
     if (direct) {
       video.src = url;
-      void video.play().catch(() => {});
+      void video.play().catch(() => { /* ignore */ });
     } else {
       import("hls.js")
         .then(({ default: Hls }) => {
@@ -47,28 +109,50 @@ export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClos
             const inst = new Hls();
             inst.loadSource(url);
             inst.attachMedia(video);
-            inst.on(Hls.Events.MANIFEST_PARSED, () => void video.play().catch(() => {}));
+            inst.on(Hls.Events.MANIFEST_PARSED, () => { onLoaded(); void video.play().catch(() => { /* ignore */ }); });
             hls = inst;
           } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
             video.src = url;
-            void video.play().catch(() => {});
+            void video.play().catch(() => { /* ignore */ });
           }
         })
-        .catch(() => {});
+        .catch(() => { /* ignore */ });
     }
     return () => {
       cancelled = true;
+      saveNow();
+      video.removeEventListener("loadedmetadata", onLoaded);
+      video.removeEventListener("timeupdate", onTimeUpdate);
+      video.removeEventListener("pause", onPause);
+      video.removeEventListener("ended", onEnded);
+      document.removeEventListener("visibilitychange", onHide);
       if (hls) hls.destroy();
       video.removeAttribute("src");
       video.load();
     };
   }, [job?.id, job?.local_file]);
 
+  // 卸载确保退出沉浸, 不留系统栏隐藏态。
+  useEffect(() => () => { try { setMobileImmersive(false); } catch { /* ignore */ } }, []);
+
   if (!job || !job.local_file) return null;
+
+  const applyRate = (r: number) => {
+    setRate(r);
+    const v = vRef.current;
+    if (v) v.playbackRate = r;
+    closeSpeed();
+  };
 
   return (
     <div className="fixed inset-0 z-[100] bg-black flex flex-col" role="dialog" aria-label={job.title}>
-      <div className="shrink-0 flex items-center gap-2 px-3 py-2 text-white" style={{ paddingTop: "calc(max(var(--sat, 0px), env(safe-area-inset-top, 0px)) + 8px)" }}>
+      <div
+        className="shrink-0 flex items-center gap-2 px-3 py-2 text-white"
+        style={{
+          paddingTop: immersive ? "calc(max(var(--sat, 0px), env(safe-area-inset-top, 0px)) + 8px)" : "calc(max(var(--sat, 0px), env(safe-area-inset-top, 0px)) + 8px)",
+          paddingBottom: immersive ? "8px" : undefined,
+        }}
+      >
         <button
           type="button"
           onClick={onClose}
@@ -79,8 +163,64 @@ export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClos
         </button>
         <span className="flex-1 min-w-0 truncate text-[15px]">{job.title}</span>
         {job.quality_label ? <span className="text-[12px] opacity-70 shrink-0">{job.quality_label}</span> : null}
+        <button
+          type="button"
+          onClick={() => setSpeedMenuOpen(true)}
+          aria-label={tr("common.speed")}
+          className="min-h-9 px-2 rounded-full bg-white/15 text-[13px] tabular-nums pressable"
+        >
+          {formatPlaybackRate(rate)}
+        </button>
+        <button
+          type="button"
+          onClick={() => toggleImmersive(!immersive)}
+          aria-label={immersive ? tr("feed.exitFullscreen") : tr("common.fullscreen")}
+          className="w-9 h-9 rounded-full flex items-center justify-center bg-white/15 pressable"
+        >
+          ⛶
+        </button>
       </div>
       <video ref={vRef} controls autoPlay playsInline className="flex-1 w-full bg-black" />
+
+      {/* 倍速浮层: 遮罩点击逐层关闭 */}
+      {(speedMenuOpen || speedPickerOpen) && (
+        <div
+          className="absolute inset-0 z-10 bg-black/40"
+          onClick={() => { if (speedPickerOpen) setSpeedPickerOpen(false); else setSpeedMenuOpen(false); }}
+          aria-hidden="true"
+        />
+      )}
+      {speedMenuOpen && !speedPickerOpen && (
+        <div className="absolute right-3 bottom-6 z-20 w-44 rounded-2xl bg-s3 text-on p-1 shadow-xl" role="menu" aria-label={tr("feed.playbackSpeed")}>
+          <div className="px-3 py-2 text-[13px] text-mut">{tr("feed.playbackSpeed")}</div>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => setSpeedPickerOpen(true)}
+            className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[14px] pressable"
+          >
+            <span>{tr("common.speed")}</span>
+            <span className="text-mut tabular-nums">{formatPlaybackRate(rate)} ›</span>
+          </button>
+        </div>
+      )}
+      {speedPickerOpen && (
+        <div className="absolute right-3 bottom-6 z-30 w-60 rounded-2xl bg-s3 text-on p-2 shadow-xl" role="dialog" aria-label={tr("common.speed")}>
+          <div className="grid grid-cols-3 gap-1.5">
+            {PLAYBACK_RATES.map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => applyRate(r)}
+                aria-pressed={r === rate}
+                className={`min-h-10 rounded-xl text-[14px] tabular-nums pressable ${r === rate ? "bg-primary text-white" : "bg-white/10"}`}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
