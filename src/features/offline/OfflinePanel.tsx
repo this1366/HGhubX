@@ -1,5 +1,5 @@
 // “离线播放”面板：筛选胶囊 + 可伸缩清空 + 统计摘要 + 按「同源+同剧集」聚合的任务卡片。
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { tr } from "../../shared/i18n";
 import { showToast } from "../../shared/model/store";
 import { Button } from "../../shared/ui/ios/controls";
@@ -7,7 +7,7 @@ import { ConfirmDialog, Img, Toggle } from "../../shared/ui/ui";
 import { usePrecacheSetting, updatePrecache } from "./precache";
 import { useOfflineDownloads } from "./useOfflineDownloads";
 import { OfflinePlayer } from "./OfflinePlayer";
-import type { OfflineJob } from "./api";
+import { openOfflineExternal, type OfflineJob } from "./api";
 
 const mb = (b: number) => (b / 1048576).toFixed(1);
 // 容量统一按 GB 展示（适度小数避免全 0 难以辨认，0 字节安全显示为 0 GB）。
@@ -17,6 +17,8 @@ const formatGb = (bytes: number) => {
   if (g < 0.01) return "< 0.01 GB";
   return `${g < 10 ? g.toFixed(2) : g.toFixed(1)} GB`;
 };
+// 智能单位: ≥1GB 走 GB, 否则 MB。
+const fmtBytes = (b: number) => (b >= 1073741824 ? formatGb(b) : `${mb(b)} MB`);
 
 const isActive = (j: OfflineJob) => j.status === "downloading" || j.status === "queued" || j.status === "paused";
 // 归一化片名: 去除常见集数/话数后缀, 用于无稳定 vid 时的聚合兜底。
@@ -88,6 +90,15 @@ export function OfflinePanel() {
     showToast(tr("offline.clearedDone"), "ok", "offline-clear");
     setClearOpen(false);
   };
+  const playJob = useCallback(async (j: OfflineJob) => {
+    try {
+      await openOfflineExternal(j.id);
+    } catch {
+      // 分片/无外部播放器/拉起异常 → 回退内置离线播放器(完整保留倍速/全屏/返回逻辑)。
+      showToast(tr("offline.externalFallback"), "info", "offline-play");
+      setPlaying(j);
+    }
+  }, []);
   const askDelete = (j: OfflineJob) => setPendingDelete({ ids: [j.id], name: j.title, episodes: 1, bytes: j.status === "done" ? (j.total_bytes || 0) : (j.downloaded_bytes || 0) });
   const askDeleteGroup = (items: OfflineJob[]) => setPendingDelete({ ids: items.map((i) => i.id), name: items[0].title, episodes: items.length, bytes: groupBytes(items) });
   const closeDelete = () => { if (!deleting) { setPendingDelete(null); setDeleteError(null); } };
@@ -129,7 +140,7 @@ export function OfflinePanel() {
         ) : j.status === "done" ? (
           <div className="text-[12px] text-mut mt-0.5 tabular-nums">
             {tr("offline.done")}
-            {j.total_bytes ? ` · ${mb(j.total_bytes)} MB` : ""}
+            {j.total_bytes ? ` · ${fmtBytes(j.total_bytes)}` : ""}
           </div>
         ) : j.status === "failed" ? (
           <div className="text-[12px] text-danger mt-0.5">{tr("offline.failed")}</div>
@@ -154,7 +165,7 @@ export function OfflinePanel() {
           </Button>
         )}
         {j.status === "done" && j.local_file && (
-          <Button className="min-h-9 px-3 text-primary" onClick={() => setPlaying(j)}>
+          <Button className="min-h-9 px-3 text-primary" onClick={() => void playJob(j)}>
             {tr("offline.play")}
           </Button>
         )}
@@ -236,7 +247,7 @@ export function OfflinePanel() {
                   <button type="button" onClick={() => toggleGroup(key)} className="flex-1 min-w-0 text-left" aria-expanded={open}>
                     <div className="font-medium truncate">{rep.title}</div>
                     <div className="text-[12px] text-mut mt-0.5 tabular-nums truncate">
-                      {tr("offline.episodesCount", items.length)} · {formatGb(bytes)}
+                      {tr("offline.episodesCount", items.length)} · {fmtBytes(bytes)}
                     </div>
                   </button>
                   <Button className="min-h-9 w-9 px-0 shrink-0" aria-label={tr("offline.delete")} onClick={() => askDeleteGroup(items)}>

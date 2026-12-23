@@ -1129,6 +1129,7 @@ pub fn run() {
             offline::offline_delete,
             offline::offline_clear_completed,
             offline::offline_stats,
+            offline::offline_open_external,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

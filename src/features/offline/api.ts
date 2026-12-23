@@ -55,6 +55,8 @@ export const resumeOffline = (id: string, concurrency?: number) =>
 export const deleteOffline = (id: string) => invoke<void>("offline_delete", { id });
 export const clearCompletedOffline = () => invoke<number>("offline_clear_completed");
 export const statsOffline = () => invoke<OfflineStats>("offline_stats");
+/** 优先用系统外部视频 App 打开离线单文件; 失败(分片/无外部播放器/拉起异常)时前端回退内置播放器。 */
+export const openOfflineExternal = (id: string) => invoke<void>("offline_open_external", { id });
 
 export const subscribeOfflineProgress = (onJob: (job: OfflineJob) => void): Promise<UnlistenFn> =>
   listen<OfflineJob>("offline://progress", (e) => onJob(e.payload));
