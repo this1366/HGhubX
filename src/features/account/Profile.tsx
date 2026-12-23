@@ -3,6 +3,8 @@ import { Loader } from "../../shared/ui/ios/effects";
 import { lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type UIEvent } from "react";
 import { createPortal } from "react-dom";
 import { api, fmt, fmtTime, isAndroid, isMobile } from "../../shared/api/api";
+import { readPublicConfig } from "../sync/webdavApi";
+import { uploadNow } from "../sync/webdavSync";
 import type { Detail, Post } from "../../shared/api/types";
 import {
   detailEpisodeCount, favoriteWatchState, filterFavoriteVideoIds, formatWatchProgress, resolveResumeTarget,
@@ -105,6 +107,31 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const sourceReady = sourceStateStatus !== "loading";
   const [tab, setTab] = useState<"fav" | "history" | "offline">(() => (isAndroid ? consumeProfilePendingTab() ?? "fav" : "fav"));
   const [scanOpen, setScanOpen] = useState(false);
+  // 顶栏 WebDAV 快捷上传: 复用设置页同一 uploadNow 链路(acquire 天然防并发) + 全局胶囊浮层反馈。
+  const [webdavBusy, setWebdavBusy] = useState(false);
+  const doQuickUpload = useCallback(async () => {
+    if (webdavBusy) return;
+    setWebdavBusy(true);
+    try {
+      const cfg = readPublicConfig();
+      if (!cfg.baseUrl.trim()) { toast(tr("webdav.noUrl"), "info", "webdav"); return; }
+      toast(tr("webdav.uploading"), "info", "webdav");
+      const r = await uploadNow({ baseUrl: cfg.baseUrl, remoteDir: cfg.remoteDir, allowInvalidCerts: cfg.allowInvalidCerts !== false, syncHistory: cfg.syncHistory !== false, manual: true });
+      const label = r.ok
+        ? r.message === "webdav.cooldown" ? tr("webdav.cooldown")
+          : r.message === "webdav.noChange" ? tr("webdav.noChange")
+            : r.message === "webdav.emptyGuard" ? tr("webdav.emptyGuard")
+              : `${tr("webdav.uploadDone")}${r.detail?.sourceCount != null ? ` · ${r.detail.sourceCount}` : ""}`
+        : r.message === "webdav.busy" ? tr("webdav.busy")
+          : r.message === "webdav.noUrl" ? tr("webdav.noUrl")
+            : r.message === "webdav.secureUnavailable" ? tr("webdav.secureUnavailable")
+              : tr("webdav.uploadFail");
+      toast(label, r.ok ? "ok" : "info", "webdav");
+      if (r.ok) window.dispatchEvent(new Event("hg:webdav-synced"));
+    } catch (e) {
+      toast(String((e as Error)?.message || e) || tr("webdav.uploadFail"), "info", "webdav");
+    } finally { setWebdavBusy(false); }
+  }, [webdavBusy, toast]);
   const [favKind, setFavKind] = useState<"video" | "post">("video");
   const [favFilter, setFavFilter] = useState<FavoriteWatchFilter>("all");
   const [favSeriesFilter, setFavSeriesFilter] = useState<FavoriteSeriesFilter>("all");
@@ -1938,6 +1965,12 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
           <>
             <ActiveSourcePill className="ios-profile-source-pill" />
             <div className="ios-profile-heading-actions">
+              {isAndroid && (
+                <Button onClick={() => void doQuickUpload()} aria-label={tr("webdav.uploadNow")} title={tr("webdav.uploadNow")}
+                  className="ios-icon-button ios-profile-heading-icon" disabled={webdavBusy}>
+                  <IRefresh size={18} className={webdavBusy ? "animate-spin" : undefined} />
+                </Button>
+              )}
               <Button onClick={() => setScanOpen(true)} aria-label={tr("account.scanQr")}
                 className="ios-icon-button ios-profile-heading-icon">
                 <IScan size={18} strokeWidth={1.8} />
