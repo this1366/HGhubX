@@ -174,14 +174,7 @@ export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClos
         >
           {formatPlaybackRate(rate)}
         </button>
-        <button
-          type="button"
-          onClick={() => toggleImmersive(!immersive)}
-          aria-label={immersive ? tr("feed.exitFullscreen") : tr("common.fullscreen")}
-          className="w-9 h-9 rounded-full flex items-center justify-center bg-white/15 pressable"
-        >
-          ⛶
-        </button>
+        {/* 临时移除顶栏全屏按钮及其手动触发, 保留关闭/标题/倍速/记忆进度/安全区/返回键逐层 */}
       </div>
       <video ref={vRef} controls autoPlay playsInline className="flex-1 w-full bg-black" />
 
