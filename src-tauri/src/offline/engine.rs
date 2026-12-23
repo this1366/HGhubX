@@ -789,6 +789,7 @@ pub struct DiagExtra {
 pub fn classify_merge_failure(reason: &str, soft: bool) -> (&'static str, &'static str) {
     if reason.contains("read key") { ("read_key", "key_missing") }
     else if reason.contains("bad key len") { ("decrypt", "aes_key_len") }
+    else if reason.contains("iv_misalign") { ("decrypt", "iv_misalign") }
     else if reason.contains("bad iv") { ("decrypt", "iv_mismatch") }
     else if reason.contains("decrypt") { ("decrypt", "aes_decrypt") }
     else if reason.contains("read ") { ("read_segment", "io_read") }
@@ -992,6 +993,8 @@ fn merge_ts_segments(dir: &Path, metas: &[SegMeta]) -> Result<(u64, bool), Strin
                     return Err("bad key len".into());
                 }
                 let key: [u8; 16] = kb[..16].try_into().map_err(|_| "key".to_string())?;
+                // plan.seq = 解析(下载时完整)playlist 的 MEDIA-SEQUENCE + 递增, 与加密所用 media sequence 同源;
+                // 显式 IV 优先用 playlist 回写 hex, 无 IV 才回退 iv_from_seq(seq)。
                 let iv = match iv_hex {
                     Some(h) => parse_iv_hex(h).ok_or("bad iv")?,
                     None => iv_from_seq(m.seq),
@@ -999,6 +1002,15 @@ fn merge_ts_segments(dir: &Path, metas: &[SegMeta]) -> Result<(u64, bool), Strin
                 decrypt_aes128_cbc(&data, &key, &iv)?
             }
         };
+        // 每分片首包 0x47 抽样: 首片容忍部分源前导字节(走 soft_warn); 非首片首字节非 TS 同步字
+        // 癸着 CBC 每片独立 IV 与 media sequence 错位(密文乱), 显式报错而非静默产坏文件。
+        if !out.is_empty() {
+            if let Some(&b) = plain.first() {
+                if b != 0x47 {
+                    return Err(format!("iv_misalign:{}", m.fname));
+                }
+            }
+        }
         out.extend_from_slice(&plain);
     }
     if out.is_empty() {
