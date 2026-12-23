@@ -28,6 +28,7 @@ export type OfflineJob = {
   error?: string | null;
   local_file?: string | null;
   merged_file?: string | null;
+  merge_error?: string | null;
   dir?: string;
 };
 
@@ -61,6 +62,9 @@ export const openOfflineExternal = (id: string) => invoke<void>("offline_open_ex
 /** 将可直读单文件副本导出到公共 Download/HGhubZ; 分片/无权限时报错(不阻塞)。 */
 export const exportOfflineToDownload = (id: string) =>
   invoke<string>("offline_export_to_download", { id });
+/** 重试合并: 基于后端持久化的合并计划从已存分片重新合并为单文件; 失败保留分片。 */
+export const retryMergeOffline = (id: string) =>
+  invoke<string>("offline_retry_merge", { id });
 
 export const subscribeOfflineProgress = (onJob: (job: OfflineJob) => void): Promise<UnlistenFn> =>
   listen<OfflineJob>("offline://progress", (e) => onJob(e.payload));

@@ -72,6 +72,9 @@ pub struct JobInfo {
     /// HLS 合并产物（成功 remux 为单文件 episode.ts 时记录文件名，供外部播放器优先直读；未合并为空）。
     #[serde(default)]
     pub merged_file: Option<String>,
+    /// 合并失败/不支持原因短码（如 encrypted_unsupported / unsupported_format / merge_failed）；成功或未尝试为空。
+    #[serde(default)]
+    pub merge_error: Option<String>,
     /// 任务目录（绝对路径，仅后端记录用）。
     #[serde(default)]
     pub dir: PathBuf,

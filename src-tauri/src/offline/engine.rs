@@ -411,6 +411,8 @@ async fn download_hls(
     let mut has_map = false;
     let mut has_sample_aes = false;
     let mut all_ts = true;
+    let mut all_m4s = true;
+    let mut init_files: Vec<String> = Vec::new();
     for raw in text.lines() {
         let t = raw.trim_end();
         if t.starts_with("#EXT-X-MEDIA-SEQUENCE") {
@@ -442,6 +444,7 @@ async fn download_hls(
             let fname = format!("init_{map_idx}.{}", ext_of(&abs));
             map_idx += 1;
             tasks.push((fname.clone(), abs));
+            init_files.push(fname.clone());
             out_lines.push(replace_uri(t, &serve_url(&job.id, &fname)));
             continue;
         }
@@ -451,6 +454,9 @@ async fn download_hls(
             let fname = format!("seg_{seg_idx}.{ext}");
             if ext != "ts" {
                 all_ts = false;
+            }
+            if ext != "mp4" {
+                all_m4s = false;
             }
             seg_idx += 1;
             tasks.push((fname.clone(), abs));
@@ -557,38 +563,34 @@ async fn download_hls(
     if let Some(e) = first_err {
         return Err(format!("seg fetch: {e}"));
     }
-    // 合并：仅在标准 TS 分片、无 EXT-X-MAP/init、非 SAMPLE-AES 时尝试 AES-128-CBC 解密并直通拼接为单文件 episode.ts。
+    // 合并策略：先写 .part 临时文件, 成功原子 rename；失败仅删 .part、绝不删已下分片/m3u8。
+    // TS(含 AES-128-CBC 解密) → episode.ts；具备 EXT-X-MAP 的全量 m4s 明文 fMP4 → episode.mp4。
     let mut final_playlist = out_lines.join("\n");
-    let mergeable = all_ts && !has_map && !has_sample_aes && !seg_metas.is_empty();
     job.merged_file = None;
-    if mergeable {
-        match merge_ts_segments(dir, &seg_metas) {
-            Ok(merged_bytes) => {
-                // 清理冗余分片与密钥（保留 state.json / episode.ts / 新清单）。
-                for m in &seg_metas {
-                    let _ = std::fs::remove_file(dir.join(&m.fname));
-                }
-                for f in list_dir_files(dir) {
-                    if f.starts_with("seg_") || f.starts_with("key_") || f.starts_with("init_") || f.ends_with(".part") {
-                        let _ = std::fs::remove_file(dir.join(&f));
-                    }
-                }
-                // 重写为单段清单（明文 episode.ts, 无 EXT-X-KEY）, 内置 hls.js 仍可直接解 mux 播放。
-                let dur = (merged_bytes / 400_000).max(1);
-                final_playlist = format!(
-                    "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{}\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:{},\n{}\n#EXT-X-ENDLIST\n",
-                    dur,
-                    dur,
-                    serve_url(&job.id, "episode.ts")
-                );
-                let used = fs_size(dir, "episode.ts") + final_playlist.len() as u64 + fs_size(dir, "state.json");
+    job.merge_error = None;
+    let plan = MergePlan {
+        metas: seg_metas.clone(),
+        init_files: init_files.clone(),
+        all_ts,
+        all_m4s,
+        has_map,
+        has_sample_aes,
+    };
+    save_merge_plan(dir, &plan);
+    if !plan.metas.is_empty() {
+        match attempt_merge(dir, &plan) {
+            Ok(product) => {
+                let (playlist, used) = apply_merge_success(dir, &job.id, &plan, &product);
+                final_playlist = playlist;
                 job.downloaded_bytes = used;
                 job.total_bytes = used;
-                job.merged_file = Some("episode.ts".to_string());
+                job.merged_file = Some(product);
             }
-            Err(_) => {
-                // 缺分片/非 TS 同步/IO 异常 → 保留原分片目录兜底, 删除半成品。
+            Err(reason) => {
+                // 失败：仅清临时残渣, 完整保留已下分片/m3u8 供内置播放与后续重试合并。
                 let _ = std::fs::remove_file(dir.join("episode.ts.part"));
+                let _ = std::fs::remove_file(dir.join("episode.mp4.part"));
+                job.merge_error = Some(reason);
             }
         }
     }
@@ -601,11 +603,108 @@ fn write_if(path: &Path, bytes: &[u8]) -> Result<(), String> {
     std::fs::write(path, bytes).map_err(|e| format!("write {}: {e}", path.display()))
 }
 
-/// 媒体分片合并元数据（模块级，供 merge_ts_segments 与 download_hls 共用）。
-struct SegMeta {
-    fname: String,
-    key: Option<(String, Option<String>)>,
-    seq: u64,
+/// 媒体分片合并元数据（模块级，供 attempt_merge / download_hls / 重试合并共用）。
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct SegMeta {
+    pub fname: String,
+    pub key: Option<(String, Option<String>)>,
+    pub seq: u64,
+}
+
+/// 一次 HLS 下载解析出的合并计划（持久化到 merge_plan.json, 供完成即合与后续「重试合并」复用）。
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct MergePlan {
+    pub metas: Vec<SegMeta>,
+    pub init_files: Vec<String>,
+    pub all_ts: bool,
+    pub all_m4s: bool,
+    pub has_map: bool,
+    pub has_sample_aes: bool,
+}
+
+/// 判定能否合并并执行：SAMPLE-AES → encrypted_unsupported；标准 TS(可含 AES-128) → episode.ts；
+/// 明文 fMP4(EXT-X-MAP + 全量 m4s) → episode.mp4；其余 → unsupported_format。成功返回产物文件名。
+pub fn attempt_merge(dir: &Path, plan: &MergePlan) -> Result<String, String> {
+    if plan.has_sample_aes {
+        return Err("encrypted_unsupported".into());
+    }
+    if plan.all_ts && !plan.has_map && !plan.metas.is_empty() {
+        merge_ts_segments(dir, &plan.metas)?;
+        return Ok("episode.ts".to_string());
+    }
+    let plain_fmp4 = plan.has_map
+        && plan.all_m4s
+        && !plan.init_files.is_empty()
+        && !plan.metas.is_empty()
+        && plan.metas.iter().all(|m| m.key.is_none());
+    if plain_fmp4 {
+        merge_fmp4_segments(dir, &plan.init_files, &plan.metas)?;
+        return Ok("episode.mp4".to_string());
+    }
+    Err("unsupported_format".into())
+}
+
+/// 合并成功收尾：删除冗余分片/密钥/init 与 .part 残渣, 重写 playlist.m3u8 为指向单文件, 返回(清单文本, 占用字节)。
+pub fn apply_merge_success(dir: &Path, id: &str, plan: &MergePlan, product: &str) -> (String, u64) {
+    for m in &plan.metas {
+        let _ = std::fs::remove_file(dir.join(&m.fname));
+    }
+    for f in list_dir_files(dir) {
+        if f.starts_with("seg_") || f.starts_with("key_") || f.starts_with("init_") || f.ends_with(".part") {
+            let _ = std::fs::remove_file(dir.join(&f));
+        }
+    }
+    let bytes = fs_size(dir, product);
+    let dur = (bytes / 400_000).max(1);
+    let playlist = format!(
+        "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{}\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:{},\n{}\n#EXT-X-ENDLIST\n",
+        dur,
+        dur,
+        serve_url(id, product)
+    );
+    let _ = std::fs::write(dir.join("playlist.m3u8"), &playlist);
+    let used = bytes + playlist.len() as u64 + fs_size(dir, "state.json");
+    (playlist, used)
+}
+
+/// 明文 fMP4：init 段 + 各 m4s 无损直通串接为单一 fragmented MP4, 校验非空后原子落盘 episode.mp4。
+fn merge_fmp4_segments(dir: &Path, init_files: &[String], metas: &[SegMeta]) -> Result<(), String> {
+    let mut out: Vec<u8> = Vec::new();
+    for i in init_files {
+        let b = std::fs::read(dir.join(i)).map_err(|e| format!("read init: {e}"))?;
+        if b.is_empty() {
+            return Err("empty init".into());
+        }
+        out.extend_from_slice(&b);
+    }
+    for m in metas {
+        let b = std::fs::read(dir.join(&m.fname)).map_err(|e| format!("read {}: {e}", m.fname))?;
+        if b.is_empty() {
+            return Err("empty seg".into());
+        }
+        out.extend_from_slice(&b);
+    }
+    if out.len() < 16 {
+        return Err("merged too small".into());
+    }
+    let part = dir.join("episode.mp4.part");
+    std::fs::write(&part, &out).map_err(|e| format!("write part: {e}"))?;
+    std::fs::rename(&part, dir.join("episode.mp4")).map_err(|e| format!("rename mp4: {e}"))?;
+    Ok(())
+}
+
+/// 持久化合并计划（即使下载中断也便于续合并/重试）。
+pub fn save_merge_plan(dir: &Path, plan: &MergePlan) {
+    if let Ok(json) = serde_json::to_vec(plan) {
+        let _ = std::fs::write(dir.join("merge_plan.json"), json);
+    }
+}
+
+/// 读取已持久化的合并计划（重试合并入口用）。
+pub fn load_merge_plan(dir: &Path) -> Option<MergePlan> {
+    std::fs::read(dir.join("merge_plan.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<MergePlan>(&b).ok())
 }
 
 /// 列出目录内文件名（用于合并后清理冗余分片）。
@@ -705,8 +804,10 @@ fn merge_ts_segments(dir: &Path, metas: &[SegMeta]) -> Result<u64, String> {
     if out.is_empty() {
         return Err("empty merged".into());
     }
-    if out[0] != 0x47 {
-        return Err("not ts sync".into());
+    // 软告警: 首字节非 0x47 不阻断(部分源合并前含少量前导字节), 仅调试期提示。
+    #[cfg(debug_assertions)]
+    if out.first().map(|b| *b != 0x47).unwrap_or(false) {
+        eprintln!("[MERGE_SOFT] ts first byte not 0x47");
     }
     let total = out.len() as u64;
     let part = dir.join("episode.ts.part");

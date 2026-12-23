@@ -190,6 +190,7 @@ pub async fn offline_enqueue(app: AppHandle, request: EnqueueRequest) -> Result<
         error: None,
         local_file: None,
         merged_file: None,
+        merge_error: None,
         dir: store::job_dir(&id),
     };
     store::upsert(job.clone());
@@ -355,6 +356,39 @@ fn download_candidates() -> Vec<std::path::PathBuf> {
         v.push(std::path::PathBuf::from(e));
     }
     v
+}
+
+#[tauri::command]
+pub async fn offline_retry_merge(app: AppHandle, id: String) -> Result<String, String> {
+    use tauri::Emitter;
+    // 重试合并入口：基于持久化的 merge_plan.json 重跑合并; 失败仍仅清 .part、保留分片。
+    let mut job = store::snapshot(&id).ok_or_else(|| "job not found".to_string())?;
+    let dir = store::job_dir(&job.id);
+    let plan = engine::load_merge_plan(&dir).ok_or_else(|| "no merge plan".to_string())?;
+    if plan.metas.is_empty() {
+        return Err("no segments".to_string());
+    }
+    match engine::attempt_merge(&dir, &plan) {
+        Ok(product) => {
+            let (playlist, used) = engine::apply_merge_success(&dir, &job.id, &plan, &product);
+            let _ = playlist;
+            job.merged_file = Some(product.clone());
+            job.merge_error = None;
+            job.downloaded_bytes = used;
+            job.total_bytes = used;
+            store::upsert(job.clone());
+            let _ = app.emit("offline://progress", &job);
+            Ok(product)
+        }
+        Err(reason) => {
+            let _ = std::fs::remove_file(dir.join("episode.ts.part"));
+            let _ = std::fs::remove_file(dir.join("episode.mp4.part"));
+            job.merge_error = Some(reason.clone());
+            store::upsert(job.clone());
+            let _ = app.emit("offline://progress", &job);
+            Err(reason)
+        }
+    }
 }
 
 #[tauri::command]
