@@ -1,6 +1,7 @@
 // “离线播放”面板：筛选胶囊 + 清空已完成 + 统计摘要 + 任务卡片（封面/标题/集数/状态/进度/大小，▶本地播放 / ×删除）。
 import { useMemo, useState } from "react";
 import { tr } from "../../shared/i18n";
+import { showToast } from "../../shared/model/store";
 import { Button } from "../../shared/ui/ios/controls";
 import { Img, Toggle } from "../../shared/ui/ui";
 import { usePrecacheSetting, updatePrecache } from "./precache";
@@ -22,6 +23,7 @@ export function OfflinePanel() {
   const pc = usePrecacheSetting();
   const [filter, setFilter] = useState<"all" | "downloading" | "done">("all");
   const [playing, setPlaying] = useState<OfflineJob | null>(null);
+  const [clearOpen, setClearOpen] = useState(false);
 
   const shown = useMemo(
     () =>
@@ -37,6 +39,20 @@ export function OfflinePanel() {
     [jobs],
   );
   const liveUsedBytes = (stats.usedBytes || 0) + activeBytes;
+  const activeJobs = useMemo(
+    () => jobs.filter((j) => j.status === "downloading" || j.status === "queued" || j.status === "paused"),
+    [jobs],
+  );
+  const doClearDownloading = () => {
+    activeJobs.forEach((j) => void cancel(j.id));
+    showToast(tr("offline.clearedDownloading"), "ok", "offline-clear");
+    setClearOpen(false);
+  };
+  const doClearDone = () => {
+    void clear();
+    showToast(tr("offline.clearedDone"), "ok", "offline-clear");
+    setClearOpen(false);
+  };
 
   return (
     <>
@@ -50,19 +66,35 @@ export function OfflinePanel() {
         <Button aria-pressed={filter === "done"} onClick={() => setFilter("done")} className="ios-filter-pill gap-1.5">
           {stats.done > 0 ? `${tr("offline.done")} ${stats.done}` : tr("offline.done")}
         </Button>
+        {(activeJobs.length > 0 || stats.done > 0) && (
+          <div className="relative">
+            <Button aria-haspopup="menu" aria-expanded={clearOpen} onClick={() => setClearOpen((v) => !v)} className="ios-filter-pill gap-1">
+              {tr("offline.clear")}
+              <span className="text-[10px] opacity-70">{clearOpen ? "▲" : "▼"}</span>
+            </Button>
+            {clearOpen && (
+              <>
+                <div className="fixed inset-0 z-20" onClick={() => setClearOpen(false)} aria-hidden="true" />
+                <div className="absolute right-0 top-full z-30 mt-1 w-36 rounded-(--r-sm) bg-s2 elev-3 p-1 ring-1 ring-black/5" role="menu">
+                  <Button role="menuitem" disabled={activeJobs.length === 0} onClick={doClearDownloading} className="w-full justify-start min-h-10 px-3 text-[13px]">
+                    {tr("offline.clearDownloading")}
+                  </Button>
+                  <Button role="menuitem" disabled={stats.done === 0} onClick={doClearDone} className="w-full justify-start min-h-10 px-3 text-[13px]">
+                    {tr("offline.clearDone")}
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <span className="text-[12px] text-mut tabular-nums">{tr("offline.stats", formatGb(liveUsedBytes))}</span>
-          {stats.done > 0 && (
-            <Button className="min-h-9 px-2 text-primary" onClick={() => void clear()}>
-              {tr("offline.clearDone")}
-            </Button>
-          )}
         </div>
       </div>
 
       <div className="mt-2.5 shrink-0 flex items-center gap-2 rounded-(--r-xs) bg-s1 px-2.5 py-2">
         <Toggle on={pc.enabled} onChange={(v: boolean) => updatePrecache(v, pc.count)} label={tr("offline.precacheSetting")} />
-        <span className="text-[13px] text-on/90 truncate">{tr("offline.precacheSetting")}</span>
+        <span className="text-[13px] text-on/90 flex-1 min-w-0 truncate">{pc.enabled ? tr("offline.precacheActive", pc.count) : tr("offline.precacheSetting")}</span>
         {pc.enabled && (
           <div className="flex items-center gap-1 ml-auto shrink-0" role="group" aria-label={tr("offline.precacheCount")}>
             {[1, 2, 3, 5].map((n) => (
