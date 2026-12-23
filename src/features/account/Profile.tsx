@@ -2154,7 +2154,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
                 <>
                   {showFavKindBar && filterControl}
                   {desktopRefreshButton}
-                  {showFavKindBar && hasActiveFavItems && manageButton}
+                  {hasActiveFavItems && manageButton}
                 </>
               )}
               {tab === "history" && globalHistoryDisplay > 0 && (
@@ -2185,7 +2185,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
                 <div className="flex items-center gap-1.5 shrink-0">
                   {showFavKindBar && filterControl}
                   {desktopRefreshButton}
-                  {showFavKindBar && hasActiveFavItems && manageButton}
+                  {hasActiveFavItems && manageButton}
                 </div>
               </div>
             )}
