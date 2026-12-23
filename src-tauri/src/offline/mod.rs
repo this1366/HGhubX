@@ -367,7 +367,8 @@ pub async fn offline_retry_merge(app: AppHandle, id: String) -> Result<String, S
     let plan = match engine::load_merge_plan(&dir) {
         Some(p) => p,
         None => {
-            engine::append_merge_diag(&job, "unknown", "unknown", 0, "failed", "no_merge_plan");
+            let (pfmt, penc, pseg) = engine::probe_merge_diag(&dir);
+            engine::append_merge_diag(&job, &pfmt, &penc, pseg, "failed", "no_merge_plan");
             job.merge_error = Some("no_merge_plan".to_string());
             store::upsert(job.clone());
             return Err("no merge plan".to_string());
@@ -376,7 +377,8 @@ pub async fn offline_retry_merge(app: AppHandle, id: String) -> Result<String, S
     let fmt = if plan.all_ts { "ts" } else if plan.has_map && plan.all_m4s { "fmp4" } else { "unknown" };
     let enc = if plan.has_sample_aes { "sample-aes" } else if plan.metas.iter().any(|m| m.key.is_some()) { "aes-128" } else { "none" };
     if plan.metas.is_empty() {
-        engine::append_merge_diag(&job, fmt, enc, 0, "failed", "no_segments");
+        let (pfmt, penc, pseg) = engine::probe_merge_diag(&dir);
+        engine::append_merge_diag(&job, &pfmt, &penc, pseg, "failed", "no_segments");
         job.merge_error = Some("no_segments".to_string());
         store::upsert(job.clone());
         return Err("no segments".to_string());

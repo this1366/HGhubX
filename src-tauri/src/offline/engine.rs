@@ -758,6 +758,41 @@ pub fn append_merge_diag(job: &JobInfo, fmt: &str, enc: &str, seg_count: u64, re
     let _ = std::fs::write(&path, lines.join("\n") + "\n");
 }
 
+/// 直接从磁盘任务目录探测分片格式/加密/数量，用于 merge_plan 丢失等失败早退分支，
+/// 避免把 fmt/enc/seg_count 写死为 unknown/0。基于分片文件扩展名(.ts/.m4s)计数，
+/// 并从 .m3u8 文本判 EXT-X-MAP(fMP4) 与 EXT-X-KEY 方法(SAMPLE-AES/CENC→sample-aes, AES-128→aes-128)。
+pub fn probe_merge_diag(dir: &Path) -> (String, String, u64) {
+    let mut ts = 0u64;
+    let mut m4s = 0u64;
+    let mut has_map = false;
+    let mut enc = String::from("none");
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let p = e.path();
+            match p.extension().and_then(|s| s.to_str()).unwrap_or("") {
+                "ts" => ts += 1,
+                "m4s" => m4s += 1,
+                "m3u8" => {
+                    if let Ok(txt) = std::fs::read_to_string(&p) {
+                        if txt.contains("SAMPLE-AES") || txt.contains("CENC") {
+                            enc = "sample-aes".into();
+                        } else if enc == "none" && txt.contains("METHOD=AES-128") {
+                            enc = "aes-128".into();
+                        }
+                        if txt.contains("#EXT-X-MAP") {
+                            has_map = true;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let seg = ts + m4s;
+    let fmt = if m4s > 0 || has_map { "fmp4" } else if ts > 0 { "ts" } else { "unknown" };
+    (fmt.into(), enc, seg)
+}
+
 /// 读取全部合成诊断日志（按时间升序）。
 pub fn read_merge_diag() -> Vec<DiagEntry> {
     let Some(path) = merge_diag_path() else { return Vec::new() };
