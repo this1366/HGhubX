@@ -793,6 +793,7 @@ pub fn classify_merge_failure(reason: &str, soft: bool) -> (&'static str, &'stat
     else if reason.contains("bad iv") { ("decrypt", "iv_mismatch") }
     else if reason.contains("decrypt") { ("decrypt", "aes_decrypt") }
     else if reason.contains("read ") { ("read_segment", "io_read") }
+    else if reason.contains("seg_truncated") { ("fetch", "seg_truncated") }
     else if reason.contains("empty seg") { ("validate", "seg_empty") }
     else if reason.contains("empty merged") { ("validate", "merged_empty") }
     else if reason.contains("write part") {
@@ -980,13 +981,18 @@ fn merge_ts_segments(dir: &Path, metas: &[SegMeta]) -> Result<(u64, bool), Strin
     for m in metas {
         let data = std::fs::read(dir.join(&m.fname)).map_err(|e| format!("read {}: {e}", m.fname))?;
         if data.is_empty() {
-            return Err("empty seg".into());
+            // 空分片归入下载截断类, 带文件名与大小, 与合并器逻辑错误区分。
+            return Err(format!("seg_truncated:{}:0", m.fname));
         }
         let plain = match &m.key {
             None => data,
             Some((kfname, iv_hex)) => {
                 if !m.method.is_empty() && m.method != "AES-128" {
                     return Err(format!("unsupported_method:{}", m.method));
+                }
+                if data.len() % 16 != 0 {
+                    // CBC 密文长度非 16 倍数 → 分片未下全(截断), 非合并器 bug; 带 fname+size 定位。
+                    return Err(format!("seg_truncated:{}:{}", m.fname, data.len()));
                 }
                 let kb = std::fs::read(dir.join(kfname)).map_err(|e| format!("read key: {e}"))?;
                 if kb.len() != 16 {
