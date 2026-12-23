@@ -312,7 +312,7 @@ export function FeedPlayerShellChrome({
     ? "calc(max(var(--sal, 0px), var(--native-sal, 0px), env(safe-area-inset-left, 0px)) + 12px)"
     : vpLandscape
       ? "max(10px, var(--native-sab, 0px), env(safe-area-inset-bottom, 0px))"
-      : "calc(var(--sab, 0px) + 12px)";
+      : "calc(var(--sab, 0px) + 26px)";
   const fsTopBase = rotated
     ? "calc(max(var(--sar, 0px), var(--native-sar, 0px), env(safe-area-inset-right, 0px)) + 6px)"
     : vpLandscape
