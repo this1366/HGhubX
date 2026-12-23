@@ -10,6 +10,30 @@ static JOBS: Mutex<Vec<JobInfo>> = Mutex::new(Vec::new());
 static CANCELED: std::sync::LazyLock<std::sync::Mutex<HashSet<String>>> =
     std::sync::LazyLock::new(|| std::sync::Mutex::new(HashSet::new()));
 
+// 活跃下载实例守卫：防止同一任务被重复入队(如连点重试/并发续传)导致双引擎并发写同一文件触发异常。
+static ACTIVE: std::sync::LazyLock<std::sync::Mutex<HashSet<String>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(HashSet::new()));
+
+/// 尝试标记任务进入活跃下载；返回 false 表示已有活跃实例在跑(拒绝重复入队)。
+pub fn try_begin_download(id: &str) -> bool {
+    ACTIVE.lock().map(|mut s| s.insert(id.to_string())).unwrap_or(true)
+}
+
+/// RAII 守卫：Drop 时清除活跃标记，run 正常返回或 panic 展开都会释放，避免标记泄漏卡死后续重试。
+pub struct ActiveGuard(String);
+impl ActiveGuard {
+    pub fn new(id: &str) -> Self {
+        ActiveGuard(id.to_string())
+    }
+}
+impl Drop for ActiveGuard {
+    fn drop(&mut self) {
+        if let Ok(mut s) = ACTIVE.lock() {
+            s.remove(self.0.as_str());
+        }
+    }
+}
+
 fn index_path() -> PathBuf {
     root()
         .map(|r| r.join("index.json"))

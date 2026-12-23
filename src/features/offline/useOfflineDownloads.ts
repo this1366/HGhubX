@@ -1,7 +1,7 @@
 // 离线下载状态 hook：拉列表 + 订阅进度/变更事件 + 操作。
 // 列表侧对「源+视频/剧集+集数」相同的（历史遗留）重复任务做安全折叠，仅展示一条可操作的代表；
 // 删除时按该组清理全部历史 id，避免「删了又冒出来」。新数据由后端确定性 id 天然幂等，不再产生重复。
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   cancelOffline, clearCompletedOffline, deleteOffline, listOffline, retryOffline, resumeOffline, statsOffline,
   subscribeOfflineChanged, subscribeOfflineProgress,
@@ -36,6 +36,7 @@ function dedupJobs(list: OfflineJob[]): OfflineJob[] {
 export function useOfflineDownloads() {
   const [rawJobs, setRawJobs] = useState<OfflineJob[]>([]);
   const [stats, setStats] = useState<OfflineStats>(EMPTY_STATS);
+  const inflightRef = useRef<Set<string>>(new Set());
   const jobs = useMemo(() => dedupJobs(rawJobs), [rawJobs]);
 
   const refresh = useCallback(async () => {
@@ -106,17 +107,21 @@ export function useOfflineDownloads() {
   }, []);
 
   const retry = useCallback(async (id: string) => {
+    if (inflightRef.current.has(id)) return;
+    inflightRef.current.add(id);
     try {
       const job = await retryOffline(id, readDownloadConcurrency());
       setRawJobs((p) => p.map((x) => (x.id === id ? job : x)));
-    } catch { /* ignore */ }
+    } catch { /* ignore */ } finally { inflightRef.current.delete(id); }
   }, []);
 
   const resume = useCallback(async (id: string) => {
+    if (inflightRef.current.has(id)) return;
+    inflightRef.current.add(id);
     try {
       const job = await resumeOffline(id, readDownloadConcurrency());
       setRawJobs((p) => p.map((x) => (x.id === id ? job : x)));
-    } catch { /* ignore */ }
+    } catch { /* ignore */ } finally { inflightRef.current.delete(id); }
   }, []);
 
   return { jobs, stats, refresh, cancel, remove, clear, retry, resume };

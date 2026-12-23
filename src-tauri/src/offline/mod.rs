@@ -269,9 +269,16 @@ async fn resume_impl(app: AppHandle, mut job: JobInfo, override_conc: u8) -> Res
     job.error = None;
     store::upsert(job.clone());
     let _ = app.emit("offline://progress", job.clone());
+    // 防重复入队：已有活跃下载实例(连点重试/并发续传)时不重复 spawn，避免并发写同一任务导致异常/闪退。
+    if !store::try_begin_download(&job.id) {
+        return Ok(job);
+    }
     let app_for_task = app.clone();
     let job_for_task = job.clone();
+    let id_for_guard = job.id.clone();
     tauri::async_runtime::spawn(async move {
+        // guard 在 run 正常返回或 panic 展开时均释放，确保活跃标记不泄漏。
+        let _guard = store::ActiveGuard::new(&id_for_guard);
         engine::run(app_for_task, job_for_task, stream, conc).await;
     });
     Ok(job)
