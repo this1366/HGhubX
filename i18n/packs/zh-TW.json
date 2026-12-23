@@ -1555,7 +1555,7 @@
     "search.trendingItemsHeldBackDueTo": "{0} 條熱搜未能核驗標籤，已暫緩展示",
     "search.trendingSearches": "熱搜榜",
     "search.groupMenuAria": "選擇視頻源分組",
-    "search.groupAllSources": "全部來源（不限分組）",
+    "search.groupAllSources": "全部來源",
     "search.noGroupsAvailable": "暫無可用分組",
     "search.trendingSearchesUnavailable": "熱搜榜暫不可用。",
     "search.tryAnotherKeyword": "換個關鍵詞試試",

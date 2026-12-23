@@ -1555,7 +1555,7 @@
     "search.trendingItemsHeldBackDueTo": "{0} trending items held back due to unverified tags",
     "search.trendingSearches": "Trending Searches",
     "search.groupMenuAria": "Select source group",
-    "search.groupAllSources": "All sources (no group)",
+    "search.groupAllSources": "All sources",
     "search.noGroupsAvailable": "No groups available",
     "search.trendingSearchesUnavailable": "Trending searches unavailable.",
     "search.tryAnotherKeyword": "Try another keyword",

@@ -24,7 +24,7 @@ import { useSourceOrganization } from "../../shared/model/useSourceOrganization"
 import { organizationEntry } from "../../shared/model/sourceOrganization";
 import { readSearchGroupId, readSearchMode, writeSearchGroupId, writeSearchMode, type SearchMode } from "../../shared/storage/storage";
 import { useTabSwipe } from "../../shared/ui/hooks/useTabSwipe";
-import { IBack, IChevR, IClose, IFireF, IPlayF, IRefresh, ISearch, ITrophy } from "../../shared/ui/icons";
+import { IBack, IChevR, IChevronDown, IClose, IFireF, IPlayF, IRefresh, ISearch, ITrophy } from "../../shared/ui/icons";
 import { tr, N_ } from "../../shared/i18n";
 
 const SEARCH_COUNT_SENTINEL = "\x1e__HG_COUNT__\x1e";
@@ -342,9 +342,14 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
           <div className="relative mt-3" data-group-menu-root>
             <SegmentedControl className="is-compact" aria-label={tr("aggregate.scopeAria")} activeIndex={mode === "current" ? 0 : 1}>
               <Button aria-pressed={mode === "current"} onClick={() => { setMode("current"); setGroupMenuOpen(false); }}>{tr("aggregate.scopeCurrent")}</Button>
-              <Button aria-pressed={mode === "all"}
-                onClick={() => { if (mode !== "all") { setMode("all"); setGroupMenuOpen(false); } else { setGroupMenuOpen((v) => !v); } }}>
-                {selectedGroup ? selectedGroup.name : tr("aggregate.scopeAll")}
+              <Button aria-pressed={mode === "all"} aria-haspopup="menu" aria-expanded={groupMenuOpen && groupOptions.length > 0}
+                onClick={() => { if (mode !== "all") { setMode("all"); setGroupMenuOpen(false); } else if (groupOptions.length > 0) { setGroupMenuOpen((v) => !v); } }}>
+                <span className="inline-flex min-w-0 items-center justify-center gap-1">
+                  <span className="truncate">{selectedGroup ? selectedGroup.name : tr("aggregate.scopeAll")}</span>
+                  {groupOptions.length > 0 && (
+                    <IChevronDown size={14} aria-hidden className={`shrink-0 transition-transform duration-200 ${groupMenuOpen ? "rotate-180" : ""}`} />
+                  )}
+                </span>
               </Button>
             </SegmentedControl>
             {groupMenuOpen && (

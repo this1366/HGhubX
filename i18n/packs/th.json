@@ -1453,7 +1453,7 @@
     "search.trendingItemsHeldBackDueTo": "รายการที่กำลังเป็นกระแส {0} รายการถูกระงับการแสดงชั่วคราว เนื่องจากยังตรวจสอบแท็กไม่สำเร็จ",
     "search.trendingSearches": "การค้นหายอดนิยม",
     "search.groupMenuAria": "เลือกกลุ่มแหล่งวิดีโอ",
-    "search.groupAllSources": "ทุกแหล่ง (ไม่จำกัดกลุ่ม)",
+    "search.groupAllSources": "ทุกแหล่ง",
     "search.noGroupsAvailable": "ไม่มีกลุ่มพร้อมใช้",
     "search.trendingSearchesUnavailable": "คำค้นหายอดนิยมไม่พร้อมใช้งาน",
     "search.tryAnotherKeyword": "ลองคำค้นอื่น",
