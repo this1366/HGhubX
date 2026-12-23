@@ -922,7 +922,11 @@ pub fn run() {
                         .collect();
                     let resource = ["u", "f", "k"].iter()
                         .find_map(|key| parsed.iter().find(|(k, _)| k == key).map(|(_, v)| playback_log::resource_id(v)));
-                    let route = match path.as_str() { "/hls" => "playlist", "/seg" => "segment_or_key", "/img" => "image", "/off" => "offline", _ => "unknown" };
+                    // /off 按 f 参数显式标 route: playlist.m3u8 → offline.playlist, 其余(episode.ts/mp4) → offline.segment, 避免落入 unknown。
+                    let off_kind: &str = parsed.iter().find(|(k, _)| k == "f")
+                        .map(|(_, v)| if v.ends_with(".m3u8") { "offline.playlist" } else { "offline.segment" })
+                        .unwrap_or("offline");
+                    let route = match path.as_str() { "/hls" => "playlist", "/seg" => "segment_or_key", "/img" => "image", "/off" => off_kind, _ => "unknown" };
                     let origin_kind = match request_origin.as_deref() { None => "missing", Some("null") => "null", Some(origin) if allowed_frontend_origin(origin) => "app", _ => "other" };
                     playback_log::record("protocol.request", serde_json::json!({"resource": resource, "route": route, "method": method, "range": log_range, "origin_kind": origin_kind}));
                 }
