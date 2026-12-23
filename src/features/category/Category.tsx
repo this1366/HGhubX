@@ -222,11 +222,12 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
     return () => { mounted.current = false; };
   }, []);
 
-  const loadPreview = useCallback(async (key: string, ch?: ResolvedChannel): Promise<void> => {
+  const loadPreview = useCallback(async (key: string, ch?: ResolvedChannel, force = false): Promise<void> => {
     const inFlightKey = JSON.stringify([previewScope, key]);
     const waiting = gate.first();
-    if (!activeRef.current || scopeRef.current !== previewScope || accountGeneration() !== accountRevision
-      || pending.current.has(inFlightKey) || (waiting && waiting.target !== key)) return;
+    if (!activeRef.current || scopeRef.current !== previewScope || accountGeneration() !== accountRevision) return;
+    // 手动下拉刷新(force): 绕过 in-flight/gate 拦截与内存快照, 强制重发拉取最新批次。
+    if (!force && (pending.current.has(inFlightKey) || (waiting && waiting.target !== key))) return;
     const publish = (entry: PreviewEntry) => {
       if (!mounted.current || scopeRef.current !== previewScope || accountGeneration() !== accountRevision) return;
       setPreviews(previous => {
@@ -253,21 +254,25 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
       if (key === "__posts__") {
         const result = await api.posts(1, DEFAULT_PREVIEW_LIMIT, "latest");
         traceRequest(`category:${key}`, "response", performance.now() - _t0);
-        publish({ loading: false, posts: result?.items || [] });
+        const postsAll = result?.items || [];
+        publish({ loading: false, ...(postsAll.length ? { posts: postsAll } : {}) });
       } else if (ch?.kind === "post") {
         const result = await api.postCategory(ch.id, 1, size, sort);
         traceRequest(`category:${key}`, "response", performance.now() - _t0);
         const items = result?.items || [];
-        publish({ loading: false, posts: cap === undefined ? items : items.slice(0, cap) });
+        const postsKeep = cap === undefined ? items : items.slice(0, cap);
+        publish({ loading: false, ...(postsKeep.length ? { posts: postsKeep } : {}) });
       } else if (ch?.kind === "feed" || key === "__feed__") {
         const result = await api.feed(1, DEFAULT_PREVIEW_LIMIT);
         traceRequest(`category:${key}`, "response", performance.now() - _t0);
-        publish({ loading: false, videos: result?.items || [] });
+        const feedVids = result?.items || [];
+        publish({ loading: false, ...(feedVids.length ? { videos: feedVids } : {}) });
       } else {
         const result = await api.category(ch?.preview?.cate?.trim() || key, 1, size, sort);
         traceRequest(`category:${key}`, "response", performance.now() - _t0);
         const items = result?.items || [];
-        publish({ loading: false, videos: cap === undefined ? items : items.slice(0, cap) });
+        const vidKeep = cap === undefined ? items : items.slice(0, cap);
+        publish({ loading: false, ...(vidKeep.length ? { videos: vidKeep } : {}) });
       }
       traceRequest(`category:${key}`, "parsed", performance.now() - _t0);
       traceSkeleton(`category:${key}`, performance.now() - _t0);
@@ -426,8 +431,8 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
       if (tk !== refreshToken.current) return;
       loadedKeysRef.current.clear();
       await Promise.all([
-        ...channels.map((c) => loadPreview(c.id, c).catch(() => { /* 错误可见性由 loadPreview 内部保留 */ })),
-        ...(showDefaultPosts ? [loadPreview("__posts__").catch(() => { /* noop */ })] : []),
+        ...channels.map((c) => loadPreview(c.id, c, true).catch(() => { /* 错误可见性由 loadPreview 内部保留 */ })),
+        ...(showDefaultPosts ? [loadPreview("__posts__", undefined, true).catch(() => { /* noop */ })] : []),
       ]);
     } finally {
       if (tk === refreshToken.current) {
