@@ -2521,6 +2521,8 @@
     "offline.precacheActive": "Precache next {0} episodes",
     "offline.episodesCount": "{0} episodes",
     "offline.expandGroup": "Expand episodes",
+    "offline.deleteConfirmTitle": "Delete offline content?",
+    "offline.deleteConfirmBody": "This will delete {1} offline file(s) of “{0}” (about {2}). Local cache will be removed and cannot be recovered.",
     "offline.stats": "{0} used",
     "offline.episodeLabel": "Ep {0}",
     "offline.play": "Play",

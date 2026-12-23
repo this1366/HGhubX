@@ -2521,6 +2521,8 @@
     "offline.precacheActive": "预缓存下一 {0} 集",
     "offline.episodesCount": "{0} 集",
     "offline.expandGroup": "展开分集",
+    "offline.deleteConfirmTitle": "删除离线内容？",
+    "offline.deleteConfirmBody": "将删除《{0}》的 {1} 个离线文件（约 {2}），本地缓存将被移除且不可恢复。",
     "offline.stats": "已用 {0}",
     "offline.episodeLabel": "第{0}集",
     "offline.play": "播放",

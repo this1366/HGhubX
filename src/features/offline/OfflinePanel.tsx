@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { tr } from "../../shared/i18n";
 import { showToast } from "../../shared/model/store";
 import { Button } from "../../shared/ui/ios/controls";
-import { Img, Toggle } from "../../shared/ui/ui";
+import { ConfirmDialog, Img, Toggle } from "../../shared/ui/ui";
 import { usePrecacheSetting, updatePrecache } from "./precache";
 import { useOfflineDownloads } from "./useOfflineDownloads";
 import { OfflinePlayer } from "./OfflinePlayer";
@@ -37,6 +37,10 @@ export function OfflinePanel() {
   const [playing, setPlaying] = useState<OfflineJob | null>(null);
   const [clearOpen, setClearOpen] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  // 删除二次确认: 防误删本地缓存; 取消不触发任何删除。
+  const [pendingDelete, setPendingDelete] = useState<{ ids: string[]; name: string; episodes: number; bytes: number } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const shown = useMemo(
     () =>
@@ -84,9 +88,22 @@ export function OfflinePanel() {
     showToast(tr("offline.clearedDone"), "ok", "offline-clear");
     setClearOpen(false);
   };
-  const doRemoveGroup = (items: OfflineJob[]) => {
-    items.forEach((j) => void remove(j.id));
-    showToast(tr("offline.clearedDone"), "ok", "offline-clear");
+  const askDelete = (j: OfflineJob) => setPendingDelete({ ids: [j.id], name: j.title, episodes: 1, bytes: j.status === "done" ? (j.total_bytes || 0) : (j.downloaded_bytes || 0) });
+  const askDeleteGroup = (items: OfflineJob[]) => setPendingDelete({ ids: items.map((i) => i.id), name: items[0].title, episodes: items.length, bytes: groupBytes(items) });
+  const closeDelete = () => { if (!deleting) { setPendingDelete(null); setDeleteError(null); } };
+  const confirmDelete = async () => {
+    if (!pendingDelete || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      for (const id of pendingDelete.ids) await remove(id);
+      showToast(tr("offline.clearedDone"), "ok", "offline-clear");
+      setPendingDelete(null);
+    } catch (e) {
+      setDeleteError(String((e as Error)?.message || e) || tr("common.loadFailed"));
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const renderJob = (j: OfflineJob) => (
@@ -141,7 +158,7 @@ export function OfflinePanel() {
             {tr("offline.play")}
           </Button>
         )}
-        <Button variant="danger" className="min-h-9 w-9 px-0" aria-label={tr("offline.delete")} onClick={() => void remove(j.id)}>
+        <Button variant="danger" className="min-h-9 w-9 px-0" aria-label={tr("offline.delete")} onClick={() => askDelete(j)}>
           ✕
         </Button>
       </div>
@@ -222,7 +239,7 @@ export function OfflinePanel() {
                       {tr("offline.episodesCount", items.length)} · {formatGb(bytes)}
                     </div>
                   </button>
-                  <Button className="min-h-9 w-9 px-0 shrink-0" aria-label={tr("offline.delete")} onClick={() => doRemoveGroup(items)}>
+                  <Button className="min-h-9 w-9 px-0 shrink-0" aria-label={tr("offline.delete")} onClick={() => askDeleteGroup(items)}>
                     ✕
                   </Button>
                   <button type="button" onClick={() => toggleGroup(key)} aria-label={tr("offline.expandGroup")} className="w-7 shrink-0 text-center text-[10px] opacity-70">
@@ -241,6 +258,23 @@ export function OfflinePanel() {
       )}
 
       <OfflinePlayer job={playing} onClose={() => setPlaying(null)} />
+
+      <ConfirmDialog
+        open={!!pendingDelete}
+        onClose={closeDelete}
+        title={tr("offline.deleteConfirmTitle")}
+        body={
+          pendingDelete ? (
+            <p className="text-[14px] text-mut">
+              {tr("offline.deleteConfirmBody", pendingDelete.name, pendingDelete.episodes, formatGb(pendingDelete.bytes))}
+            </p>
+          ) : null
+        }
+        confirmLabel={tr("common.delete")}
+        busy={deleting}
+        error={deleteError}
+        onConfirm={confirmDelete}
+      />
     </>
   );
 }

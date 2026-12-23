@@ -2237,6 +2237,8 @@
     "offline.precacheActive": "พรีแคช {0} ตอนถัดไป",
     "offline.episodesCount": "{0} ตอน",
     "offline.expandGroup": "ขยายตอน",
+    "offline.deleteConfirmTitle": "ลบเนื้อหาออฟไลน์?",
+    "offline.deleteConfirmBody": "จะลบไฟล์ออฟไลน์ {1} รายการของ “{0}” (ประมาณ {2}) แคชในเครื่องจะถูกลบและไม่สามารถกู้คืนได้",
     "offline.stats": "ใช้ {0}",
     "offline.episodeLabel": "ตอนที่ {0}",
     "offline.play": "เล่น",
