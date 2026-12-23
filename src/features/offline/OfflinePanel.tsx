@@ -26,8 +26,8 @@ const normalizeTitle = (t: string) =>
     .replace(/[ 　]*[-–—_·]?[ 　]*(第\s*\d+\s*[集话话话]|第\s*\d+\s*话|\d+\s*话|EP\.?\s*\d+|E\d{1,4}|\(\d+\)|\[\d+\]|\d+\s*集)\s*$/i, "")
     .trim()
     .toLowerCase();
-// 分组键: 同一视频源(source_id) + 同一剧集(优先 vid, 退化归一化片名); 不同源同名不混并。
-const groupKey = (j: OfflineJob) => `${j.source_id}|${j.vid || normalizeTitle(j.title)}`;
+// 分组键: 同一视频源(source_id) + 同一剧集(优先归一化片名, 避免集级 vid 把同剧多集拆散; 片名为空才退化 vid); 不同源同名不混并。
+const groupKey = (j: OfflineJob) => `${j.source_id}|${normalizeTitle(j.title) || j.vid}`;
 const groupBytes = (items: OfflineJob[]) =>
   items.reduce((s, j) => s + (j.status === "done" ? (j.total_bytes || 0) : isActive(j) ? (j.downloaded_bytes || 0) : 0), 0);
 
