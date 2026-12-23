@@ -410,6 +410,7 @@ async fn download_hls(
     let mut seg_seq = 0u64;
     let mut has_map = false;
     let mut has_sample_aes = false;
+    let mut has_aes128 = false;
     let mut all_ts = true;
     let mut all_m4s = true;
     let mut init_files: Vec<String> = Vec::new();
@@ -427,6 +428,8 @@ async fn download_hls(
             } else {
                 if method.eq_ignore_ascii_case("SAMPLE-AES") {
                     has_sample_aes = true;
+                } else {
+                    has_aes128 = true;
                 }
                 let iv = split_kv(t, "IV").map(|(v, _)| v.trim().trim_start_matches("0x").to_string());
                 let abs = resolve(&base, &extract_uri(t).unwrap_or_default());
@@ -578,18 +581,24 @@ async fn download_hls(
     };
     save_merge_plan(dir, &plan);
     if !plan.metas.is_empty() {
+        let fmt = if plan.all_ts { "ts" } else if plan.has_map && plan.all_m4s { "fmp4" } else { "unknown" };
+        let enc = if plan.has_sample_aes { "sample-aes" } else if has_aes128 { "aes-128" } else { "none" };
+        let seg_n = plan.metas.len() as u64;
         match attempt_merge(dir, &plan) {
-            Ok(product) => {
+            Ok((product, soft)) => {
                 let (playlist, used) = apply_merge_success(dir, &job.id, &plan, &product);
                 final_playlist = playlist;
                 job.downloaded_bytes = used;
                 job.total_bytes = used;
                 job.merged_file = Some(product);
+                append_merge_diag(&job, fmt, enc, seg_n, if soft { "soft_warn" } else { "merged" }, "");
             }
             Err(reason) => {
                 // 失败：仅清临时残渣, 完整保留已下分片/m3u8 供内置播放与后续重试合并。
                 let _ = std::fs::remove_file(dir.join("episode.ts.part"));
                 let _ = std::fs::remove_file(dir.join("episode.mp4.part"));
+                let result = if reason == "encrypted_unsupported" || reason == "unsupported_format" { "kept_segments" } else { "failed" };
+                append_merge_diag(&job, fmt, enc, seg_n, result, &reason);
                 job.merge_error = Some(reason);
             }
         }
@@ -624,13 +633,13 @@ pub struct MergePlan {
 
 /// 判定能否合并并执行：SAMPLE-AES → encrypted_unsupported；标准 TS(可含 AES-128) → episode.ts；
 /// 明文 fMP4(EXT-X-MAP + 全量 m4s) → episode.mp4；其余 → unsupported_format。成功返回产物文件名。
-pub fn attempt_merge(dir: &Path, plan: &MergePlan) -> Result<String, String> {
+pub fn attempt_merge(dir: &Path, plan: &MergePlan) -> Result<(String, bool), String> {
     if plan.has_sample_aes {
         return Err("encrypted_unsupported".into());
     }
     if plan.all_ts && !plan.has_map && !plan.metas.is_empty() {
-        merge_ts_segments(dir, &plan.metas)?;
-        return Ok("episode.ts".to_string());
+        let (_b, soft) = merge_ts_segments(dir, &plan.metas)?;
+        return Ok(("episode.ts".to_string(), soft));
     }
     let plain_fmp4 = plan.has_map
         && plan.all_m4s
@@ -639,7 +648,7 @@ pub fn attempt_merge(dir: &Path, plan: &MergePlan) -> Result<String, String> {
         && plan.metas.iter().all(|m| m.key.is_none());
     if plain_fmp4 {
         merge_fmp4_segments(dir, &plan.init_files, &plan.metas)?;
-        return Ok("episode.mp4".to_string());
+        return Ok(("episode.mp4".to_string(), false));
     }
     Err("unsupported_format".into())
 }
@@ -705,6 +714,66 @@ pub fn load_merge_plan(dir: &Path) -> Option<MergePlan> {
     std::fs::read(dir.join("merge_plan.json"))
         .ok()
         .and_then(|b| serde_json::from_slice::<MergePlan>(&b).ok())
+}
+
+/// 合成诊断日志条目（仅摘要; 严禁 Cookie/Token/完整鉴权 URL）。
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct DiagEntry {
+    pub ts: u64,
+    pub item: String,
+    pub fmt: String,
+    pub enc: String,
+    pub seg_count: u64,
+    pub result: String,
+    pub reason: String,
+}
+
+const MERGE_DIAG_MAX: usize = 200;
+
+fn merge_diag_path() -> Option<std::path::PathBuf> {
+    store::root().map(|r| r.join("merge_diag.jsonl"))
+}
+
+/// 追加一条合成诊断日志, 滚动保留最近 MERGE_DIAG_MAX 条。
+pub fn append_merge_diag(job: &JobInfo, fmt: &str, enc: &str, seg_count: u64, result: &str, reason: &str) {
+    let Some(path) = merge_diag_path() else { return };
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let item = format!("{}\u{00b7}{} EP{}", job.source_id, job.title, job.ep);
+    let entry = DiagEntry { ts, item, fmt: fmt.into(), enc: enc.into(), seg_count, result: result.into(), reason: reason.into() };
+    let mut lines: Vec<String> = std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .lines()
+        .map(|s| s.to_string())
+        .collect();
+    if let Ok(json) = serde_json::to_string(&entry) {
+        lines.push(json);
+    }
+    if lines.len() > MERGE_DIAG_MAX {
+        let cut = lines.len() - MERGE_DIAG_MAX;
+        lines.drain(..cut);
+    }
+    let _ = std::fs::write(&path, lines.join("\n") + "\n");
+}
+
+/// 读取全部合成诊断日志（按时间升序）。
+pub fn read_merge_diag() -> Vec<DiagEntry> {
+    let Some(path) = merge_diag_path() else { return Vec::new() };
+    std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .filter_map(|l| serde_json::from_str::<DiagEntry>(l).ok())
+        .collect()
+}
+
+/// 清空合成诊断日志。
+pub fn clear_merge_diag() {
+    if let Some(path) = merge_diag_path() {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 /// 列出目录内文件名（用于合并后清理冗余分片）。
@@ -777,7 +846,7 @@ fn decrypt_aes128_cbc(data: &[u8], key: &[u8; 16], iv: &[u8; 16]) -> Result<Vec<
 }
 
 /// 把已解密（或明文）的标准 TS 分片按序直通拼接为单个 episode.ts，校验非空且首字节为 TS 同步 0x47 后原子落盘。
-fn merge_ts_segments(dir: &Path, metas: &[SegMeta]) -> Result<u64, String> {
+fn merge_ts_segments(dir: &Path, metas: &[SegMeta]) -> Result<(u64, bool), String> {
     let mut out: Vec<u8> = Vec::new();
     for m in metas {
         let data = std::fs::read(dir.join(&m.fname)).map_err(|e| format!("read {}: {e}", m.fname))?;
@@ -804,16 +873,17 @@ fn merge_ts_segments(dir: &Path, metas: &[SegMeta]) -> Result<u64, String> {
     if out.is_empty() {
         return Err("empty merged".into());
     }
-    // 软告警: 首字节非 0x47 不阻断(部分源合并前含少量前导字节), 仅调试期提示。
+    // 软告警: 首字节非 0x47 不阻断(部分源合并前含少量前导字节), 记入合成诊断日志并在 debug 期提示。
+    let soft_warn = out.first().map(|b| *b != 0x47).unwrap_or(false);
     #[cfg(debug_assertions)]
-    if out.first().map(|b| *b != 0x47).unwrap_or(false) {
+    if soft_warn {
         eprintln!("[MERGE_SOFT] ts first byte not 0x47");
     }
     let total = out.len() as u64;
     let part = dir.join("episode.ts.part");
     std::fs::write(&part, &out).map_err(|e| format!("write part: {e}"))?;
     std::fs::rename(&part, dir.join("episode.ts")).map_err(|e| format!("rename ts: {e}"))?;
-    Ok(total)
+    Ok((total, soft_warn))
 }
 
 fn extract_uri(line: &str) -> Option<String> {

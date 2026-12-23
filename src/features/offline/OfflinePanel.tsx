@@ -6,7 +6,8 @@ import { Button } from "../../shared/ui/ios/controls";
 import { ConfirmDialog, Img } from "../../shared/ui/ui";
 import { useOfflineDownloads } from "./useOfflineDownloads";
 import { OfflinePlayer } from "./OfflinePlayer";
-import { openOfflineExternal, exportOfflineToDownload, retryMergeOffline, type OfflineJob } from "./api";
+import { openOfflineExternal, exportOfflineToDownload, retryMergeOffline, getMergeDiag, clearMergeDiag, type OfflineJob, type MergeDiag } from "./api";
+import { copyText } from "../../shared/lib/clipboard";
 
 const mb = (b: number) => (b / 1048576).toFixed(1);
 // 容量统一按 GB 展示（适度小数避免全 0 难以辨认，0 字节安全显示为 0 GB）。
@@ -171,6 +172,33 @@ export function OfflinePanel() {
     },
     [merging],
   );
+  const [diagOpen, setDiagOpen] = useState(false);
+  const [diag, setDiag] = useState<MergeDiag[]>([]);
+  const fmtDiag = useCallback((d: MergeDiag) => `${new Date(d.ts * 1000).toLocaleString()} · ${d.item} · ${d.fmt}/${d.enc} · ${d.seg_count} · ${d.result}${d.reason ? ` (${d.reason})` : ""}`, []);
+  const toggleDiag = useCallback(() => {
+    setDiagOpen((o) => {
+      const n = !o;
+      if (n) void getMergeDiag().then(setDiag).catch(() => setDiag([]));
+      return n;
+    });
+  }, []);
+  const copyDiag = useCallback(async () => {
+    try {
+      await copyText(diag.length ? diag.map(fmtDiag).join("\n") : tr("offline.diagEmpty"));
+      showToast(tr("offline.diagCopied"), "ok", "offline-diag");
+    } catch {
+      showToast(tr("offline.diagCopyFailed"), "info", "offline-diag");
+    }
+  }, [diag, fmtDiag]);
+  const clearDiag = useCallback(async () => {
+    try {
+      await clearMergeDiag();
+      setDiag([]);
+      showToast(tr("offline.diagCleared"), "ok", "offline-diag");
+    } catch {
+      showToast(tr("offline.diagClearFailed"), "info", "offline-diag");
+    }
+  }, []);
   const askDelete = (j: OfflineJob) => setPendingDelete({ ids: [j.id], name: j.title, episodes: 1, bytes: j.status === "done" ? (j.total_bytes || 0) : (j.downloaded_bytes || 0) });
   const askDeleteGroup = (items: OfflineJob[]) => setPendingDelete({ ids: items.map((i) => i.id), name: items[0].title, episodes: items.length, bytes: groupBytes(items) });
   const closeDelete = () => { if (!deleting) { setPendingDelete(null); setDeleteError(null); } };
@@ -270,6 +298,29 @@ export function OfflinePanel() {
 
   return (
     <>
+      <div className="mt-2.5 shrink-0 flex items-center gap-2">
+        <Button className="min-h-8 px-2.5 text-[12px]" aria-pressed={diagOpen} onClick={() => toggleDiag()}>
+          {tr("offline.diagTitle")}
+          {diag.length ? ` · ${diag.length}` : ""}
+        </Button>
+      </div>
+      {diagOpen && (
+        <div className="mt-1 shrink-0 rounded-(--r-xs) bg-s1 p-2 text-[11px] text-mut">
+          <div className="flex items-center gap-2 mb-1">
+            <Button className="min-h-7 px-2 text-[12px] text-primary" onClick={() => void copyDiag()}>{tr("offline.diagCopy")}</Button>
+            <Button className="min-h-7 px-2 text-[12px]" onClick={() => void clearDiag()}>{tr("offline.diagClear")}</Button>
+          </div>
+          {diag.length === 0 ? (
+            <div className="py-1">{tr("offline.diagEmpty")}</div>
+          ) : (
+            <div className="max-h-32 overflow-auto space-y-0.5 tabular-nums">
+              {diag.slice().reverse().map((d, i) => (
+                <div key={i} className="truncate">{fmtDiag(d)}</div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <div className="mt-2.5 shrink-0 flex flex-wrap items-center gap-2" role="group" aria-label={tr("offline.filter")}>
         <div className="relative">
           <Button

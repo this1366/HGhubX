@@ -1131,6 +1131,8 @@ pub fn run() {
             offline::offline_stats,
             offline::offline_open_external,
             offline::offline_retry_merge,
+            offline::offline_merge_diag,
+            offline::offline_clear_merge_diag,
             offline::offline_export_to_download,
         ])
         .build(tauri::generate_context!())

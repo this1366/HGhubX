@@ -368,10 +368,13 @@ pub async fn offline_retry_merge(app: AppHandle, id: String) -> Result<String, S
     if plan.metas.is_empty() {
         return Err("no segments".to_string());
     }
+    let fmt = if plan.all_ts { "ts" } else if plan.has_map && plan.all_m4s { "fmp4" } else { "unknown" };
+    let enc = if plan.has_sample_aes { "sample-aes" } else if plan.metas.iter().any(|m| m.key.is_some()) { "aes-128" } else { "none" };
     match engine::attempt_merge(&dir, &plan) {
-        Ok(product) => {
+        Ok((product, soft)) => {
             let (playlist, used) = engine::apply_merge_success(&dir, &job.id, &plan, &product);
             let _ = playlist;
+            engine::append_merge_diag(&job, fmt, enc, plan.metas.len() as u64, if soft { "soft_warn" } else { "merged" }, "");
             job.merged_file = Some(product.clone());
             job.merge_error = None;
             job.downloaded_bytes = used;
@@ -383,12 +386,25 @@ pub async fn offline_retry_merge(app: AppHandle, id: String) -> Result<String, S
         Err(reason) => {
             let _ = std::fs::remove_file(dir.join("episode.ts.part"));
             let _ = std::fs::remove_file(dir.join("episode.mp4.part"));
+            let result = if reason == "encrypted_unsupported" || reason == "unsupported_format" { "kept_segments" } else { "failed" };
+            engine::append_merge_diag(&job, fmt, enc, plan.metas.len() as u64, result, &reason);
             job.merge_error = Some(reason.clone());
             store::upsert(job.clone());
             let _ = app.emit("offline://progress", &job);
             Err(reason)
         }
     }
+}
+
+#[tauri::command]
+pub async fn offline_merge_diag() -> Result<Vec<engine::DiagEntry>, String> {
+    Ok(engine::read_merge_diag())
+}
+
+#[tauri::command]
+pub async fn offline_clear_merge_diag() -> Result<(), String> {
+    engine::clear_merge_diag();
+    Ok(())
 }
 
 #[tauri::command]
