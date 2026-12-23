@@ -590,12 +590,20 @@ async fn download_hls(
                 final_playlist = playlist;
                 job.downloaded_bytes = used;
                 job.total_bytes = used;
+                let output_path = dir.join(&product);
                 job.merged_file = Some(product);
                 let (result, diag_reason, fail_reason) = match &rewrite_err {
                     Some(e) => ("soft_warn", "playlist_rewrite".to_string(), format!("playlist_rewrite_failed: {e}")),
                     None => (if soft { "soft_warn" } else { "merged" }, String::new(), String::new()),
                 };
-                append_merge_diag(&job, fmt, enc, seg_n, seg_n, result, &diag_reason, &fail_reason);
+                let (stage, error_code) = if rewrite_err.is_some() { classify_merge_failure("playlist_rewrite", false) }
+                    else if soft { ("validate", "non_ts_payload") }
+                    else { ("merge", "ok") };
+                append_merge_diag(&job, fmt, enc, seg_n, seg_n, result, &diag_reason, &fail_reason, DiagExtra {
+                    stage: stage.into(), error_code: error_code.into(),
+                    temp_dir: dir.display().to_string(), output_path: output_path.display().to_string(),
+                    exit_code: None, stderr: rewrite_err.clone().unwrap_or_default(),
+                });
             }
             Err(reason) => {
                 // 失败：仅清临时残渣, 完整保留已下分片/m3u8 供内置播放与后续重试合并。
@@ -603,7 +611,13 @@ async fn download_hls(
                 let _ = std::fs::remove_file(dir.join("episode.mp4.part"));
                 let disk = probe_merge_diag(dir).2;
                 let result = if reason == "encrypted_unsupported" || reason == "unsupported_format" { "kept_segments" } else { "failed" };
-                append_merge_diag(&job, fmt, enc, seg_n, disk, result, &reason, &reason);
+                let (stage, error_code) = classify_merge_failure(&reason, false);
+                let output_path = dir.join(if fmt == "fmp4" { "episode.mp4" } else { "episode.ts" });
+                append_merge_diag(&job, fmt, enc, seg_n, disk, result, &reason, &reason, DiagExtra {
+                    stage: stage.into(), error_code: error_code.into(),
+                    temp_dir: dir.display().to_string(), output_path: output_path.display().to_string(),
+                    exit_code: None, stderr: reason.clone(),
+                });
                 job.merge_error = Some(reason);
             }
         }
@@ -735,6 +749,56 @@ pub struct DiagEntry {
     pub reason: String,
     #[serde(default)]
     pub fail_reason: String,
+    // 失败上下文补齐 (TS 离线合并「分片已齐却失败」的可观测性)；旧 jsonl 缺这些 key 由 default 兜底。
+    #[serde(default)]
+    pub stage: String,
+    #[serde(default)]
+    pub error_code: String,
+    #[serde(default)]
+    pub temp_dir: String,
+    #[serde(default)]
+    pub output_path: String,
+    #[serde(default)]
+    pub exit_code: Option<i32>,
+    #[serde(default)]
+    pub stderr: String,
+}
+
+/// 失败上下文附加项: 由调用方按 dir / 输出产物 / 错误串填充。纯 Rust 拼接无子进程, exit_code 预留 None。
+#[derive(Clone, Default)]
+pub struct DiagExtra {
+    pub stage: String,
+    pub error_code: String,
+    pub temp_dir: String,
+    pub output_path: String,
+    pub exit_code: Option<i32>,
+    pub stderr: String,
+}
+
+/// 把 merge_ts_segments / attempt_merge 的错误串归一为 (stage, error_code)，
+/// 覆盖 AES-128 key/IV 对齐、非 TS/广告切片混入、输出目录可写性与磁盘空间等根因。
+pub fn classify_merge_failure(reason: &str, soft: bool) -> (&'static str, &'static str) {
+    if reason.contains("read key") { ("read_key", "key_missing") }
+    else if reason.contains("bad key len") { ("decrypt", "aes_key_len") }
+    else if reason.contains("bad iv") { ("decrypt", "iv_mismatch") }
+    else if reason.contains("decrypt") { ("decrypt", "aes_decrypt") }
+    else if reason.contains("read ") { ("read_segment", "io_read") }
+    else if reason.contains("empty seg") { ("validate", "seg_empty") }
+    else if reason.contains("empty merged") { ("validate", "merged_empty") }
+    else if reason.contains("write part") {
+        if reason.contains("No space") { ("write", "disk_full") }
+        else if reason.contains("Permission denied") || reason.contains("Access is denied") { ("write", "perm_denied") }
+        else { ("write", "io_write") }
+    }
+    else if reason.contains("rename") { ("rename", "io_rename") }
+    else if reason.contains("no playlist") { ("plan", "no_playlist") }
+    else if reason.contains("seg status") { ("fetch", "http_status") }
+    else if reason.contains("seg fetch") { ("fetch", "net") }
+    else if reason.contains("encrypted_unsupported") { ("plan", "sample_aes_unsupported") }
+    else if reason.contains("unsupported_format") { ("plan", "unsupported_format") }
+    else if reason.contains("playlist_rewrite") { ("rewrite", "playlist_write_failed") }
+    else if soft { ("validate", "non_ts_payload") }
+    else { ("merge", "unknown") }
 }
 
 const MERGE_DIAG_MAX: usize = 200;
@@ -744,14 +808,14 @@ fn merge_diag_path() -> Option<std::path::PathBuf> {
 }
 
 /// 追加一条合成诊断日志, 滚动保留最近 MERGE_DIAG_MAX 条。
-pub fn append_merge_diag(job: &JobInfo, fmt: &str, enc: &str, seg_count: u64, downloaded_segs: u64, result: &str, reason: &str, fail_reason: &str) {
+pub fn append_merge_diag(job: &JobInfo, fmt: &str, enc: &str, seg_count: u64, downloaded_segs: u64, result: &str, reason: &str, fail_reason: &str, extra: DiagExtra) {
     let Some(path) = merge_diag_path() else { return };
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let item = format!("{}\u{00b7}{} EP{}", job.source_id, job.title, job.ep);
-    let entry = DiagEntry { ts, item, fmt: fmt.into(), enc: enc.into(), seg_count, downloaded_segs, result: result.into(), reason: reason.into(), fail_reason: fail_reason.into() };
+    let entry = DiagEntry { ts, item, fmt: fmt.into(), enc: enc.into(), seg_count, downloaded_segs, result: result.into(), reason: reason.into(), fail_reason: fail_reason.into(), stage: extra.stage, error_code: extra.error_code, temp_dir: extra.temp_dir, output_path: extra.output_path, exit_code: extra.exit_code, stderr: extra.stderr };
     let mut lines: Vec<String> = std::fs::read_to_string(&path)
         .unwrap_or_default()
         .lines()
@@ -761,8 +825,16 @@ pub fn append_merge_diag(job: &JobInfo, fmt: &str, enc: &str, seg_count: u64, do
         lines.push(json);
     }
     if lines.len() > MERGE_DIAG_MAX {
-        let cut = lines.len() - MERGE_DIAG_MAX;
-        lines.drain(..cut);
+        // 滚动/导出避免在条数上限处丢掉关键失败行: 优先淘汰最早的「merged 成功」行, 失败/告警行尽量保留。
+        let mut cut = lines.len() - MERGE_DIAG_MAX;
+        let mut i = 0;
+        while cut > 0 && i < lines.len() {
+            if lines[i].contains("\"result\":\"merged\"") { lines.remove(i); cut -= 1; } else { i += 1; }
+        }
+        if lines.len() > MERGE_DIAG_MAX {
+            let c = lines.len() - MERGE_DIAG_MAX;
+            lines.drain(..c);
+        }
     }
     let _ = std::fs::write(&path, lines.join("\n") + "\n");
 }

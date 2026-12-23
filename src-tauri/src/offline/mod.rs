@@ -368,7 +368,7 @@ pub async fn offline_retry_merge(app: AppHandle, id: String) -> Result<String, S
         Some(p) => p,
         None => {
             let (pfmt, penc, pseg) = engine::probe_merge_diag(&dir);
-            engine::append_merge_diag(&job, &pfmt, &penc, pseg, pseg, "failed", "no_merge_plan", "merge_plan.json missing");
+            engine::append_merge_diag(&job, &pfmt, &penc, pseg, pseg, "failed", "no_merge_plan", "merge_plan.json missing", engine::DiagExtra { stage: "plan".into(), error_code: "plan_missing".into(), temp_dir: dir.display().to_string(), output_path: String::new(), exit_code: None, stderr: "merge_plan.json missing".into() });
             job.merge_error = Some("no_merge_plan".to_string());
             store::upsert(job.clone());
             return Err("no merge plan".to_string());
@@ -378,7 +378,7 @@ pub async fn offline_retry_merge(app: AppHandle, id: String) -> Result<String, S
     let enc = if plan.has_sample_aes { "sample-aes" } else if plan.metas.iter().any(|m| m.key.is_some()) { "aes-128" } else { "none" };
     if plan.metas.is_empty() {
         let (pfmt, penc, pseg) = engine::probe_merge_diag(&dir);
-        engine::append_merge_diag(&job, &pfmt, &penc, pseg, pseg, "failed", "no_segments", "merge_plan has empty metas");
+        engine::append_merge_diag(&job, &pfmt, &penc, pseg, pseg, "failed", "no_segments", "merge_plan has empty metas", engine::DiagExtra { stage: "validate".into(), error_code: "empty_metas".into(), temp_dir: dir.display().to_string(), output_path: String::new(), exit_code: None, stderr: "merge_plan has empty metas".into() });
         job.merge_error = Some("no_segments".to_string());
         store::upsert(job.clone());
         return Err("no segments".to_string());
@@ -392,7 +392,14 @@ pub async fn offline_retry_merge(app: AppHandle, id: String) -> Result<String, S
                 Some(e) => ("soft_warn", "playlist_rewrite".to_string(), format!("playlist_rewrite_failed: {e}")),
                 None => (if soft { "soft_warn" } else { "merged" }, String::new(), String::new()),
             };
-            engine::append_merge_diag(&job, fmt, enc, plan.metas.len() as u64, plan.metas.len() as u64, result, &diag_reason, &fail_reason);
+            let (stage, error_code) = if rewrite_err.is_some() { engine::classify_merge_failure("playlist_rewrite", false) }
+                else if soft { ("validate", "non_ts_payload") }
+                else { ("merge", "ok") };
+            engine::append_merge_diag(&job, fmt, enc, plan.metas.len() as u64, plan.metas.len() as u64, result, &diag_reason, &fail_reason, engine::DiagExtra {
+                stage: stage.into(), error_code: error_code.into(),
+                temp_dir: dir.display().to_string(), output_path: dir.join(&product).display().to_string(),
+                exit_code: None, stderr: rewrite_err.clone().unwrap_or_default(),
+            });
             job.merged_file = Some(product.clone());
             job.merge_error = None;
             job.downloaded_bytes = used;
@@ -406,7 +413,13 @@ pub async fn offline_retry_merge(app: AppHandle, id: String) -> Result<String, S
             let _ = std::fs::remove_file(dir.join("episode.mp4.part"));
             let disk = engine::probe_merge_diag(&dir).2;
             let result = if reason == "encrypted_unsupported" || reason == "unsupported_format" { "kept_segments" } else { "failed" };
-            engine::append_merge_diag(&job, fmt, enc, plan.metas.len() as u64, disk, result, &reason, &reason);
+            let (stage, error_code) = engine::classify_merge_failure(&reason, false);
+            let output_path = dir.join(if fmt == "fmp4" { "episode.mp4" } else { "episode.ts" });
+            engine::append_merge_diag(&job, fmt, enc, plan.metas.len() as u64, disk, result, &reason, &reason, engine::DiagExtra {
+                stage: stage.into(), error_code: error_code.into(),
+                temp_dir: dir.display().to_string(), output_path: output_path.display().to_string(),
+                exit_code: None, stderr: reason.clone(),
+            });
             job.merge_error = Some(reason.clone());
             store::upsert(job.clone());
             let _ = app.emit("offline://progress", &job);
