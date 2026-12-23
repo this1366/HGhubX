@@ -1,10 +1,12 @@
 // 离线播放器：hls.js / 原生 <video> 直接读取本地 `/off` 资源, 完全不联网。
-// 自定义全屏切换、按任务记忆播放进度、倍速一级菜单 + 速度选项面板, 系统返回键逐层退出。
+// 倍速复用首页「播放设置」速率栏与 readPlaybackRate/writePlaybackRate 状态链路; 另含全屏切换、记忆进度、逐层返回。
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LOCAL } from "../../shared/api/api";
+import { isAndroid, LOCAL } from "../../shared/api/api";
 import { tr } from "../../shared/i18n";
 import { registerOverlayBack } from "../../shared/lib/back";
 import { setMobileImmersive } from "../../shared/lib/mobileOrientation";
+import { readPlaybackRate, writePlaybackRate } from "../../shared/storage/storage";
+import { Button } from "../../shared/ui/ios/controls";
 import { PLAYBACK_RATES, formatPlaybackRate } from "../playback/playbackRates";
 import type { OfflineJob } from "./api";
 
@@ -24,27 +26,24 @@ export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClos
   const onCloseRef = useRef(onClose); onCloseRef.current = onClose;
 
   const [immersive, setImmersive] = useState(false);
-  const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
-  const [speedPickerOpen, setSpeedPickerOpen] = useState(false);
-  const [rate, setRate] = useState(1);
+  const [speedOpen, setSpeedOpen] = useState(false);
+  // 与首页共享同一持久化倍速: Android 冷启动从存储恢复, 其余默认 1x。
+  const [rate, setRate] = useState<number>(() => (isAndroid ? readPlaybackRate() : 1));
 
-  // 镜像给返回键处理器读最新层级状态。
-  const layerRef = useRef({ immersive: false, speedMenuOpen: false, speedPickerOpen: false });
-  layerRef.current = { immersive, speedMenuOpen, speedPickerOpen };
-  const rateRef = useRef(1); rateRef.current = rate;
+  const layerRef = useRef({ immersive: false, speedOpen: false });
+  layerRef.current = { immersive, speedOpen };
+  const rateRef = useRef(rate); rateRef.current = rate;
 
-  const closeSpeed = useCallback(() => { setSpeedPickerOpen(false); setSpeedMenuOpen(false); }, []);
   const toggleImmersive = useCallback((next: boolean) => {
     setImmersive(next);
     try { setMobileImmersive(next); } catch { /* ignore */ }
   }, []);
 
-  // 系统返回逐层退出: 速度选项面板 → 播放速度菜单 → 退出全屏 → 退出离线播放器(含先退画中画)。
+  // 系统返回逐层退出: 倍速浮层 → 退出全屏 → 退出离线播放器(含先退画中画)。
   useEffect(() => {
     const removeBack = registerOverlayBack(() => {
       const l = layerRef.current;
-      if (l.speedPickerOpen) { setSpeedPickerOpen(false); return true; }
-      if (l.speedMenuOpen) { setSpeedMenuOpen(false); return true; }
+      if (l.speedOpen) { setSpeedOpen(false); return true; }
       if (!jobRef.current || !jobRef.current.local_file) return false;
       if (l.immersive) { toggleImmersive(false); return true; }
       const v = vRef.current;
@@ -74,6 +73,7 @@ export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClos
       if (savedPos > 0 && d > 0 && savedPos < d - RESUME_TAIL_GUARD) {
         try { video.currentTime = savedPos; } catch { /* ignore */ }
       }
+      // 重进/换源/全屏后与共享倍速保持同步。
       video.playbackRate = rateRef.current;
     };
     const saveNow = () => {
@@ -139,9 +139,11 @@ export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClos
 
   const applyRate = (r: number) => {
     setRate(r);
+    rateRef.current = r;
     const v = vRef.current;
     if (v) v.playbackRate = r;
-    closeSpeed();
+    writePlaybackRate(r); // 与首页同一持久化链路
+    setSpeedOpen(false);
   };
 
   return (
@@ -149,7 +151,7 @@ export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClos
       <div
         className="shrink-0 flex items-center gap-2 px-3 py-2 text-white"
         style={{
-          paddingTop: immersive ? "calc(max(var(--sat, 0px), env(safe-area-inset-top, 0px)) + 8px)" : "calc(max(var(--sat, 0px), env(safe-area-inset-top, 0px)) + 8px)",
+          paddingTop: "calc(max(var(--sat, 0px), env(safe-area-inset-top, 0px)) + 8px)",
           paddingBottom: immersive ? "8px" : undefined,
         }}
       >
@@ -165,8 +167,9 @@ export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClos
         {job.quality_label ? <span className="text-[12px] opacity-70 shrink-0">{job.quality_label}</span> : null}
         <button
           type="button"
-          onClick={() => setSpeedMenuOpen(true)}
-          aria-label={tr("common.speed")}
+          onClick={() => setSpeedOpen((v) => !v)}
+          aria-label={tr("feed.switchSpeedCurrentX", formatPlaybackRate(rate))}
+          aria-pressed={speedOpen}
           className="min-h-9 px-2 rounded-full bg-white/15 text-[13px] tabular-nums pressable"
         >
           {formatPlaybackRate(rate)}
@@ -182,42 +185,37 @@ export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClos
       </div>
       <video ref={vRef} controls autoPlay playsInline className="flex-1 w-full bg-black" />
 
-      {/* 倍速浮层: 遮罩点击逐层关闭 */}
-      {(speedMenuOpen || speedPickerOpen) && (
+      {/* 倍速浮层: 复用首页播放设置速率栏(.playback-setting-rate-row / playback-rate-pills)与档位逻辑, 遮罩点击收起 */}
+      {speedOpen && (
+        <div className="absolute inset-0 z-10 bg-black/40" onClick={() => setSpeedOpen(false)} aria-hidden="true" />
+      )}
+      {speedOpen && (
         <div
-          className="absolute inset-0 z-10 bg-black/40"
-          onClick={() => { if (speedPickerOpen) setSpeedPickerOpen(false); else setSpeedMenuOpen(false); }}
-          aria-hidden="true"
-        />
-      )}
-      {speedMenuOpen && !speedPickerOpen && (
-        <div className="absolute right-3 bottom-6 z-20 w-44 rounded-2xl bg-s3 text-on p-1 shadow-xl" role="menu" aria-label={tr("feed.playbackSpeed")}>
-          <div className="px-3 py-2 text-[13px] text-mut">{tr("feed.playbackSpeed")}</div>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => setSpeedPickerOpen(true)}
-            className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[14px] pressable"
-          >
-            <span>{tr("common.speed")}</span>
-            <span className="text-mut tabular-nums">{formatPlaybackRate(rate)} ›</span>
-          </button>
-        </div>
-      )}
-      {speedPickerOpen && (
-        <div className="absolute right-3 bottom-6 z-30 w-60 rounded-2xl bg-s3 text-on p-2 shadow-xl" role="dialog" aria-label={tr("common.speed")}>
-          <div className="grid grid-cols-3 gap-1.5">
-            {PLAYBACK_RATES.map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => applyRate(r)}
-                aria-pressed={r === rate}
-                className={`min-h-10 rounded-xl text-[14px] tabular-nums pressable ${r === rate ? "bg-primary text-white" : "bg-white/10"}`}
-              >
-                {r}
-              </button>
-            ))}
+          className="absolute right-3 bottom-6 z-20 max-w-[88vw] rounded-2xl bg-s3 text-on px-3 py-2.5 shadow-xl"
+          role="dialog"
+          aria-label={tr("feed.playbackSpeed")}
+        >
+          <div className="mb-1 text-[13px] text-mut">{tr("feed.playbackSpeed")}</div>
+          <div className="playback-setting-row playback-setting-rate-row">
+            <div className="playback-setting-rates scroll-x" role="group" aria-label={tr("feed.playbackSpeed")}>
+              <div className="ios-segmented-items playback-rate-pills">
+                {PLAYBACK_RATES.map((value) => {
+                  const label = value === 1 && isAndroid ? "1.0" : formatPlaybackRate(value);
+                  return (
+                    <Button
+                      key={value}
+                      type="button"
+                      className={`playback-rate-pill pressable${rate === value ? " is-active" : ""}`}
+                      aria-pressed={rate === value}
+                      aria-label={tr("feed.speedX", label)}
+                      onClick={() => applyRate(value)}
+                    >
+                      {label}×
+                    </Button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
       )}
