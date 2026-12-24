@@ -109,6 +109,11 @@ export function PlaybackSettingsPanel({
   const hdTile: QuickTile | null = hasMedia
     ? { id: "preferHd", label: preferHevc ? tr("feed.preferHd") : tr("feed.sd"), icon: <IFilm size={18} />, active: preferHevc, toggle: true, onClick: () => { triggerHaptic("tap"); onPreferHevc(!preferHevc); } }
     : null;
+  // 画面尺寸磁贴：同静音/优先高清 toggle 样式，复用 portraitFit 与 onPortraitFit、持久化路径不变。
+  // contain（适应）→ “画面适应” + is-on 高亮底；cover（铺满）→ “画面铺满” + 常态底。仅面板（竖屏）。
+  const fitTile: QuickTile | null = hasMedia && showPortraitFit
+    ? { id: "portraitFit", label: portraitFit === "contain" ? tr("feed.fit") : tr("feed.fill"), ariaLabel: tr("feed.aspectFit"), icon: <IExpand size={18} />, active: portraitFit === "contain", toggle: true, onClick: () => { triggerHaptic("tap"); onPortraitFit(portraitFit === "contain" ? "cover" : "contain"); } }
+    : null;
   const lockTile: QuickTile | null =
     hasMedia && !playbackDisabled && onLock
       ? { id: "lockControls", label: tr("feed.lockScreen"), icon: <ILockF size={18} />, onClick: onLock }
@@ -144,7 +149,7 @@ export function PlaybackSettingsPanel({
     episodeTile, swipeTile, replayTile,    // 第 1 行：选集 / 划切集 / 重播本集
     muteTile, commentsTile, pipTile,       // 第 2 行：取消静音 / 弹幕 / 小窗播放（预留）
     lockTile, likeTile, favoriteTile,      // 第 3 行：锁定屏幕 / 点赞 / 收藏
-    downloadTile, hdTile, null,            // 第 4 行：下载 / 优先高清磁贴 + 1 个预留槽位
+    downloadTile, hdTile, fitTile,          // 第 4 行：下载 / 优先高清磁贴 / 画面尺寸磁贴
   ];
 
   return <div className="playback-settings-sheet" data-sheet-body="">
@@ -207,19 +212,6 @@ export function PlaybackSettingsPanel({
                   })}
                 </div>
               </div>
-            </div>
-          )}
-          {showPortraitFit && (
-            <div className="ios-settings-row playback-setting-row playback-setting-fit-row">
-              <span className="ios-setting-icon"><IExpand size={16} /></span>
-              <div className="playback-setting-copy flex-1 min-w-0">
-                <div className="playback-setting-title text-[14px] text-on">{tr("feed.aspectFit")}</div>
-                <div className="playback-setting-desc text-[12px] text-mut">{tr("feed.appliesToLandscapeVideosViewedIn")}</div>
-              </div>
-              <SegmentedControl className="playback-setting-size" aria-label={tr("feed.aspectFit")} activeIndex={portraitFit === "contain" ? 0 : 1}>
-                <Button aria-pressed={portraitFit === "contain"} onClick={() => onPortraitFit("contain")}>{tr("feed.fit")}</Button>
-                <Button aria-pressed={portraitFit === "cover"} onClick={() => onPortraitFit("cover")}>{tr("feed.fill")}</Button>
-              </SegmentedControl>
             </div>
           )}
           <div className="ios-settings-row playback-setting-row playback-setting-rate-row">
