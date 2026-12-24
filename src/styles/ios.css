@@ -243,6 +243,14 @@ html[data-cover-aspect="landscape"] .video-details-panel .ios-row-card { width:c
 }
 .ios-page.is-rank-page { --ios-content-max:1120px; }
 .ios-page.is-post-detail-page { --ios-content-max:960px; }
+/* Category 竖向滚动区被 PullToRefresh 包裹、非 .ios-page 直接子级，单独套用与「我的」页一致的水平内边距。 */
+.ios-page .ios-category-body.scroll-y {
+  width:100%; max-width:none; margin-left:0; margin-right:0;
+  padding-left:calc(var(--ios-page-inset) + var(--sal,0px));
+  padding-right:calc(var(--ios-page-inset) + var(--sar,0px));
+  padding-left:max(calc(var(--ios-page-inset) + var(--sal,0px)), calc((100% - var(--ios-content-max, 1720px)) / 2 + var(--sal,0px)));
+  padding-right:max(calc(var(--ios-page-inset) + var(--sar,0px)), calc((100% - var(--ios-content-max, 1720px)) / 2 + var(--sar,0px)));
+}
 .ios-page.ios-settings-page { --ios-content-max:1380px; }
 .ios-page>.scroll-y,
 .ios-page>.shrink-0:not(.ios-subpage-header),

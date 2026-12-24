@@ -487,7 +487,7 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
       </div>
 
       {block && (
-        <div className="shrink-0 px-4 pb-2 space-y-2">
+        <div className="shrink-0 pb-2 space-y-2">
           <p role="status" className="text-[13px] text-mut">
             {block.verification ? tr("category.previewsPausedForVerification") : block.message}
           </p>
@@ -500,7 +500,7 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
       )}
 
       <PullToRefresh scrollRef={scrollRef} enabled={isMobile} refreshing={isRefreshing} onRefresh={() => void pullRefresh()}>
-      <div ref={scrollRef} className={`flex-1 scroll-y ${isMobile ? "pb-24" : "pb-8"} pt-2`} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)}>
+      <div ref={scrollRef} className={`ios-category-body flex-1 scroll-y ${isMobile ? "pb-24" : "pb-8"} pt-2`} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)}>
         {hasShortcuts && (
           <CollectionLinks className="ios-category-links mb-6">
             {declaredShortcuts.map((sc, idx) => {
