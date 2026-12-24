@@ -252,7 +252,31 @@ export default function Feed({
   // 等播放画面就绪再提示，启动动画/协议、加载失败和其他面板不叠加教程。
   const showHoldGuide = !isDesktop && !holdGuide.seen && active && allowed
     && !!playUrl && duration > 0 && !err && !panel && !tagMenu && !controlsLocked && !shortcutsOpen;
-  const mediaActive = active && !tagMenu && !showHoldGuide && !searching && !shortcutsOpen;
+  /* 分类进入（mode="context"）的后台保活锁：切后台瞬间用导航态(top/overlayOpen)判定的 active
+     可能瞬时抖动，导致 useMediaSession 的 sessionEnabled 与 usePlaybackActivity 的
+     bgKeepAlive 掉线，进而 detach HLS worker、丢通知栏/音频焦点。这里在隐藏帧且存在可播源、
+     backgroundPlay 开启时锁定一次激活判定，回到前台立即释放。首页(home)/TV(PlayerPage) 不走此锁。*/
+  const bgHoldPlayable = Boolean(playUrl) || (kind === "video" && (capabilities.playback.hls || capabilities.playback.mp4) && curId !== undefined);
+  const [bgActiveHeld, setBgActiveHeld] = useState(false);
+  useEffect(() => {
+    if (typeof document === "undefined") return undefined;
+    if (mode !== "context") { setBgActiveHeld(false); return undefined; }
+    const sync = () => {
+      if (document.hidden) {
+        // 仅在隐藏发生时、且此刻判定为可后台播放才锁定；锁定后不随 active 抖动而解除。
+        if (active && allowed && bgHoldPlayable && prefs.backgroundPlay && !err && !tagMenu && !searching && !shortcutsOpen && !showHoldGuide) {
+          setBgActiveHeld(true);
+        }
+      } else {
+        setBgActiveHeld(false);
+      }
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, [mode, active, allowed, bgHoldPlayable, err, tagMenu, searching, shortcutsOpen, showHoldGuide, prefs.backgroundPlay]);
+  const heldActive = active || bgActiveHeld;
+  const mediaActive = heldActive && !tagMenu && !showHoldGuide && !searching && !shortcutsOpen;
 
   useEffect(() => { videoRef.current?.trace("page.active", { active, view: mode, video_id: curId, episode: curEp }); }, [active, mode, curId, curEp]);
   const meta = buildFeedMeta(kind, detail, post, currentEpisode);
@@ -330,7 +354,7 @@ export default function Feed({
   });
 
   useMediaSession({
-    active: active && allowed && (Boolean(playUrl) || (kind === "video" && canPlayMedia && curId !== undefined)) && !err && !tagMenu && !showHoldGuide && !searching && !shortcutsOpen,
+    active: heldActive && allowed && (Boolean(playUrl) || (kind === "video" && canPlayMedia && curId !== undefined)) && !err && !tagMenu && !showHoldGuide && !searching && !shortcutsOpen,
     getVideo: () => videoRef.current?.el() ?? null,
     backgroundPlay: prefs.backgroundPlay,
     autoPip: prefs.autoPip,
