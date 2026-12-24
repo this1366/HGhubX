@@ -123,6 +123,8 @@ export type PlaybackSettingsPanelProps = {
   onOpenEpisodes?: () => void;
   canSkip?: boolean;
   onSkipSeries?: () => void;
+  canFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
   onDownload?: () => void;
   downloadBusy?: boolean;
   canLines?: boolean;
@@ -145,6 +147,7 @@ export function PlaybackSettingsPanel({
   canSwipeEpisode = false, swipeEp = false, onToggleSwipe,
   canEpisodes = false, onOpenEpisodes,
   canSkip = false, onSkipSeries,
+  canFullscreen = false, onToggleFullscreen,
   onDownload, downloadBusy = false,
   onReplay,
   onOpenHandoff, onClose,
@@ -230,12 +233,16 @@ export function PlaybackSettingsPanel({
       : null;
 
   // 固定 3 列 × 4 行网格（12 格），行主序。null → 占位空格，便于后续填槽而不破坏对齐。
+  const fullscreenTile: QuickTile | null =
+    canFullscreen && onToggleFullscreen
+      ? { id: "fullscreen", hideKey: "fullscreen", label: tr("common.fullscreen"), ariaLabel: tr("common.fullscreen"), icon: <IExpand size={18} />, disabled: playbackDisabled, onClick: onToggleFullscreen }
+      : null;
   const slots: (QuickTile | null)[] = [
     episodeTile, swipeTile, replayTile,    // 第 1 行：选集 / 划切集 / 重播本集
     muteTile, commentsTile, pipTile,       // 第 2 行：取消静音 / 弹幕 / 小窗播放（预留）
     lockTile, likeTile, favoriteTile,      // 第 3 行：锁定屏幕 / 点赞 / 收藏
     downloadTile, hdTile, fitTile,          // 第 4 行：下载 / 优先高清磁贴 / 画面尺寸磁贴
-    rateTile, skipTile, null,                   // 第 5 行：倍速磁贴 / 跳过本剧磁贴 + 1 个预留槽位
+    rateTile, skipTile, fullscreenTile,                   // 第 5 行：倍速磁贴 / 跳过本剧磁贴 + 1 个预留槽位
   ];
 
   return <div className="playback-settings-sheet" data-sheet-body="">
