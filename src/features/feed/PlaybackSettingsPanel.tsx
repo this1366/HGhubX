@@ -9,6 +9,7 @@ import { tr } from "../../shared/i18n";
 import { triggerHaptic } from "../../shared/lib/haptics";
 import { usePreferences } from "../../shared/model/store";
 import type { PlaybackButton } from "../../shared/model/playbackControls";
+import { MINIMAL_HIDDEN_PLAYBACK_BUTTONS } from "../../shared/model/playbackControls";
 import type { ResolvedQualityOption } from "../playback/qualityPolicy";
 import { formatPlaybackRate } from "../playback/playbackRates";
 import { isAndroid } from "../../shared/api/api";
@@ -248,13 +249,19 @@ export function PlaybackSettingsPanel({
     onToggleBackgroundPlay
       ? { id: "backgroundPlay", hideKey: "backgroundPlay", label: tr("settings.backgroundPlay"), ariaLabel: tr("settings.backgroundPlay"), icon: <IHome size={18} />, active: backgroundPlay, toggle: true, onClick: onToggleBackgroundPlay }
       : null;
+  // 「极简画面 / 恢复画面」切换磁贴：非极简态点击应用 MINIMAL_HIDDEN 预设，极简态点击还原（与设置页原两颗按钮同逻辑）。
+  const hiddenSet = new Set(hiddenPlaybackButtons);
+  const isMinimalView = MINIMAL_HIDDEN_PLAYBACK_BUTTONS.every(id => hiddenSet.has(id))
+    && hiddenPlaybackButtons.length === MINIMAL_HIDDEN_PLAYBACK_BUTTONS.length;
+  const minimalTile: QuickTile =
+    { id: "minimalView", label: isMinimalView ? tr("settings.restoreScreenButtons") : tr("settings.minimalView"), ariaLabel: isMinimalView ? tr("settings.restoreScreenButtons") : tr("settings.minimalView"), icon: isMinimalView ? <IRefresh size={18} /> : <IEyeOff size={18} />, active: isMinimalView, toggle: true, onClick: () => { triggerHaptic("tap"); setHiddenPlaybackButtons(isMinimalView ? [] : [...MINIMAL_HIDDEN_PLAYBACK_BUTTONS]); } };
   const slots: (QuickTile | null)[] = [
     episodeTile, swipeTile, replayTile,    // 第 1 行：选集 / 划切集 / 重播本集
     muteTile, commentsTile, pipTile,       // 第 2 行：取消静音 / 弹幕 / 小窗播放（预留）
     lockTile, likeTile, favoriteTile,      // 第 3 行：锁定屏幕 / 点赞 / 收藏
     downloadTile, hdTile, fitTile,          // 第 4 行：下载 / 优先高清磁贴 / 画面尺寸磁贴
     rateTile, skipTile, fullscreenTile,                   // 第 5 行：倍速磁贴 / 跳过本剧磁贴 / 全屏磁贴
-    skipIntroOutroTile, backgroundPlayTile, null,         // 第 6 行：跳过头尾 / 后台播放 + 1 个预留槽位
+    skipIntroOutroTile, backgroundPlayTile, minimalTile,   // 第 6 行：跳过头尾 / 后台播放 / 极简画面切换
   ];
 
   return <div className="playback-settings-sheet" data-sheet-body="">

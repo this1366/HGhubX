@@ -2,7 +2,6 @@ import { useState, type ReactNode } from "react";
 import { tr } from "../../shared/i18n";
 import {
   isPlaybackButtonAlwaysVisible,
-  MINIMAL_HIDDEN_PLAYBACK_BUTTONS,
   PLAYBACK_BUTTONS,
   type PlaybackButton,
 } from "../../shared/model/playbackControls";
@@ -45,8 +44,6 @@ export default function PlaybackControlSettings({ forceOpen = false }: { forceOp
   const [open, setOpen] = useState(false);
   const expanded = open || forceOpen;
   const hidden = new Set(hiddenPlaybackButtons);
-  const isMinimalPreset = MINIMAL_HIDDEN_PLAYBACK_BUTTONS.every(id => hidden.has(id))
-    && hidden.size === MINIMAL_HIDDEN_PLAYBACK_BUTTONS.length;
 
   const setScreenVisible = (id: PlaybackButton, visible: boolean) => {
     if (isPlaybackButtonAlwaysVisible(id)) return;
@@ -90,24 +87,6 @@ export default function PlaybackControlSettings({ forceOpen = false }: { forceOp
         />
       </div>;
     })}
-    <div className="playback-control-actions">
-      <Button
-        variant="secondary"
-        className="min-h-[44px] flex-1"
-        disabled={isMinimalPreset}
-        onClick={() => setHiddenPlaybackButtons([...MINIMAL_HIDDEN_PLAYBACK_BUTTONS])}
-      >
-        {tr("settings.minimalView")}
-      </Button>
-      <Button
-        variant="secondary"
-        className="min-h-[44px] flex-1"
-        disabled={hidden.size === 0}
-        onClick={() => setHiddenPlaybackButtons([])}
-      >
-        {tr("settings.restoreScreenButtons")}
-      </Button>
-      </div>
     </div>
   </div>;
 }
