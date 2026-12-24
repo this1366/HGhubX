@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Button, SegmentedControl, Surface } from "../../shared/ui/ios/controls";
 import { Toggle } from "../../shared/ui/ui";
 import {
-  IBoltF, IClock, IClose, IComment, IExpand, IHeart, IHeartF,
+  IBoltF, IClock, IClose, IComment, IExpand, IFilm, IHeart, IHeartF,
   IList, ILockF, IRefresh, IStar, IStarF, IVertSwap, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
@@ -104,6 +104,11 @@ export function PlaybackSettingsPanel({
       : null;
   // 小窗播放（画中画）：当前分支未接入，固定保留可扩展占位；未来传入 onTogglePip 即可填充此槽。
   const pipTile: QuickTile | null = null;
+  // 优先高清/标清磁贴：复用静音磁贴同样的 toggle 样式与网格对齐，
+  // 开=“优先高清” + is-on 高亮底，关=“标清” + 常态底。preferHevc 仍驱动同一路径、行为不变。
+  const hdTile: QuickTile | null = hasMedia
+    ? { id: "preferHd", label: preferHevc ? tr("feed.preferHd") : tr("feed.sd"), icon: <IFilm size={18} />, active: preferHevc, toggle: true, onClick: () => { triggerHaptic("tap"); onPreferHevc(!preferHevc); } }
+    : null;
   const lockTile: QuickTile | null =
     hasMedia && !playbackDisabled && onLock
       ? { id: "lockControls", label: tr("feed.lockScreen"), icon: <ILockF size={18} />, onClick: onLock }
@@ -139,7 +144,7 @@ export function PlaybackSettingsPanel({
     episodeTile, swipeTile, replayTile,    // 第 1 行：选集 / 划切集 / 重播本集
     muteTile, commentsTile, pipTile,       // 第 2 行：取消静音 / 弹幕 / 小窗播放（预留）
     lockTile, likeTile, favoriteTile,      // 第 3 行：锁定屏幕 / 点赞 / 收藏
-    downloadTile, null, null,              // 第 4 行：下载 + 2 个预留槽位
+    downloadTile, hdTile, null,            // 第 4 行：下载 / 优先高清磁贴 + 1 个预留槽位
   ];
 
   return <div className="playback-settings-sheet" data-sheet-body="">
@@ -204,14 +209,6 @@ export function PlaybackSettingsPanel({
               </div>
             </div>
           )}
-          <div className="ios-settings-row playback-setting-row">
-            <span className="ios-setting-icon"><IBoltF size={16} /></span>
-            <div className="playback-setting-copy flex-1 min-w-0">
-              <div className="playback-setting-title text-[14px] text-on">{tr("feed.preferHd")}</div>
-              <div className="playback-setting-desc text-[12px] text-mut">{tr("feed.preferHdWhenEnabledDefaultTo")}</div>
-            </div>
-            <Toggle desktop on={preferHevc} onChange={onPreferHevc} label={tr("feed.preferHd")} />
-          </div>
           {showPortraitFit && (
             <div className="ios-settings-row playback-setting-row playback-setting-fit-row">
               <span className="ios-setting-icon"><IExpand size={16} /></span>

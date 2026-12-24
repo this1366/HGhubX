@@ -1082,7 +1082,6 @@
     "feed.playbackUnavailable2": "การเล่นไม่พร้อมใช้งาน",
     "feed.postComment": "ส่งความคิดเห็น",
     "feed.preferHd": "ใช้ความคมชัด HD เป็นหลัก",
-    "feed.preferHdWhenEnabledDefaultTo": "เมื่อเปิดใช้งาน จะเลือก HD เป็นค่าเริ่มต้น เมื่อปิดจะเลือก SD",
     "feed.previous": "ก่อนหน้า",
     "feed.previous2": "ก่อนหน้า ↑",
     "feed.previousNext": "ก่อนหน้า / ถัดไป",
