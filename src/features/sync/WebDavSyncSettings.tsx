@@ -268,6 +268,8 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
     : autoSyncState === "backoff" ? tr("webdav.autoSyncBackoff")
     : tr("webdav.autoSyncOn");
 
+  // 证书行仅隐藏 UI：底层 allowInvalidCerts 的读写与持久化（save/buildConfig/readPublicConfig）全部保留。
+  const showCertRow = false as boolean;
   return (
     <div
       className="diag-sync-panel"
@@ -426,6 +428,7 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
             </span>
             <Toggle desktop on={autoSync} disabled={disabled} label={tr("webdav.autoSyncTitle")} onChange={toggleAutoSync} />
           </div>
+          {showCertRow && (
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 16, padding: "12px 14px" }}>
             <span style={{ minWidth: 0 }}>
               <span className="text-[13px] text-on" style={{ display: "block" }}>{tr("webdav.allowInvalidCerts")}</span>
@@ -433,6 +436,7 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
             </span>
             <Toggle desktop on={allowInvalid} disabled={disabled} label={tr("webdav.allowInvalidCerts")} onChange={setAllowInvalid} />
           </div>
+          )}
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, background: "var(--md-sys-color-surface-container-high, var(--p-s2))", borderRadius: 16, padding: "12px 14px" }}>
             <span style={{ minWidth: 0 }}>
               <span className="text-[13px] text-on" style={{ display: "block" }}>{tr("webdav.syncHistory")}</span>

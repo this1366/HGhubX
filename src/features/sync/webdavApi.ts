@@ -72,6 +72,9 @@ export type WebDavPrefsBlob = {
 // ---- 非敏感配置存 localStorage；账号/密码存 Android Keystore ----
 const CFG_KEY = "hghubx_webdav_cfg_v1";
 const SECRET_NS = "webdav";
+// 启动页/未配置时的 WebDAV 默认值（仅空值/未配置兑底，不覆盖已保存的非空配置）。
+const DEFAULT_BASE_URL = "http://127.0.0.1:5244/dav/移动云盘";
+const DEFAULT_CRED = "admin";
 
 export type WebDavPublicConfig = {
   baseUrl: string;
@@ -90,7 +93,7 @@ export function readPublicConfig(): WebDavPublicConfig {
     const raw = localStorage.getItem(CFG_KEY);
     const p = raw ? (JSON.parse(raw) as Partial<WebDavPublicConfig>) : {};
     return {
-      baseUrl: typeof p.baseUrl === "string" ? p.baseUrl : "",
+      baseUrl: typeof p.baseUrl === "string" && p.baseUrl.trim() ? p.baseUrl.trim() : DEFAULT_BASE_URL,
       remoteDir: typeof p.remoteDir === "string" && p.remoteDir.trim() ? p.remoteDir.trim() : "HGhubZ",
       allowInvalidCerts: typeof p.allowInvalidCerts === "boolean" ? p.allowInvalidCerts : true,
       autoSync: typeof p.autoSync === "boolean" ? p.autoSync : false,
@@ -99,7 +102,7 @@ export function readPublicConfig(): WebDavPublicConfig {
       lastResult: typeof p.lastResult === "string" ? p.lastResult : "",
     };
   } catch {
-    return { baseUrl: "", remoteDir: "HGhubZ", allowInvalidCerts: true, autoSync: false, syncHistory: true, lastSyncAt: 0, lastResult: "" };
+    return { baseUrl: DEFAULT_BASE_URL, remoteDir: "HGhubZ", allowInvalidCerts: true, autoSync: false, syncHistory: true, lastSyncAt: 0, lastResult: "" };
   }
 }
 
@@ -144,11 +147,11 @@ export function secureSaveCredentials(username: string, password: string): boole
 
 export function secureLoadCredentials(): { username: string; password: string } {
   const b = secretBridge();
-  if (!b || typeof b.secretGet !== "function") return { username: "", password: "" };
+  if (!b || typeof b.secretGet !== "function") return { username: DEFAULT_CRED, password: DEFAULT_CRED };
   try {
-    return { username: b.secretGet(SECRET_NS, "u") || "", password: b.secretGet(SECRET_NS, "p") || "" };
+    return { username: b.secretGet(SECRET_NS, "u") || DEFAULT_CRED, password: b.secretGet(SECRET_NS, "p") || DEFAULT_CRED };
   } catch {
-    return { username: "", password: "" };
+    return { username: DEFAULT_CRED, password: DEFAULT_CRED };
   }
 }
 

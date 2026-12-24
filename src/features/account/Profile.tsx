@@ -4,7 +4,7 @@ import { lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffe
 import { createPortal } from "react-dom";
 import { api, fmt, fmtTime, isAndroid, isMobile } from "../../shared/api/api";
 import { readPublicConfig } from "../sync/webdavApi";
-import { uploadNow } from "../sync/webdavSync";
+import { restoreNow, uploadNow } from "../sync/webdavSync";
 import type { Detail, Post } from "../../shared/api/types";
 import {
   detailEpisodeCount, favoriteWatchState, filterFavoriteVideoIds, formatWatchProgress, resolveResumeTarget,
@@ -50,6 +50,7 @@ import { OfflinePanel } from "../offline/OfflinePanel";
 import { triggerHaptic } from "../../shared/lib/haptics";
 import { getFullscreenElement } from "../../shared/lib/fullscreen";
 import { useTabSwipe } from "../../shared/ui/hooks/useTabSwipe";
+import { useLongPress } from "../../shared/ui/hooks/useLongPress";
 import { registerOverlayBack } from "../../shared/lib/back";
 
 const TvQrSyncModal = lazy(() => import("../settings/TvQrSyncModal"));
@@ -132,6 +133,32 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       toast(String((e as Error)?.message || e) || tr("webdav.uploadFail"), "info", "webdav");
     } finally { setWebdavBusy(false); }
   }, [webdavBusy, toast]);
+  // 长按顶栏上传按钮：触发与设置页“立即恢复”同源的 restoreNow 流程（含确认/防重入/结果提示），短按仍为上传。
+  const doQuickRestore = useCallback(async () => {
+    if (webdavBusy) return;
+    if (!window.confirm(tr("webdav.restoreConfirm"))) return;
+    setWebdavBusy(true);
+    try {
+      const cfg = readPublicConfig();
+      if (!cfg.baseUrl.trim()) { toast(tr("webdav.noUrl"), "info", "webdav"); return; }
+      toast(tr("webdav.restoring"), "info", "webdav");
+      const r = await restoreNow({ baseUrl: cfg.baseUrl, remoteDir: cfg.remoteDir, allowInvalidCerts: cfg.allowInvalidCerts !== false });
+      const label = r.ok
+        ? tr("webdav.restoreDone")
+        : r.message === "webdav.busy" ? tr("webdav.busy")
+          : r.message === "webdav.noUrl" ? tr("webdav.noUrl")
+            : r.message === "webdav.secureUnavailable" ? tr("webdav.secureUnavailable")
+              : (r.message || "").includes("401") ? tr("webdav.errUnauthorized")
+                : (r.message || "").includes("403") ? tr("webdav.errForbidden")
+                  : (r.message || "").includes("429") ? tr("webdav.errRateLimit")
+                    : tr("webdav.restoreFail");
+      toast(label, r.ok ? "ok" : "info", "webdav");
+      if (r.ok) { window.dispatchEvent(new Event("hg:webdav-synced")); refreshSourceState?.(); }
+    } catch (e) {
+      toast(String((e as Error)?.message || e) || tr("webdav.restoreFail"), "info", "webdav");
+    } finally { setWebdavBusy(false); }
+  }, [webdavBusy, toast, refreshSourceState]);
+  const uploadLongPress = useLongPress({ enabled: isAndroid, onLongPress: () => { void doQuickRestore(); } });
   const [favKind, setFavKind] = useState<"video" | "post">("video");
   const [favFilter, setFavFilter] = useState<FavoriteWatchFilter>("all");
   const [favSeriesFilter, setFavSeriesFilter] = useState<FavoriteSeriesFilter>("all");
@@ -2000,10 +2027,12 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
             <ActiveSourcePill className="ios-profile-source-pill" />
             <div className="ios-profile-heading-actions">
               {isAndroid && (
-                <Button onClick={() => void doQuickUpload()} aria-label={tr("webdav.uploadNow")} title={tr("webdav.uploadNow")}
-                  className="ios-icon-button ios-profile-heading-icon" disabled={webdavBusy}>
-                  <IUpload size={18} strokeWidth={1.8} className={webdavBusy ? "animate-spin" : undefined} />
-                </Button>
+                <span style={{ display: "inline-flex" }} {...uploadLongPress.bind}>
+                  <Button onClick={() => { if (uploadLongPress.consumeSuppressedClick()) return; void doQuickUpload(); }} aria-label={tr("webdav.uploadNow")} title={tr("webdav.uploadNow")}
+                    className="ios-icon-button ios-profile-heading-icon" disabled={webdavBusy}>
+                    <IUpload size={18} strokeWidth={1.8} className={webdavBusy ? "animate-spin" : undefined} />
+                  </Button>
+                </span>
               )}
               <Button onClick={() => setScanOpen(true)} aria-label={tr("account.scanQr")}
                 className="ios-icon-button ios-profile-heading-icon">
