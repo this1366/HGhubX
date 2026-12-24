@@ -701,7 +701,6 @@ export function useFeedViewport({
       else if (curId !== undefined) {
         setEpMap((m) => ({ ...m, [curId]: step.ep }));
         setPanel(null);
-        toast?.(tr("feed.ep2", step.ep, ` / ${totalEpisodes}`), "info", "playback-hint");
       }
       return;
     }
@@ -715,7 +714,6 @@ export function useFeedViewport({
       if (result) {
         setEpMap((m) => ({ ...m, [curId]: result.target }));
         setPanel(null);
-        toast?.(tr("feed.ep2", result.target, totalEpisodes ? ` / ${totalEpisodes}` : ""), "info", "playback-hint");
         return;
       }
     }
@@ -725,7 +723,6 @@ export function useFeedViewport({
       if (want) {
         setEpMap((m) => ({ ...m, [curId]: want }));
         setPanel(null);
-        toast?.(tr("feed.ep2", want, totalEpisodes ? ` / ${totalEpisodes}` : ""), "info", "playback-hint");
         return;
       }
     }

@@ -225,7 +225,6 @@ export function useFeedTouchGestures({
       if (result) {
         const want = result.target;
         setEpMap((m) => ({ ...m, [curId]: want }));
-        episodeToast(tr("feed.ep2", want, total ? ` / ${total}` : ""));
         triggerHaptic("tick");
         return true;
       }
@@ -235,7 +234,6 @@ export function useFeedTouchGestures({
     if (swipeEp && kind === "video" && want) {
       if (dragged) settleDrag?.(0);
       setEpMap((m) => ({ ...m, [curId]: want }));
-      episodeToast(tr("feed.ep2", want, total ? ` / ${total}` : ""));
       triggerHaptic("tick");
       return true;
     }

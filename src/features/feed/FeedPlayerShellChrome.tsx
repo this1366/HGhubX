@@ -499,7 +499,6 @@ export function FeedPlayerShellChrome({
             {landscapeStage && kind === "video" && capabilities.detail.episodes && episodes.length > 1 && nextEpisode && !playbackDisabled && (
               <Button onClick={() => {
                 pickEp(nextEpisode.ep_num);
-                toast(tr("feed.ep2", nextEpisode.ep_num, ` / ${episodes.length}`), "info", "playback-hint");
               }} aria-label={tr("feed.nextEpisode")} title={tr("feed.nextEpisode")}
                 className="mobile-fs-btn mobile-fs-next hg-chip shrink-0 w-9 h-9 rounded-full flex items-center justify-center pressable">
                 <INext size={16} />
