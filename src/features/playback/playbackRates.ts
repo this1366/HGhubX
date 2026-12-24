@@ -10,7 +10,8 @@ export function formatPlaybackRate(value: number): string {
   return String(value);
 }
 
-export const QUICK_CYCLE_RATES = [1, 1.25, 1.5, 2, 3] as const;
+// 快捷循环倍率列表（首页右上角/全屏倍速、投送等共用）：补齐 0.5x 与 0.75x，升序保证 nextQuickRate 可逐档循环命中。
+export const QUICK_CYCLE_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
 
 /** Step playback speed along the canonical rate scale, clamping at both ends. */
 export function stepPlaybackRate(current: number, dir: -1 | 1): number {

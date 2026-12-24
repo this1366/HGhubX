@@ -280,11 +280,6 @@ const FeedItemChrome = memo(function FeedItemChrome({
               sourceId={activeSource.id} title={meta.title || title} cover={meta.cover || ""}
               preferredQualityId={null} />
           )}
-          {kind === "video" && canSkip && (
-            <Button onClick={skipSeries} className="mobile-action-skip flex flex-col items-center gap-1 pressable" aria-label={tr("feed.skipSeries")}>
-              <INext size={26} className="hg-ink hg-ov-shadow" />
-            </Button>
-          )}
         </div>
       )}
 
@@ -389,16 +384,6 @@ const FeedItemChrome = memo(function FeedItemChrome({
           {!clean && (
             <div className={`mobile-video-meta-copy relative pb-1 flex items-center gap-2 transition-opacity duration-150 ${scrubbing ? "opacity-35" : ""}`}>
               <div className="flex-1 min-w-0">
-                {!!meta.author && (canOpenAuthor ? (
-                  <div className="min-w-0">
-                    <Button type="button" onClick={handleOpenAuthor} aria-label={tr("account.openSProfile", meta.author)}
-                      className="mobile-video-author mobile-video-author-btn pressable">
-                      <span className="truncate">@{meta.author}</span>
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="mobile-video-author truncate">@{meta.author}</div>
-                ))}
                 <p className="text-[15px] font-semibold leading-snug hg-ink-2 hg-ov-shadow-strong clamp-2">{meta.episodeTitle || meta.title}</p>
                 {kind === "video" && (capabilities.detail.episodes ? (
                   <div className="min-w-0">
@@ -468,6 +453,7 @@ const FeedItemChrome = memo(function FeedItemChrome({
                 className={`mobile-playback-quick ${swipeEp ? "is-on" : ""} ${playbackDisabled ? "opacity-40 cursor-not-allowed" : ""}`}>
                 <IVertSwap size={18} />
               </Button>}
+              {kind === "video" && canSkip && <Button disabled={playbackDisabled} onClick={skipSeries} aria-label={tr("feed.skipSeries")} className={`mobile-playback-fullscreen ${playbackDisabled ? "opacity-40 cursor-not-allowed" : ""}`}><INext size={19} /></Button>}
               {!isHidden("fullscreen") && <Button disabled={playbackDisabled} aria-label={tr("common.fullscreen")} onClick={() => enterFs(landscapeVideo)} className={`mobile-playback-fullscreen ${playbackDisabled ? "opacity-40 cursor-not-allowed" : ""}`}><IExpand size={19} /></Button>}
             </div>}
           </div>
