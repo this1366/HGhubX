@@ -37,7 +37,6 @@ import { isBalanceVolumeSupported } from "../playback/balanceVolume";
 import { isNativePipSupported } from "../playback/nativePip";
 import { PictureEnhanceSetting } from "../playback/PictureEnhanceSetting";
 import IdleControlsSetting from "./IdleControlsSetting";
-import PlaybackControlSettings from "./PlaybackControlSettings";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { IBack, IBoltF, IBroom, IChevR, ICompress, IDesignSpec, IFileText, IFilm, IFilter, IGlobe, IHeadphones, IHome, IHistory, IInfo, ILayers, ILink, ILockF, IMoon, IPalette, IPip, IRefresh, ISearch, IShare, ISpark, ISun, ISwatchBook, IVol, IVolMute } from "../../shared/ui/icons";
 import { formatLocaleOptionSummary, getLocaleMeta, N_, setLocale, tr, trDynamic, useLocale } from "../../shared/i18n";
@@ -780,7 +779,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                 <Toggle desktop label={tr("settings.autoLineSelection")} on={autoLineOn} onChange={handleToggleAutoLine} />
               </div>
             )}
-            {isMobile && <PlaybackControlSettings forceOpen={matchesPlaybackControlSearch(normalizedSearch)} />}
             <div className="ios-settings-row">
               <span className="ios-setting-icon"><IVolMute size={16} /></span>
               <div className="flex-1 min-w-0">
