@@ -62,11 +62,8 @@ export default function PlaybackControlSettings({ forceOpen = false }: { forceOp
       <IChevR size={15} aria-hidden="true" className="text-mut ios-settings-chevron" />
     </Button>
     <div className="playback-control-panel" hidden={!expanded}>
-    <div className="playback-control-heading space-y-0.5">
-      <div className="text-[13px] font-medium text-mut">{tr("settings.onScreenButtons")}</div>
-      <p className="text-[12px] text-dim leading-snug">{tr("settings.hiddenButtonsAvailableInMore")}</p>
-    </div>
-    {PLAYBACK_BUTTONS.filter(b => b.id === "settings").map(button => {
+    {/* 「播放控件」内全部开关与常驻「更多」均已迁移至首页「播放设置」磁贴长按显隐；此处仅过滤为空、不再渲染重复行与说明（map 体保留以维持既有 i18n 引用）。 */}
+    {PLAYBACK_BUTTONS.filter(() => false).map(button => {
       const locked = isPlaybackButtonAlwaysVisible(button.id);
       const visible = locked || !hidden.has(button.id);
       return <div className="ios-settings-row playback-control-setting" key={button.id} data-playback-control-id={button.id}>

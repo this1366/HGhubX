@@ -1760,7 +1760,6 @@
     "settings.uiStyleMd3": "Material 3",
     "settings.ungrouped": "未分組",
     "settings.unlimited": "無上限",
-    "settings.useHevcWhenAvailableAndAutomatically": "可用時優先播放高畫質，異常時自動切回標準畫質",
     "settings.usingOf": "目前佔用 {0} / {1}",
     "settings.usingUnlimited": "目前佔用 {0} · 無上限",
     "settings.versionPlatformActiveLineAndPlayback": "版本、平臺、當前線路和播放失敗原因始終記錄；開關只額外記錄拖動與緩衝細節",

@@ -1760,7 +1760,6 @@
     "settings.uiStyleMd3": "Material 3",
     "settings.ungrouped": "Ungrouped",
     "settings.unlimited": "Unlimited",
-    "settings.useHevcWhenAvailableAndAutomatically": "Prefer high-definition streams when available, falling back automatically on error",
     "settings.usingOf": "Using {0} of {1}",
     "settings.usingUnlimited": "Using {0} · Unlimited",
     "settings.versionPlatformActiveLineAndPlayback": "Version, platform, active line, and playback errors are always logged; enabling this adds scrub and buffer details",

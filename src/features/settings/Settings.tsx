@@ -791,14 +791,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               <Toggle desktop on={muteOnStartup} onChange={setMuteOnStartup} label={tr("settings.muteOnStartup")} />
             </div>
             <div className="ios-settings-row">
-              <span className="ios-setting-icon"><IBoltF size={16} /></span>
-              <div className="flex-1 min-w-0">
-                <div className="text-[14px] text-on">{tr("feed.preferHd")}</div>
-                <div className="text-[12px] text-mut">{tr("settings.useHevcWhenAvailableAndAutomatically")}</div>
-              </div>
-              <Toggle desktop on={preferHevc} onChange={setPreferHevc} label={tr("feed.preferHd")} />
-            </div>
-            <div className="ios-settings-row">
               <span className="ios-setting-icon"><IHeadphones size={16} /></span>
               <div className="flex-1 min-w-0">
                 <div className="text-[14px] text-on">{tr("settings.backgroundPlay")}</div>
