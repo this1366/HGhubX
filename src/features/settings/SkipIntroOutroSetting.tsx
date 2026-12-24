@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type CSSProperties } from "react";
 import { IChevR, IClock } from "../../shared/ui/icons";
 import { Button, Input } from "../../shared/ui/ios/controls";
-import { Sheet } from "../../shared/ui/ui";
+import { Modal } from "../../shared/ui/ui";
 import { tr } from "../../shared/i18n";
 import { isAndroid } from "../../shared/api/api";
 import { usePreferences } from "../../shared/model/store";
@@ -93,9 +93,9 @@ export default function SkipIntroOutroSetting() {
       </Button>
 
       {open && (
-        <Sheet open={open} onClose={() => setOpen(false)} label={tr("settings.skipIntroOutro")} className="ios-skip-sheet">
+        <Modal open={open} onClose={() => setOpen(false)} label={tr("settings.skipIntroOutro")} className="ios-skip-sheet" width={360}>
           <div
-            className="ios-skip-sheet-head flex items-center justify-between gap-3 p-4"
+            className="ios-skip-sheet-head flex items-center justify-between gap-3 p-3.5"
             style={isAndroid ? undefined : { borderBottom: "1px solid var(--ios-edge)" }}
           >
             <h2 className="m-0 text-[18px] font-bold leading-[1.35] text-on">{tr("settings.skipIntroOutro")}</h2>
@@ -111,7 +111,7 @@ export default function SkipIntroOutroSetting() {
               {tr("settings.reset")}
             </Button>
           </div>
-          <div className="ios-skip-sheet-body flex flex-col gap-5 p-4">
+          <div className="ios-skip-sheet-body flex flex-col gap-4 p-3.5">
             <SkipSliderRow
               id={introId}
               label={tr("settings.skipIntro")}
@@ -125,7 +125,7 @@ export default function SkipIntroOutroSetting() {
               onChange={setDraftOutro}
             />
           </div>
-          <div className="ios-skip-sheet-foot flex gap-3 p-4">
+          <div className="ios-skip-sheet-foot flex gap-3 p-3.5">
             <Button variant="secondary" onClick={() => setOpen(false)} className="ios-skip-cancel flex-1">
               {tr("common.cancel")}
             </Button>
@@ -133,7 +133,7 @@ export default function SkipIntroOutroSetting() {
               {tr("common.save")}
             </Button>
           </div>
-        </Sheet>
+        </Modal>
       )}
     </>
   );
