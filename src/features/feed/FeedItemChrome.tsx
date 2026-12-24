@@ -216,19 +216,12 @@ const FeedItemChrome = memo(function FeedItemChrome({
               }}>
               <div className="flex items-center gap-2 flex-1 min-w-0 pointer-events-none">
                 <Button onClick={onBack} aria-label={tr("common.back")} className="hg-chip w-10 h-10 rounded-full flex items-center justify-center pressable elev-1 pointer-events-auto shrink-0"><IBack size={20} /></Button>
-                <span className="text-[15px] font-semibold hg-ink hg-ov-shadow truncate">{title}</span>
               </div>
               {topTools}
             </div>
           </>
         )
       ) : null}
-      {!fs && !clean && !isDesktop && mode === "context" && (
-        <span className="mobile-idle-chrome feed-position-pill absolute z-20 px-2.5 py-1 rounded-full hg-chip text-[12px] font-semibold tabular-nums"
-          style={{ top: "calc(var(--sat, 0px) + 56px)", left: "calc(var(--sal, 0px) + 12px)", color: "rgba(255,255,255,.94)" }}>
-          {index + 1} / {effectiveLength}
-        </span>
-      )}
       {/* Non-fullscreen clean mode keeps the floating side lock; fullscreen lock lives in FeedMobileTopTools. */}
       {showCleanLock && (
         <Button aria-label={tr("feed.lockScreen")} title={tr("feed.lockScreen")} onClick={handleCleanLockClick}

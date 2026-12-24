@@ -24,7 +24,7 @@ import { ScrubTimePill, type ScrubPreviewStore } from "./scrubPreviewStore";
 import type { MobileGestureCue } from "./mobileHold";
 import MobileGestureFeedback from "./MobileGestureFeedback";
 import {
-  IBack, IClose, ICompress, IGlobe, IList, ILockF, IMore, IMoreV, INext, IPauseF, IPlayF, ISearch, IVol, IVolMute,
+  IBack, IClose, ICompress, IGlobe, IList, ILockF, IMore, IMoreV, INext, IPauseF, IPlayF, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { triggerHaptic } from "../../shared/lib/haptics";
@@ -878,9 +878,6 @@ export function FeedMobileTopTools({
           ? "calc(max(var(--sab, 0px), var(--native-sab, 0px), env(safe-area-inset-bottom, 0px)) + 12px)"
           : "calc(max(var(--sar, 0px), var(--native-sar, 0px), env(safe-area-inset-right, 0px)) + 12px)",
       }}>
-      {onSearch && !fs && <Button type="button" aria-label={searchLabel ?? tr("common.search")} onClick={onSearch} className="feed-context-search pressable">
-        <ISearch size={14} /><span>{searchLabel ?? tr("common.search")}</span>
-      </Button>}
       {qualityText && !isHidden("preferHd") && (hasDynamicQualities ? (
         isLegacyTwoQuality ? (
           <Button type="button"
