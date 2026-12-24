@@ -4,7 +4,7 @@ import { lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffe
 import { createPortal } from "react-dom";
 import { api, fmt, fmtTime, isAndroid, isMobile } from "../../shared/api/api";
 import { readPublicConfig } from "../sync/webdavApi";
-import { restoreNow, uploadNow } from "../sync/webdavSync";
+import { runWebdavRestore, uploadNow } from "../sync/webdavSync";
 import type { Detail, Post } from "../../shared/api/types";
 import {
   detailEpisodeCount, favoriteWatchState, filterFavoriteVideoIds, formatWatchProgress, resolveResumeTarget,
@@ -96,7 +96,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     user, setLoginOpen, logout, favs, favSet, postFavs, favEpCounts,
     seedFavoriteEpisodes, ackFavoriteEpisodes, setCollected,
     clearHistory, removeHistory, removeSourceLibraryEntries, accountSync, syncAccount, accountGeneration,
-    accountScope, exportSourceLibraries,
+    accountScope, exportSourceLibraries, mergePeerLibraries, mergePeerLibrary,
   } = useAccount();
   const { push, setTab: setAppTab, activateSourceAndPush } = useNavigationActions();
   const { lineEpoch, capabilities, accountFeatures, activeSource, sourceStateStatus, sourceState, refreshSourceState } = useSourceState();
@@ -133,31 +133,40 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       toast(String((e as Error)?.message || e) || tr("webdav.uploadFail"), "info", "webdav");
     } finally { setWebdavBusy(false); }
   }, [webdavBusy, toast]);
-  // 长按顶栏上传按钮：触发与设置页“立即恢复”同源的 restoreNow 流程（含确认/防重入/结果提示），短按仍为上传。
+  // 长按顶栏上传按钮：直接执行 WebDAV 恢复（与设置页「立即恢复」共用 runWebdavRestore 入口），无确认弹窗；短按仍为上传。
   const doQuickRestore = useCallback(async () => {
     if (webdavBusy) return;
-    if (!window.confirm(tr("webdav.restoreConfirm"))) return;
     setWebdavBusy(true);
     try {
       const cfg = readPublicConfig();
       if (!cfg.baseUrl.trim()) { toast(tr("webdav.noUrl"), "info", "webdav"); return; }
       toast(tr("webdav.restoring"), "info", "webdav");
-      const r = await restoreNow({ baseUrl: cfg.baseUrl, remoteDir: cfg.remoteDir, allowInvalidCerts: cfg.allowInvalidCerts !== false });
-      const label = r.ok
-        ? tr("webdav.restoreDone")
-        : r.message === "webdav.busy" ? tr("webdav.busy")
-          : r.message === "webdav.noUrl" ? tr("webdav.noUrl")
-            : r.message === "webdav.secureUnavailable" ? tr("webdav.secureUnavailable")
-              : (r.message || "").includes("401") ? tr("webdav.errUnauthorized")
-                : (r.message || "").includes("403") ? tr("webdav.errForbidden")
-                  : (r.message || "").includes("429") ? tr("webdav.errRateLimit")
-                    : tr("webdav.restoreFail");
-      toast(label, r.ok ? "ok" : "info", "webdav");
-      if (r.ok) { window.dispatchEvent(new Event("hg:webdav-synced")); refreshSourceState?.(); }
+      const installedIds = sourceState && sourceState !== "unsupported" ? sourceState.sources.map((s) => s.id) : undefined;
+      const { ok, label } = await runWebdavRestore({
+        baseUrl: cfg.baseUrl,
+        remoteDir: cfg.remoteDir,
+        allowInvalidCerts: cfg.allowInvalidCerts !== false,
+        applyFavorites: (buckets) => {
+          try {
+            mergePeerLibraries(buckets, installedIds, undefined);
+          } catch {
+            /* 刷新失败不阻断（磁盘已写入全量合并） */
+          }
+        },
+        applyActive: (b) => {
+          try {
+            mergePeerLibrary(b);
+          } catch {
+            /* 同上 */
+          }
+        },
+      });
+      toast(label, ok ? "ok" : "info", "webdav");
+      if (ok) refreshSourceState?.();
     } catch (e) {
       toast(String((e as Error)?.message || e) || tr("webdav.restoreFail"), "info", "webdav");
     } finally { setWebdavBusy(false); }
-  }, [webdavBusy, toast, refreshSourceState]);
+  }, [webdavBusy, toast, refreshSourceState, sourceState, mergePeerLibraries, mergePeerLibrary]);
   const uploadLongPress = useLongPress({ enabled: isAndroid, onLongPress: () => { void doQuickRestore(); } });
   const [favKind, setFavKind] = useState<"video" | "post">("video");
   const [favFilter, setFavFilter] = useState<FavoriteWatchFilter>("all");

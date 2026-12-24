@@ -2479,7 +2479,6 @@
     "webdav.catCookies": "Cookies",
     "webdav.catGroups": "Source groups",
     "webdav.restoreNow": "Restore",
-    "webdav.restoreConfirm": "Restore from WebDAV and overwrite local data?",
     "webdav.restoring": "Restoring…",
     "webdav.restoreDone": "Restored and merged",
     "webdav.restoreFail": "Restore failed",

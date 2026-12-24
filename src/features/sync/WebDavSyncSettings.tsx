@@ -14,7 +14,7 @@ import {
   webdavTest,
   writePublicConfig,
 } from "./webdavApi";
-import { restoreNow, uploadNow } from "./webdavSync";
+import { runWebdavRestore, uploadNow } from "./webdavSync";
 import { ensureAutoSyncStarted, type AutoSyncState } from "./webdavAutoSync";
 
 export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { defaultExpanded?: boolean; forceOpen?: boolean } = {}) {
@@ -193,7 +193,7 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
     try {
       const installedIds =
         sourceState && sourceState !== "unsupported" ? sourceState.sources.map((s) => s.id) : undefined;
-      const r = await restoreNow({
+      const { ok, label } = await runWebdavRestore({
         ...applyCurrentDraft(),
         applyFavorites: (buckets) => {
           try {
@@ -214,20 +214,7 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
       // 恢复可能导入了新源/启用了默认源 → 刷新顶栏视频源胶囊与“已安装”状态。
       refreshSourceState();
       refreshStatus();
-      const label = r.ok
-        ? tr("webdav.restoreDone") + (r.detail?.groupCount != null ? ` · ${tr("webdav.catGroups")} ${r.detail.groupCount}` : "")
-        : r.message === "webdav.busy"
-          ? tr("webdav.busy")
-          : r.message === "webdav.noUrl"
-            ? tr("webdav.noUrl")
-            : (r.message || "").includes("401")
-              ? tr("webdav.errUnauthorized")
-              : (r.message || "").includes("403")
-                ? tr("webdav.errForbidden")
-                : (r.message || "").includes("429")
-                  ? tr("webdav.errRateLimit")
-                  : tr("webdav.restoreFail");
-      notify(label, r.ok);
+      notify(label, ok);
     } finally {
       setBusy("");
     }

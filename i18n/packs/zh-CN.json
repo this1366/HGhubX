@@ -2479,7 +2479,6 @@
     "webdav.catCookies": "Cookie",
     "webdav.catGroups": "电视源分组",
     "webdav.restoreNow": "立即恢复",
-    "webdav.restoreConfirm": "确定要从 WebDAV 恢复并覆盖本地数据吗？",
     "webdav.restoring": "恢复中…",
     "webdav.restoreDone": "已恢复并合并",
     "webdav.restoreFail": "恢复失败",

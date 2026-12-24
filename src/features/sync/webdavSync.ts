@@ -4,6 +4,7 @@
 import { STORAGE_KEYS, readWebdavPayloadHash, writeWebdavPayloadHash, readWebdavCatHashes, writeWebdavCatHashes } from "../../shared/storage/storage";
 import { api, logLine } from "../../shared/api/api";
 import type { PeerLibraryMergeInput } from "../../shared/model/accountData";
+import { tr } from "../../shared/i18n";
 import {
   buildConfig,
   readPublicConfig,
@@ -795,3 +796,28 @@ export async function restoreNow(input: {
 }
 
 export { readPublicConfig };
+
+/** 统一 WebDAV 恢复提示文案（设置页「立即恢复」与「我的」顶栏长按恢复共用）。 */
+export function webdavRestoreLabel(r: SyncOutcome): string {
+  return r.ok
+    ? tr("webdav.restoreDone") + (r.detail?.groupCount != null ? ` · ${tr("webdav.catGroups")} ${r.detail.groupCount}` : "")
+    : r.message === "webdav.busy"
+      ? tr("webdav.busy")
+      : r.message === "webdav.noUrl"
+        ? tr("webdav.noUrl")
+        : r.message === "webdav.secureUnavailable"
+          ? tr("webdav.secureUnavailable")
+          : (r.message || "").includes("401")
+            ? tr("webdav.errUnauthorized")
+            : (r.message || "").includes("403")
+              ? tr("webdav.errForbidden")
+              : (r.message || "").includes("429")
+                ? tr("webdav.errRateLimit")
+                : tr("webdav.restoreFail");
+}
+
+/** 统一恢复入口：复用 restoreNow（acquire 防重入 + 就地合并 + 历史刷新）并产出与设置页一致的提示。 */
+export async function runWebdavRestore(input: Parameters<typeof restoreNow>[0]): Promise<{ ok: boolean; label: string }> {
+  const r = await restoreNow(input);
+  return { ok: r.ok, label: webdavRestoreLabel(r) };
+}
