@@ -104,11 +104,11 @@ button.feed-current-quality::after { content:""; position:absolute; inset:-4px; 
 .feed-current-quality.is-hd { border-color:rgb(255 255 255 / .42); }
 .feed-current-quality.is-open { background:rgba(255,255,255,.94) !important; color:#14161d; border-color:transparent; text-shadow:none; }
 .feed-current-quality.is-static { min-width:auto !important; min-inline-size:auto !important; height:auto; min-height:0 !important; min-block-size:0 !important; padding:2px 6px; border-color:transparent; background:rgb(12 15 22 / .28); color:rgb(255 255 255 / .72); font-size:11px; font-weight:700; letter-spacing:.05em; -webkit-backdrop-filter:none; backdrop-filter:none; pointer-events:none; }
-.feed-top-tool-btn.ios-button { position:relative; display:inline-flex; align-items:center; justify-content:center; width:36px; min-width:36px !important; min-inline-size:36px !important; height:36px; min-height:36px !important; min-block-size:36px !important; padding:0; border:1px solid rgb(255 255 255 / .24); border-radius:11px; background:rgb(12 15 22 / .68); color:#fff; box-shadow:none; }
+.feed-top-tool-btn.ios-button { position:relative; display:inline-flex; align-items:center; justify-content:center; width:36px; min-width:36px !important; min-inline-size:36px !important; height:36px; min-height:36px !important; min-block-size:36px !important; padding:0; border:none; border-radius:11px; background:transparent; color:#fff; box-shadow:none; text-shadow:0 2px 8px rgb(0 0 0 / .65); }
 .feed-top-tool-btn.ios-button::after { content:""; position:absolute; inset:-4px; }
 .feed-top-tool-btn.ios-button.is-active { background:rgba(255,255,255,.92); color:#14161d; border-color:transparent; }
 /* 竖屏右上角倍速：与全屏倍速观感对齐的文本胶囊，自适配宽度 + nowrap，杜绝「1.5x」被固定 36px 方形按钮裁切。 */
-.feed-top-rate-btn { position:relative; display:inline-flex; align-items:center; justify-content:center; min-width:40px; min-inline-size:40px; max-width:88px; min-height:36px; height:36px; padding:0 10px; border:1px solid rgb(255 255 255 / .24); border-radius:11px; background:rgb(12 15 22 / .68); color:#fff; font-size:13px; font-weight:800; letter-spacing:.02em; white-space:nowrap; overflow:visible; text-shadow:0 2px 8px rgb(0 0 0 / .65); box-shadow:none; }
+.feed-top-rate-btn { position:relative; display:inline-flex; align-items:center; justify-content:center; min-width:40px; min-inline-size:40px; max-width:88px; min-height:36px; height:36px; padding:0 10px; border:none; border-radius:11px; background:transparent; color:#fff; font-size:13px; font-weight:800; letter-spacing:.02em; white-space:nowrap; overflow:visible; text-shadow:0 2px 8px rgb(0 0 0 / .65); box-shadow:none; }
 button.feed-top-rate-btn::after { content:""; position:absolute; inset:-4px; }
 /* 非 1x 激活态：与全屏倍速一致采用白底 #14161d 深字 + 无阴影，以
    `.player-root` + `!important` 提高优先级，避免 `.feed-top-rate-btn` 基座色与父层
@@ -116,8 +116,8 @@ button.feed-top-rate-btn::after { content:""; position:absolute; inset:-4px; }
 /* 非 1x 激活态对齐底栏全屏按钮的深色半透明 + 描边胶囊风格：
    不再用纯白底，仅以略高不透明度的深底 + 更亮的白描边作弱区分；
    字色保持 #fff + 黑阴影，避免与同栏 mute/lock 观感不一致。 */
-.player-root .feed-top-rate-btn.is-active { background: rgb(18 22 29 / .86) !important; color:#fff !important; border-color: rgb(255 255 255 / .38) !important; text-shadow: 0 2px 8px rgb(0 0 0 / .55) !important; }
-.player-root .feed-top-rate-btn.is-active:active { background: rgb(30 36 46 / .92) !important; color:#fff !important; border-color: rgb(255 255 255 / .46) !important; }
+.player-root .feed-top-rate-btn.is-active { background: transparent !important; color:#fff !important; border-color: transparent !important; text-shadow: 0 2px 8px rgb(0 0 0 / .65) !important; }
+.player-root .feed-top-rate-btn.is-active:active { background: rgb(12 15 22 / .28) !important; color:#fff !important; border-color: transparent !important; }
 /* 未激活时保持深底亮字（高对比），不受上面影响 */
 .feed-context-search { position:relative; display:inline-flex; align-items:center; justify-content:center; gap:5px; min-width:0; min-height:0; height:36px; padding:0 10px; border:1px solid rgb(255 255 255 / .24); border-radius:11px; background:rgb(12 15 22 / .68); color:#fff; font-size:12px; font-weight:700; text-shadow:0 2px 8px rgb(0 0 0 / .65); }
 .feed-context-search::after { content:""; position:absolute; inset:-4px; }
@@ -331,8 +331,6 @@ html[data-size-class="expanded"] .ios-overlay-sheet[data-sheet-variant="companio
 .player-root .mobile-playback-dock-home>.ios-button { background: rgba(18, 22, 29, .62); }
 .player-root .mobile-clean-lock.ios-button,
 .player-root .feed-current-quality:not(.is-static),
-.player-root .feed-top-tool-btn:not(.is-active),
-.player-root .feed-top-rate-btn:not(.is-active),
 .player-root .feed-context-search { background: rgba(12, 15, 22, .72); }
 
 @media (pointer: fine) {
