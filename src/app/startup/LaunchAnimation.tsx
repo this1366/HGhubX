@@ -6,7 +6,6 @@ import { holdBackForStartup, subscribeNativeBack, type RegisterStartupBack } fro
 import { resolveThemeColorMeta } from "../../shared/lib/dynamicColor";
 import { syncNativeSystemBarTheme } from "../../shared/lib/systemTheme";
 import { tr } from "../../shared/i18n";
-import { useAltMarkWindow } from "../../shared/ui/brandMark";
 // 冷启动页正式图标：直接引用 APP 当前使用的桌面图标成品（src-tauri/icons/icon.png 的高清拷贝），禁止自绘替代。
 import launchAppIcon from "./launch-app-icon.png";
 
@@ -65,7 +64,9 @@ export function LaunchAnimation({
 }) {
   const gradient = useId();
   const uid = gradient.replace(/[^a-zA-Z0-9_-]/g, "");
-  const altMark = useAltMarkWindow();
+  // 启动页锁定本地自定义品牌：不跟随上游「节日副品牌」日期窗口（12/24–25）切换，
+  // 也不受任何远端/同步下发影响——始终渲染本地正式图标(launch-app-icon.png)与 HGhubZ 文案。
+  const altMark = false as boolean;
   const finishRef = useRef(onFinish);
   finishRef.current = onFinish;
   const exitStartRef = useRef(onExitStart);
