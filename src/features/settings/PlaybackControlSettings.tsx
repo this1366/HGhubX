@@ -69,7 +69,7 @@ export default function PlaybackControlSettings({ forceOpen = false }: { forceOp
       <div className="text-[13px] font-medium text-mut">{tr("settings.onScreenButtons")}</div>
       <p className="text-[12px] text-dim leading-snug">{tr("settings.hiddenButtonsAvailableInMore")}</p>
     </div>
-    {PLAYBACK_BUTTONS.map(button => {
+    {PLAYBACK_BUTTONS.filter(b => b.id !== "mute").map(button => {
       const locked = isPlaybackButtonAlwaysVisible(button.id);
       const visible = locked || !hidden.has(button.id);
       return <div className="ios-settings-row playback-control-setting" key={button.id} data-playback-control-id={button.id}>
