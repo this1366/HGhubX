@@ -24,7 +24,7 @@ import { ScrubTimePill, type ScrubPreviewStore } from "./scrubPreviewStore";
 import type { MobileGestureCue } from "./mobileHold";
 import MobileGestureFeedback from "./MobileGestureFeedback";
 import {
-  IBack, IBoltF, IClose, ICompress, IGlobe, IList, ILockF, IMore, INext, IPauseF, IPlayF, ISearch, IVol, IVolMute,
+  IBack, IBoltF, IClose, ICompress, IGlobe, IList, ILockF, IMore, IMoreV, INext, IPauseF, IPlayF, ISearch, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { triggerHaptic } from "../../shared/lib/haptics";
@@ -849,6 +849,7 @@ export function FeedMobileTopTools({
   const showPortraitRate = !fs && !!setRate && !isHidden("rate");
   const showFsLock = fs && !!onLock && !isHidden("lockControls");
   const showFsMore = fs && !!onOpenMore;
+  const showPortraitMore = !fs && !!onOpenMore;
   const hasDynamicQualities = Boolean(qualityOptions && qualityOptions.length >= 2 && onSelectQuality);
   const isLegacyTwoQuality = hasDynamicQualities && qualityMode === "legacy" && qualityOptions!.length === 2;
   const qualityText = qualityPillLabel || activeQuality?.label || currentQuality;
@@ -932,6 +933,14 @@ export function FeedMobileTopTools({
           onClick={onToggleMuted}
           className={`feed-top-tool-btn pressable${muted ? " is-active" : ""}`}>
           {muted ? <IVolMute size={16} /> : <IVol size={16} />}
+        </Button>
+      )}
+      {showPortraitMore && (
+        <Button type="button"
+          aria-label={tr("feed.morePlaybackSettings")}
+          onClick={onOpenMore}
+          className="feed-top-tool-btn pressable">
+          <IMoreV size={18} />
         </Button>
       )}
       {showFsLock && (

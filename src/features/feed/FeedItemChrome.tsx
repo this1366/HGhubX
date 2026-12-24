@@ -285,10 +285,6 @@ const FeedItemChrome = memo(function FeedItemChrome({
               <INext size={26} className="hg-ink hg-ov-shadow" />
             </Button>
           )}
-          <Button onClick={() => setPanel("more")} className="mobile-action-more flex flex-col items-center gap-1 pressable" aria-label={tr("feed.morePlaybackSettings")}>
-            <IMore size={26} className="hg-ink hg-ov-shadow" />
-            <span className="text-[12px] hg-ink-2 hg-ov-shadow-strong">{tr("common.more")}</span>
-          </Button>
         </div>
       )}
 
