@@ -182,6 +182,7 @@
     "account.username": "Username",
     "account.videosYouWatchWillAppearHere": "Videos you watch will appear here",
     "account.watchHistory": "Watch History",
+    "account.playHistory": "Playback History",
     "account.watchHistoryActions": "Watch history actions",
     "account.watchHistoryCleared": "Watch history cleared",
     "account.watchHistoryRefreshed": "Watch history refreshed",

@@ -1890,7 +1890,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       aria-label={tr("account.myLibrary")}
       activeIndex={tabIndex}
     >
-      {([["fav", `${tr("account.favorites")} ${globalFavDisplay}`], ["history", `${tr("account.watchHistory")} ${globalHistoryDisplay}`], ["offline", tr("account.offlinePlay")]] as const).map(([k, l]) => (
+      {([["fav", `${tr("account.favorites")} ${globalFavDisplay}`], ["history", `${tr("account.playHistory")} ${globalHistoryDisplay}`], ["offline", tr("account.offlinePlay")]] as const).map(([k, l]) => (
         <Button aria-pressed={tab === k} key={k} onClick={() => { setTab(k); setManaging(false); setSelectedIds([]); setLocalQuery(""); }} className="whitespace-nowrap">{l}</Button>
       ))}
     </SegmentedControl>
@@ -2023,16 +2023,6 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       className="ios-filter-pill is-toolbar-action shrink-0"
     >
       {selectionMode ? tr("common.done") : tr("account.manage")}
-    </Button>
-  );
-
-  const clearHistoryButton = (
-    <Button
-      data-history-clear=""
-      onClick={() => { setClearHistoryError(""); setClearHistoryOpen(true); }}
-      className="ios-filter-pill is-toolbar-action shrink-0"
-    >
-      {tr("common.clear")}
     </Button>
   );
 
@@ -2242,7 +2232,6 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
               {tab === "history" && globalHistoryDisplay > 0 && (
                 <div className="flex items-center gap-1.5 shrink-0" role="toolbar" aria-label={tr("account.watchHistoryActions")}>
                   {manageButton}
-                  {clearHistoryButton}
                 </div>
               )}
             </div>
@@ -2285,7 +2274,6 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
                 />
                 <div className="flex items-center gap-1.5 shrink-0">
                   {manageButton}
-                  {clearHistoryButton}
                 </div>
               </div>
             )}

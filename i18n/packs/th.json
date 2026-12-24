@@ -178,6 +178,7 @@
     "account.username": "ชื่อผู้ใช้",
     "account.videosYouWatchWillAppearHere": "วิดีโอที่คุณดูจะปรากฏที่นี่",
     "account.watchHistory": "ประวัติการรับชม",
+    "account.playHistory": "ประวัติการเล่น",
     "account.watchHistoryActions": "การจัดการประวัติการรับชม",
     "account.watchHistoryCleared": "ล้างประวัติการรับชมแล้ว",
     "account.watchStatus": "สถานะการรับชม",
