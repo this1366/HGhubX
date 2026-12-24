@@ -1003,8 +1003,8 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                   <SettingsOptionPicker
                     ariaLabel={tr("offline.precacheCount")}
                     desktopClassName={wideDesktop ? "is-compact" : "w-full"}
-                    activeIndex={[1, 2, 3, 5].indexOf(pc.count)}
-                    options={[1, 2, 3, 5].map((n) => ({
+                    activeIndex={[1, 2, 3, 4, 5].indexOf(pc.count)}
+                    options={[1, 2, 3, 4, 5].map((n) => ({
                       key: n,
                       label: tr("offline.precacheN", n),
                       active: pc.count === n,
