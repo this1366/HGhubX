@@ -419,7 +419,7 @@ export default function Feed({
 
   const itemSurfaceKey = `${accountScope}:${lineEpoch}:${kind}:${curId}`;
   if (playUrl) surfaceItemKeyRef.current = itemSurfaceKey;
-  const keepVideoSurface = Boolean(playUrl) || (kind === "video" && surfaceItemKeyRef.current === itemSurfaceKey);
+  const keepVideoSurface = Boolean(playUrl) || (kind === "video" && (active || surfaceItemKeyRef.current === itemSurfaceKey));
   const feedWindow = computeFeedWindow(effectiveVideoIds.length, index, renderIndex, fs || fullscreen);
   const activeZoom = pinchRef.current ? liveZoomRef.current : zoom;
 
@@ -523,9 +523,9 @@ export default function Feed({
                     )}
                     <LandscapeBrightnessOverlay brightness={landscapeGestures.brightness} />
                     {!playUrl && (
-                      <div className="absolute inset-0 pointer-events-none">
+                      <div className="absolute inset-0 bg-black pointer-events-none">
                         {(!filtering || checked[itemTagKey] || itemTagKey in tagsByKey) &&
-                          <Img src={details[vid]?.cover || posts[vid]?.cover || ""} fallbacks={details[vid]?.cover_fallbacks || posts[vid]?.cover_fallbacks} eager />}
+                          <Img src={details[vid]?.cover || posts[vid]?.cover || ""} fallbacks={details[vid]?.cover_fallbacks || posts[vid]?.cover_fallbacks} eager shimmer={false} />}
                         <div className="absolute inset-0" style={{ background: "rgba(0,0,0,.25)" }} />
                       </div>
                     )}
