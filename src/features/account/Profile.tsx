@@ -34,6 +34,7 @@ import { computeGlobalLibrary, type GlobalEntry } from "./globalLibrary";
 const PROFILE_PENDING_TAB_KEY = "***";
 const setProfilePendingTab = (v: "fav" | "history") => { try { sessionStorage.setItem(PROFILE_PENDING_TAB_KEY, v); } catch { /* ignore */ } };
 const clearProfilePendingTab = () => { try { sessionStorage.removeItem(PROFILE_PENDING_TAB_KEY); } catch { /* ignore */ } };
+const SUPPRESS_OPEN_AFTER_SELECTION_MS = 400;
 const consumeProfilePendingTab = (): "fav" | "history" | null => {
   try {
     const v = sessionStorage.getItem(PROFILE_PENDING_TAB_KEY);
@@ -356,6 +357,8 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const tabRef = useRef(tab);
   tabRef.current = tab;
   const scrollRef = useRef<HTMLDivElement>(null);
+  // 离开多选态（移除/取消）后的短暂窗口：吞掉因弹层即时消失而穿透到下方卡片的残留点击，避免误开播放器跳首页。
+  const suppressOpenUntilRef = useRef(0);
   const pullContentRef = useRef<HTMLDivElement>(null);
   const pullIndicatorRef = useRef<HTMLDivElement>(null);
   const pullSettleTimerRef = useRef(0);
@@ -1632,6 +1635,8 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const handleOpenPostCard = useCallback((id: number) => {
     const state = cardActionsRef.current;
     if (state.selectionMode) { toggleSelection(curKey(id)); return; }
+    // 离选态瞬间（含移除后弹层即时消失）吞掉可能穿透到下方卡片的残留点击，避免误 push feed 跳首页/加载播放器。
+    if (Date.now() < suppressOpenUntilRef.current) return;
     const post = state.viewPostCache[id];
     const reason = post ? state.blockReason(post.tags) : null;
     if (reason) setBlockedPrompt({ id, kind: "post", reason, removableFav: true });
@@ -1640,6 +1645,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const handleOpenVideoCard = useCallback((id: number) => {
     const state = cardActionsRef.current;
     if (state.selectionMode) { toggleSelection(curKey(id)); return; }
+    if (Date.now() < suppressOpenUntilRef.current) return;
     const card = state.viewVideoCache[id];
     if (!card) return;
     const reason = state.blockReason(card.tags);
@@ -1733,6 +1739,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   }, []);
 
   const exitSelectionMode = () => {
+    suppressOpenUntilRef.current = Date.now() + SUPPRESS_OPEN_AFTER_SELECTION_MS;
     setManaging(false);
     setSelectedIds([]);
     setRemoveError("");
@@ -1821,6 +1828,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
         removeSourceLibraryEntries(sid, libKind, idsByKind);
       }
       if (current()) {
+        suppressOpenUntilRef.current = Date.now() + SUPPRESS_OPEN_AFTER_SELECTION_MS;
         setManaging(false);
         setSelectedIds([]);
         setRemoveOpen(false);
