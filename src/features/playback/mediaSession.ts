@@ -1307,6 +1307,8 @@ export function useMediaSession(options: UseMediaSessionOptions): void {
   const bgKeepAliveRef = useRef(false);
   const bgPauseTimerRef = useRef<number | null>(null);
   const releaseGraceTimerRef = useRef<number | null>(null);
+  // 隐藏帧即时抢占会话归属的回调引用（实际闭包在 buildOwnerState 定义后回填，避免声明前引用）。
+  const claimOwnerRef = useRef<() => void>(() => {});
   const rateDebounceTimerRef = useRef<number | null>(null);
   const lastNonRateSyncSigRef = useRef("");
   const clearRateDebounce = () => {
@@ -1459,6 +1461,14 @@ export function useMediaSession(options: UseMediaSessionOptions): void {
         bgKeepAliveRef.current = keep && cur.backgroundPlay;
         if (activeOwner?.ownerId === ownerId) {
           activeOwner.bgKeepAlive = bgKeepAliveRef.current;
+        } else if (bgKeepAliveRef.current) {
+          // 分类/详情页等同一时间可能存在多个已挂载播放实例（如被覆盖的首页 Feed）。
+          // 隐藏帧若 activeOwner 未指向本「真正在播且应续命」的实例，原生 `bg_resume` 会派发到
+          // 错误/失效的 owner，导致视频被系统暂停后无人恢复、通知卡片滞留但进度冻结。
+          // 此处让唯一满足 keep 的实例在隐藏同步帧即时抢占会话归属，抢在原生续命回调前对齐 owner。
+          // 仅作用于真正在后台续命的实例：被覆盖未播放的实例 bgKeepAlive 为假不触发；首页单独播放时
+          // 本实例即 owner，走上面分支，行为不变。
+          claimOwnerRef.current();
         }
         if (bgKeepAliveRef.current) {
           syncNativeBgActive(true);
@@ -1556,6 +1566,12 @@ export function useMediaSession(options: UseMediaSessionOptions): void {
         },
       },
     };
+  };
+
+  claimOwnerRef.current = () => {
+    const next = buildOwnerState();
+    activeOwner = next;
+    publishOwner(next, true, "state");
   };
 
   // Claim ownership and sync metadata/playback state when active or metadata changes.
