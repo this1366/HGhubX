@@ -114,6 +114,12 @@ export function PlaybackSettingsPanel({
   const fitTile: QuickTile | null = hasMedia && showPortraitFit
     ? { id: "portraitFit", label: portraitFit === "contain" ? tr("feed.fit") : tr("feed.fill"), ariaLabel: tr("feed.aspectFit"), icon: <IExpand size={18} />, active: portraitFit === "contain", toggle: true, onClick: () => { triggerHaptic("tap"); onPortraitFit(portraitFit === "contain" ? "cover" : "contain"); } }
     : null;
+  // 倍速磁贴：同静音/优先高清/画面尺寸 toggle 样式，复用 rate 与 onRate（与播放器/右上角同源）。
+  // 点击沿 RATES 循环到下一档；非 1x 为高亮激活态；标签取 1.0/2.0/3.0 带一位小数，0.5/0.75/1.25/1.5 原样，后缀“×”。
+  const rateTileLabel = (v: number) => (v === 1 || v === 2 || v === 3 ? v.toFixed(1) : String(v));
+  const rateTile: QuickTile | null = hasMedia
+    ? { id: "rate", label: `${rateTileLabel(rate)}×`, ariaLabel: tr("feed.speedX", rateTileLabel(rate)), icon: <IBoltF size={18} />, active: rate !== 1, toggle: true, onClick: () => { triggerHaptic("tap"); const list = RATES as readonly number[]; const i = list.indexOf(rate); onRate(i >= 0 ? list[(i + 1) % list.length] ?? 1 : 1); } }
+    : null;
   const lockTile: QuickTile | null =
     hasMedia && !playbackDisabled && onLock
       ? { id: "lockControls", label: tr("feed.lockScreen"), icon: <ILockF size={18} />, onClick: onLock }
@@ -150,6 +156,7 @@ export function PlaybackSettingsPanel({
     muteTile, commentsTile, pipTile,       // 第 2 行：取消静音 / 弹幕 / 小窗播放（预留）
     lockTile, likeTile, favoriteTile,      // 第 3 行：锁定屏幕 / 点赞 / 收藏
     downloadTile, hdTile, fitTile,          // 第 4 行：下载 / 优先高清磁贴 / 画面尺寸磁贴
+    rateTile, null, null,                   // 第 5 行：倍速磁贴（动态当前倍率）+ 2 个预留槽位
   ];
 
   return <div className="playback-settings-sheet" data-sheet-body="">
@@ -214,27 +221,6 @@ export function PlaybackSettingsPanel({
               </div>
             </div>
           )}
-          <div className="ios-settings-row playback-setting-row playback-setting-rate-row">
-            <span className="ios-setting-icon"><IClock size={16} /></span>
-            <div className="playback-setting-copy flex-1 min-w-0">
-              <div className="playback-setting-title text-[14px] text-on">{tr("common.speed")}</div>
-            </div>
-            <div className="playback-setting-rates scroll-x" role="group" aria-label={tr("feed.playbackSpeed")}>
-              <div className="ios-segmented-items playback-rate-pills">
-                {RATES.map(value => {
-                  // 仅本「播放设置倍速栏」将 1× 显示为 1.0×(Android);不改动共享 formatPlaybackRate,避免波及快捷 pill/HUD 等其它选择器。
-                  const label = value === 1 && isAndroid ? "1.0" : formatPlaybackRate(value);
-                  return (
-                    <Button key={value} type="button"
-                      className={`playback-rate-pill pressable${rate === value ? " is-active" : ""}`}
-                      aria-pressed={rate === value} aria-label={tr("feed.speedX", label)} onClick={() => onRate(value)}>
-                      {label}×
-                    </Button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
         </Surface>
       )}
       {onOpenHandoff && (
