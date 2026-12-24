@@ -1573,7 +1573,6 @@
     "settings.autoPip": "Auto Picture-in-Picture",
     "settings.autoPipDesc": "Automatically shrink playing video into a floating window when leaving the app",
     "settings.backgroundPlay": "Background Playback",
-    "settings.backgroundPlayDesc": "Continue audio playback in the background or when locked, with system media controls",
     "settings.balanceVolume": "Balance Volume",
     "settings.basicLogsOnly": "Basic logs only",
     "settings.blockedTags": "{0} blocked tags",

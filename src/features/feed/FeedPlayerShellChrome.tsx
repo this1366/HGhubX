@@ -10,7 +10,7 @@ import { isPlaybackButtonAlwaysVisible, type PlaybackButton } from "../../shared
 import { Sheet } from "../../shared/ui/ui";
 import { registerOverlayBack } from "../../shared/lib/back";
 import { useViewportLayout } from "../../shared/lib/viewportLayout";
-import { PlaybackProgress, PlaybackTime, PlayerControls, type PlaybackClock, type VideoHandle } from "../playback";
+import { PlaybackProgress, PlaybackTime, PlayerControls, requestAndroidNotificationPermission, type PlaybackClock, type VideoHandle } from "../playback";
 import { nextQuickRate, formatPlaybackRate } from "../playback/playbackRates";
 import type { FeedMeta } from "./useFeedActions";
 import type { FeedPanel } from "./useFeedViewport";
@@ -697,7 +697,7 @@ export function FeedPlayerShellChrome({
               onToggleFullscreen={enterFs ? () => { setPanel(null); if (fs) exitFs(); else enterFs(landscapeVideo); } : undefined}
               skipIntroOutroOn={skipIntroSecs > 0 || skipOutroSecs > 0}
               backgroundPlay={backgroundPlay}
-              onToggleBackgroundPlay={() => setBackgroundPlay(!backgroundPlay)}
+              onToggleBackgroundPlay={() => { const next = !backgroundPlay; setBackgroundPlay(next); if (next) requestAndroidNotificationPermission(); }}
               onOpenHandoff={canHandoff ? openHandoff : undefined}
               onClose={() => setPanel(null)} />
           </Sheet>
