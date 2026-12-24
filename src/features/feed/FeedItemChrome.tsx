@@ -230,8 +230,7 @@ const FeedItemChrome = memo(function FeedItemChrome({
             left: "calc(var(--sal, 0px) + 12px)",
             maxWidth: "min(45vw, 160px)",
           }}>
-          <span className="inline-block max-w-full font-bold text-white tsh"
-            style={{ fontSize: 13, fontWeight: 800, letterSpacing: ".02em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%", textShadow: "0 2px 8px rgb(0 0 0 / .65)" }}>
+          <span className="whitespace-nowrap text-[15px] font-semibold leading-snug hg-ink-2 hg-ov-shadow-strong">
             {tr("feed.ep3", curEp)}
           </span>
         </div>
