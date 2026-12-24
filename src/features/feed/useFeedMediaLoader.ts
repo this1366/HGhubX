@@ -426,6 +426,27 @@ export function useFeedMediaLoader({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, kind, index, effectiveVideoIds, proxyRetry, lineEpoch, accountScope, requestDetail, filtering, browserMode]);
 
+  /* 相邻剧元数据轻量预读：当前集真正起播后预热下一部/上一部的详情，使切剧瞬间
+     剧名与“选集 · 全X集”即刻就绪，缓解未就绪回退空集造成的错跳/滞后。
+     窗口 ≤1~2；命中缓存即跳过；requestDetail 自带去重 + TTL/LRU + 切线/切源清空；
+     api.video 仅取元数据、与 api.play 不同链路，不抢占当前播放请求；失败静默降级。 */
+  useEffect(() => {
+    if (!active || kind !== "video" || !curId || !allowed) return;
+    // 等当前集开始播放再起预读，避免与首播/首详情网络竞争。
+    if (!playingKey) return;
+    const epoch = lineEpoch;
+    const scope = accountScope;
+    for (const id of [effectiveVideoIds[index + 1], effectiveVideoIds[index - 1]]) {
+      if (id === undefined || id === curId || detailsRef.current[id]) continue;
+      requestDetail(id).then((value) => {
+        if (!value) return;
+        if (!mounted.current || actionContext.current.accountScope !== scope || actionContext.current.lineEpoch !== epoch) return;
+        if (!detailsRef.current[id]) putBoundedDetail(id, value);
+      }).catch(() => { /* 预读失败静默，主链路切到时自会重试 */ });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, kind, curId, index, effectiveVideoIds, allowed, playingKey, lineEpoch, accountScope]);
+
   /* 相关推荐只在用户打开详情时拉取，避免和首播抢占网络。 */
   useEffect(() => {
     if (!active || !curId || kind !== "video" || !allowed || !canRelated || (panel !== "detail" && !seatedDetail) || relatedByVideoRef.current[relatedKey]) return;
