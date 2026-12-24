@@ -748,7 +748,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                   onAction={() => { setSearchQuery(""); searchInputRef.current?.focus(); }}
                 />
               ) : <>
-          {section("playback", playbackSummary, () => <>
+          {section("playback", "", () => <>
             {!wideDesktop && (
               <Button onClick={() => setSourceOpen(true)} className="ios-settings-row text-left pressable">
                 <span className="ios-setting-icon"><ILink size={16} /></span>
