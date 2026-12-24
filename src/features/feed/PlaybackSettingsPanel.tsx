@@ -123,8 +123,6 @@ export type PlaybackSettingsPanelProps = {
   onOpenEpisodes?: () => void;
   canSkip?: boolean;
   onSkipSeries?: () => void;
-  canFullscreen?: boolean;
-  onToggleFullscreen?: () => void;
   onDownload?: () => void;
   downloadBusy?: boolean;
   canLines?: boolean;
@@ -147,7 +145,7 @@ export function PlaybackSettingsPanel({
   canSwipeEpisode = false, swipeEp = false, onToggleSwipe,
   canEpisodes = false, onOpenEpisodes,
   canSkip = false, onSkipSeries,
-  canFullscreen = false, onToggleFullscreen,
+  fs = false, onToggleFullscreen,
   onDownload, downloadBusy = false,
   onReplay,
   onOpenHandoff, onClose,
@@ -234,8 +232,8 @@ export function PlaybackSettingsPanel({
 
   // 固定 3 列 × 4 行网格（12 格），行主序。null → 占位空格，便于后续填槽而不破坏对齐。
   const fullscreenTile: QuickTile | null =
-    canFullscreen && onToggleFullscreen
-      ? { id: "fullscreen", hideKey: "fullscreen", label: tr("common.fullscreen"), ariaLabel: tr("common.fullscreen"), icon: <IExpand size={18} />, disabled: playbackDisabled, onClick: onToggleFullscreen }
+    onToggleFullscreen
+      ? { id: "fullscreen", hideKey: "fullscreen", label: tr("common.fullscreen"), ariaLabel: tr("common.fullscreen"), icon: <IExpand size={18} />, active: fs, toggle: true, disabled: playbackDisabled, onClick: onToggleFullscreen }
       : null;
   const slots: (QuickTile | null)[] = [
     episodeTile, swipeTile, replayTile,    // 第 1 行：选集 / 划切集 / 重播本集

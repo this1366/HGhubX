@@ -682,8 +682,6 @@ export function FeedPlayerShellChrome({
               onOpenEpisodes={() => setPanel("episodes")}
               canSkip={canSkip}
               onSkipSeries={skipSeries}
-              canFullscreen={hasMedia}
-              onToggleFullscreen={() => { setPanel(null); enterFs?.(landscapeVideo); }}
               onDownload={kind === "video" && activeSource?.id ? handleDownload : undefined}
               downloadBusy={dlBusy}
               canLines={capabilities.lines}
