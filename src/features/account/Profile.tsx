@@ -53,7 +53,6 @@ import { useTabSwipe } from "../../shared/ui/hooks/useTabSwipe";
 import { registerOverlayBack } from "../../shared/lib/back";
 
 const TvQrSyncModal = lazy(() => import("../settings/TvQrSyncModal"));
-const WebDavContentDialog = lazy(() => import("../sync/WebDavContentDialog"));
 
 const FAVORITE_REFRESH_TOAST_TAG = "favorite-refresh";
 const SNAPSHOT_COALESCE_MS = 1000;
@@ -110,18 +109,6 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const [scanOpen, setScanOpen] = useState(false);
   // 顶栏 WebDAV 快捷上传: 复用设置页同一 uploadNow 链路(acquire 天然防并发) + 全局胶囊浮层反馈。
   const [webdavBusy, setWebdavBusy] = useState(false);
-  const [webdavCfgOpen, setWebdavCfgOpen] = useState(false);
-  const webdavLpTimerRef = useRef(0);
-  const webdavLpFiredRef = useRef(false);
-  const startWebdavLongPress = useCallback(() => {
-    window.clearTimeout(webdavLpTimerRef.current);
-    webdavLpFiredRef.current = false;
-    webdavLpTimerRef.current = window.setTimeout(() => { webdavLpFiredRef.current = true; setWebdavCfgOpen(true); }, 500);
-  }, []);
-  const endWebdavLongPress = useCallback(() => {
-    window.clearTimeout(webdavLpTimerRef.current);
-    webdavLpTimerRef.current = 0;
-  }, []);
   const doQuickUpload = useCallback(async () => {
     if (webdavBusy) return;
     setWebdavBusy(true);
@@ -2013,10 +2000,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
             <ActiveSourcePill className="ios-profile-source-pill" />
             <div className="ios-profile-heading-actions">
               {isAndroid && (
-                <Button onClick={() => { if (webdavLpFiredRef.current) { webdavLpFiredRef.current = false; return; } void doQuickUpload(); }}
-                  onPointerDown={startWebdavLongPress} onPointerUp={endWebdavLongPress} onPointerLeave={endWebdavLongPress} onPointerCancel={endWebdavLongPress}
-                  onContextMenu={(e) => e.preventDefault()}
-                  aria-label={tr("webdav.uploadNow")} title={tr("webdav.uploadNow")}
+                <Button onClick={() => void doQuickUpload()} aria-label={tr("webdav.uploadNow")} title={tr("webdav.uploadNow")}
                   className="ios-icon-button ios-profile-heading-icon" disabled={webdavBusy}>
                   <IUpload size={18} strokeWidth={1.8} className={webdavBusy ? "animate-spin" : undefined} />
                 </Button>
@@ -2529,11 +2513,6 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
         error={logoutError}
         onConfirm={confirmLogout}
       />
-      {isAndroid && webdavCfgOpen && (
-        <Suspense fallback={null}>
-          <WebDavContentDialog open={webdavCfgOpen} onClose={() => setWebdavCfgOpen(false)} />
-        </Suspense>
-      )}
       {isMobile && scanOpen && (
         <Suspense fallback={null}>
           <TvQrSyncModal
