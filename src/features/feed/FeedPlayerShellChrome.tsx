@@ -291,7 +291,7 @@ export function FeedPlayerShellChrome({
     ...(canArticle ? ([["article", tr("feed.articleDetails")]] as const) : []),
     ["detail", tr("feed.details")],
     ...(kind === "video" && capabilities.detail.episodes ? ([["episodes", tr("common.episodes")]] as const) : []),
-    ...(capabilities.detail.comments ? ([["comments", tr("common.comments")]] as const) : []),
+    ...([["comments", tr("common.comments")]] as const),
   ];
   const desktopPanelOpen = isDesktop && !!panel && panel !== "more";
   const playbackTitle = meta.episodeTitle || meta.title;
@@ -583,7 +583,7 @@ export function FeedPlayerShellChrome({
                   <Suspense fallback={<PanelFallback />}>
                     {panel === "detail" ? detailBody() : panel === "episodes" && kind === "video" && capabilities.detail.episodes ? (
                       <EpisodesPanel bare videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} download={epDownload} onClose={() => setPanel(null)} />
-                    ) : panel === "comments" && capabilities.detail.comments ? (
+                    ) : panel === "comments" ? (
                       <CommentsPanel bare videoId={curId} ep={curEp} total={meta.comment} kind={kind} onClose={() => setPanel(null)} />
                     ) : panel === "article" && canArticle ? (
                       <ArticlePanel bare title={meta.title} html={articleHtml} cover={meta.cover} hot={post?.hot} onClose={() => setPanel(null)} />
@@ -622,7 +622,7 @@ export function FeedPlayerShellChrome({
                         {visibleDockPanel === "detail" ? detailBody()
                           : visibleDockPanel === "episodes" && capabilities.detail.episodes ? (
                             <EpisodesPanel bare videoId={curId} episodes={episodes} current={curEp} onPick={pickEp} download={epDownload} onClose={() => setPanel(null)} />
-                          ) : visibleDockPanel === "comments" && capabilities.detail.comments ? (
+                          ) : visibleDockPanel === "comments" ? (
                             <CommentsPanel videoId={curId} ep={curEp} total={meta.comment} kind={kind} onClose={() => setPanel(null)} />
                           ) : visibleDockPanel === "article" ? (
                             <ArticlePanel title={meta.title} html={articleHtml} cover={meta.cover} hot={post?.hot} onClose={() => setPanel(null)} />
@@ -697,9 +697,9 @@ export function FeedPlayerShellChrome({
           </Sheet>
 
           {/* 评论：移动端底部弹层（横屏全屏或中大屏切右侧抽屉） */}
-          <Sheet open={!duoSideDockCapable && !duoSeatedActive && active && panel === "comments" && capabilities.detail.comments} z={`feed-panel-overlay${useSideDrawer ? " is-landscape-drawer" : ""}`} onClose={() => setPanel(null)}>
+          <Sheet open={!duoSideDockCapable && !duoSeatedActive && active && panel === "comments"} z={`feed-panel-overlay${useSideDrawer ? " is-landscape-drawer" : ""}`} onClose={() => setPanel(null)}>
             <div className="feed-comments-sheet">
-              {!duoSideDockCapable && !duoSeatedActive && panel === "comments" && capabilities.detail.comments && (
+              {!duoSideDockCapable && !duoSeatedActive && panel === "comments" && (
                 <Suspense fallback={<PanelFallback />}>
                   <CommentsPanel videoId={curId} ep={curEp} total={meta.comment} kind={kind} onClose={() => setPanel(null)} />
                 </Suspense>

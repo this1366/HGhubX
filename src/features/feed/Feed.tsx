@@ -323,7 +323,7 @@ export default function Feed({
   useFeedKeyboard({
     active, allowed, controlsLocked, showHoldGuide, tagMenu, searching, shortcutsOpen, setShortcutsOpen,
     isDesktop, mode, kind, hasVideoUrl: Boolean(post?.video_url), canPlay: canPlayMedia,
-    canSearch: capabilities.search, canComments: capabilities.detail.comments, canEpisodes: capabilities.detail.episodes,
+    canSearch: capabilities.search, canComments: true, canEpisodes: capabilities.detail.episodes,
     panel, setPanel, closePanels, setSearching, videoRef, playbackClock, duration, effRate, setRate, onUnlockSpeed: unlockSpeed,
     muted, setMuted, volume, setVolume, fs, landscapeVideo, toggleFull, enterFs, exitFs, setTheater,
     togglePlayback, stepDir, onLike, onFav, toast,
@@ -582,7 +582,7 @@ export default function Feed({
           <KeyboardShortcutsModal open={active && shortcutsOpen} onClose={() => setShortcutsOpen(false)}
             isDesktop={isDesktop} mode={mode} kind={kind} hasVideoUrl={Boolean(post?.video_url)}
             canPlay={canPlayMedia} canSearch={capabilities.search}
-            canComments={capabilities.detail.comments} canEpisodes={capabilities.detail.episodes} />
+            canComments canEpisodes={capabilities.detail.episodes} />
         </Suspense>
       )}
       {!isDesktop && showHoldGuide && (

@@ -99,7 +99,7 @@ export function PlaybackSettingsPanel({
       ? { id: "mute", label: muted ? tr("feed.unmute") : tr("common.mute"), icon: muted ? <IVolMute size={18} /> : <IVol size={18} />, active: muted, toggle: true, disabled: playbackDisabled, onClick: onToggleMuted }
       : null;
   const commentsTile: QuickTile | null =
-    canComments && onOpenComments
+    onOpenComments
       ? { id: "comments", label: tr("common.comments"), icon: <IComment size={18} />, onClick: onOpenComments }
       : null;
   // 小窗播放（画中画）：当前分支未接入，固定保留可扩展占位；未来传入 onTogglePip 即可填充此槽。

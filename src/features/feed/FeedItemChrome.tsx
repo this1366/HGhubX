@@ -269,7 +269,7 @@ const FeedItemChrome = memo(function FeedItemChrome({
             {collected ? <IStarF size={27} className="hg-gold" /> : <IStar size={27} className="hg-ink hg-ov-shadow" />}
             <span className="text-[12px] text-white/95 hg-ov-shadow-strong tabular-nums">{fmt(collectCount)}</span>
           </Button>}
-          {capabilities.detail.comments && !isHidden("comments") && (
+          {!isHidden("comments") && (
             <Button onClick={() => setPanel("comments")} className="mobile-action-comments flex flex-col items-center gap-1 pressable" aria-label={tr("feed.commentsWithValue", fmt(meta.comment))}>
               <IComment size={27} className="hg-ink hg-ov-shadow" />
               <span className="text-[12px] text-white/95 hg-ov-shadow-strong tabular-nums">{fmt(meta.comment)}</span>
@@ -303,7 +303,7 @@ const FeedItemChrome = memo(function FeedItemChrome({
             <span className="text-[12px] text-white/90 tabular-nums">{fmt(likeCount)}</span>
           </Button>
 
-          {capabilities.detail.comments && (
+          {(
             <Button onClick={() => setPanel("comments")} aria-label={tr("feed.commentsWithValue", fmt(meta.comment))} data-tooltip={`${tr("common.comments")} C`} className="flex flex-col items-center gap-1 pressable">
               <IComment size={27} className="text-white tsh" />
               <span className="text-[12px] text-white/90 tabular-nums">{fmt(meta.comment)}</span>
