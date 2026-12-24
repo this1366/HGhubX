@@ -110,7 +110,12 @@ button.feed-current-quality::after { content:""; position:absolute; inset:-4px; 
 /* 竖屏右上角倍速：与全屏倍速观感对齐的文本胶囊，自适配宽度 + nowrap，杜绝「1.5x」被固定 36px 方形按钮裁切。 */
 .feed-top-rate-btn { position:relative; display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-inline-size:44px; max-width:88px; min-height:36px; height:36px; padding:0 12px; border:1px solid rgb(255 255 255 / .24); border-radius:11px; background:rgb(12 15 22 / .68); color:#fff; font-size:13px; font-weight:800; letter-spacing:.02em; white-space:nowrap; overflow:visible; text-shadow:0 2px 8px rgb(0 0 0 / .65); box-shadow:none; }
 button.feed-top-rate-btn::after { content:""; position:absolute; inset:-4px; }
-.feed-top-rate-btn.is-active { background:rgba(255,255,255,.94); color:#14161d; border-color:transparent; text-shadow:none; }
+/* 非 1x 激活态：与全屏倍速一致采用白底 #14161d 深字 + 无阴影，以
+   `.player-root` + `!important` 提高优先级，避免 `.feed-top-rate-btn` 基座色与父层
+   `.player-root .feed-top-tool-btn:not(.is-active)` 类旁路规则压回白字导致「白底白字」。 */
+.player-root .feed-top-rate-btn.is-active { background:#ffffff !important; color:#14161d !important; border-color:transparent !important; text-shadow:none !important; }
+.player-root .feed-top-rate-btn.is-active:active { background:rgba(255,255,255,.88) !important; color:#14161d !important; }
+/* 未激活时保持深底亮字（高对比），不受上面影响 */
 .feed-context-search { position:relative; display:inline-flex; align-items:center; justify-content:center; gap:5px; min-width:0; min-height:0; height:36px; padding:0 10px; border:1px solid rgb(255 255 255 / .24); border-radius:11px; background:rgb(12 15 22 / .68); color:#fff; font-size:12px; font-weight:700; text-shadow:0 2px 8px rgb(0 0 0 / .65); }
 .feed-context-search::after { content:""; position:absolute; inset:-4px; }
 .playback-settings-sheet { display:flex; flex-direction:column; height:auto; max-height:min(620px,80dvh); min-height:0; }
