@@ -41,6 +41,10 @@ export const MINIMAL_HIDDEN_PLAYBACK_BUTTONS: readonly PlaybackButton[] = [
   "swipeEpisode",
   "rate",
   "lockControls",
+  "preferHd",
+  "download",
+  "skipSeries",
+  "fullscreen",
 ];
 
 const playbackButtonIds = new Set<string>(PLAYBACK_BUTTONS.map(({ id }) => id));
