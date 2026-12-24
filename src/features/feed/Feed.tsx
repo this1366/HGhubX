@@ -409,6 +409,7 @@ export default function Feed({
       qualityPlan={quality.plan} onSelectQuality={quality.plan.canSwitch ? quality.onSelectQuality : undefined}
       qualityMenuOpen={quickMenu === "quality"} onOpenQualityMenu={() => setQuickMenu((m) => (m === "quality" ? null : "quality"))}
       muted={muted} onToggleMuted={() => setMuted(value => !value)}
+      rate={effRate} setRate={setRate} onUnlockSpeed={unlockSpeed}
       onLock={kind === "video" || post?.video_url ? lockControls : undefined}
       onOpenMore={() => setPanel("more")}
       playbackDisabled={kind === "video" && !capabilities.playback.hls && !capabilities.playback.mp4}

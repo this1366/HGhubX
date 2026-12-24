@@ -107,6 +107,10 @@ button.feed-current-quality::after { content:""; position:absolute; inset:-4px; 
 .feed-top-tool-btn.ios-button { position:relative; display:inline-flex; align-items:center; justify-content:center; width:36px; min-width:36px !important; min-inline-size:36px !important; height:36px; min-height:36px !important; min-block-size:36px !important; padding:0; border:1px solid rgb(255 255 255 / .24); border-radius:11px; background:rgb(12 15 22 / .68); color:#fff; box-shadow:none; }
 .feed-top-tool-btn.ios-button::after { content:""; position:absolute; inset:-4px; }
 .feed-top-tool-btn.ios-button.is-active { background:rgba(255,255,255,.92); color:#14161d; border-color:transparent; }
+/* 竖屏右上角倍速：与全屏倍速观感对齐的文本胶囊，自适配宽度 + nowrap，杜绝「1.5x」被固定 36px 方形按钮裁切。 */
+.feed-top-rate-btn { position:relative; display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-inline-size:44px; max-width:88px; min-height:36px; height:36px; padding:0 12px; border:1px solid rgb(255 255 255 / .24); border-radius:11px; background:rgb(12 15 22 / .68); color:#fff; font-size:13px; font-weight:800; letter-spacing:.02em; white-space:nowrap; overflow:visible; text-shadow:0 2px 8px rgb(0 0 0 / .65); box-shadow:none; }
+button.feed-top-rate-btn::after { content:""; position:absolute; inset:-4px; }
+.feed-top-rate-btn.is-active { background:rgba(255,255,255,.94); color:#14161d; border-color:transparent; text-shadow:none; }
 .feed-context-search { position:relative; display:inline-flex; align-items:center; justify-content:center; gap:5px; min-width:0; min-height:0; height:36px; padding:0 10px; border:1px solid rgb(255 255 255 / .24); border-radius:11px; background:rgb(12 15 22 / .68); color:#fff; font-size:12px; font-weight:700; text-shadow:0 2px 8px rgb(0 0 0 / .65); }
 .feed-context-search::after { content:""; position:absolute; inset:-4px; }
 .playback-settings-sheet { display:flex; flex-direction:column; height:auto; max-height:min(620px,80dvh); min-height:0; }
@@ -226,6 +230,7 @@ html[data-size-class="expanded"] .ios-overlay-sheet[data-sheet-variant="companio
   .mobile-fs-header:not([data-rotated]) .mobile-fs-ep-pill { padding:0 7px; font-size:11px; }
   .feed-mobile-top-tools:not([data-rotated]) { gap:4px; }
   .feed-mobile-top-tools:not([data-rotated]) .feed-current-quality:not(.is-static) { min-width:38px !important; min-inline-size:38px !important; padding:0 7px; font-size:12px; }
+  .feed-mobile-top-tools:not([data-rotated]) .feed-top-rate-btn { min-width:38px; min-inline-size:38px; padding:0 8px; font-size:12px; }
   .mobile-fs-controls { gap:4px !important; }
   .mobile-fs-controls .mobile-fs-pill.ios-button { height:34px !important; min-height:34px !important; padding:0 8px !important; font-size:11.5px !important; }
   .mobile-fs-controls .mobile-fs-time { font-size:11px !important; }
@@ -300,6 +305,7 @@ html[data-size-class="expanded"] .ios-overlay-sheet[data-sheet-variant="companio
 .player-root .mobile-clean-lock.ios-button,
 .player-root .feed-current-quality,
 .player-root .feed-top-tool-btn,
+.player-root .feed-top-rate-btn,
 .player-root .feed-context-search,
 .player-root .backdrop-blur-md,
 .player-root .backdrop-blur-xl,
@@ -316,6 +322,7 @@ html[data-size-class="expanded"] .ios-overlay-sheet[data-sheet-variant="companio
 .player-root .mobile-clean-lock.ios-button,
 .player-root .feed-current-quality:not(.is-static),
 .player-root .feed-top-tool-btn:not(.is-active),
+.player-root .feed-top-rate-btn:not(.is-active),
 .player-root .feed-context-search { background: rgba(12, 15, 22, .72); }
 
 @media (pointer: fine) {

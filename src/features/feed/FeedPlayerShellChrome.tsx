@@ -804,6 +804,7 @@ export function FeedMobileTopTools({
   qualityMode: rawQualityMode, qualityPillLabel: rawQualityPillLabel,
   onSelectQuality, qualityMenuOpen = false, onOpenQualityMenu,
   muted = false, onToggleMuted, onLock, onOpenMore,
+  rate, setRate, onUnlockSpeed,
   playbackDisabled = false, searchLabel, onSearch,
 }: {
   isDesktop: boolean;
@@ -827,6 +828,9 @@ export function FeedMobileTopTools({
   onOpenQualityMenu?: () => void;
   muted?: boolean;
   onToggleMuted?: () => void;
+  rate?: number;
+  setRate?: (r: number) => void;
+  onUnlockSpeed?: () => void;
   onLock?: () => void;
   onOpenMore?: () => void;
   playbackDisabled?: boolean;
@@ -842,6 +846,7 @@ export function FeedMobileTopTools({
   const isHidden = (button: PlaybackButton) => !isPlaybackButtonAlwaysVisible(button)
     && hiddenPlaybackButtons.includes(button);
   const showFsMute = fs && !!onToggleMuted && !isHidden("mute");
+  const showPortraitRate = !fs && !!setRate && !isHidden("rate");
   const showFsLock = fs && !!onLock && !isHidden("lockControls");
   const showFsMore = fs && !!onOpenMore;
   const hasDynamicQualities = Boolean(qualityOptions && qualityOptions.length >= 2 && onSelectQuality);
@@ -909,6 +914,18 @@ export function FeedMobileTopTools({
       ) : (
         <span className="feed-current-quality is-static" aria-label={tr("feed.currentQuality", qualityAriaName)}><span className="truncate">{qualityText}</span></span>
       ))}
+      {showPortraitRate && (
+        <Button type="button"
+          aria-label={tr("feed.switchSpeedCurrentX", formatPlaybackRate(rate ?? 1))}
+          onClick={() => {
+            triggerHaptic("tap");
+            onUnlockSpeed?.();
+            setRate!(nextQuickRate(rate ?? 1));
+          }}
+          className={`feed-top-rate-btn pressable${(rate ?? 1) !== 1 ? " is-active" : ""}`}>
+          {formatPlaybackRate(rate ?? 1)}x
+        </Button>
+      )}
       {showFsMute && (
         <Button type="button" disabled={playbackDisabled}
           aria-label={muted ? tr("feed.unmute") : tr("common.mute")} aria-pressed={muted}
