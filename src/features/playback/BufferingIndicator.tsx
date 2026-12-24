@@ -94,27 +94,32 @@ export function useMediaSpeed(active: boolean): { bytesPerSec: number | null; st
   return state;
 }
 
-export function BufferingIndicator({ className = "", active = true, delayMs = 0 }: {
+export function BufferingIndicator({ className = "", active = true, delayMs = 0, holdMs = 0 }: {
   className?: string;
   active?: boolean;
   delayMs?: number;
+  /** 退出缓冲后延迟隐藏（拖尾防抖），避免 stall↔playing 频繁跳变造成转圈频闪；0=立即隐藏。 */
+  holdMs?: number;
 }) {
   const docVisible = useSyncExternalStore(subscribeDocVisible, getDocVisible, getDocVisible);
   const eligible = active && docVisible;
-  const [delayElapsed, setDelayElapsed] = useState(false);
+  const [shown, setShown] = useState(false);
   useEffect(() => {
-    setDelayElapsed(false);
-    if (!eligible || delayMs <= 0) return;
-    const timer = window.setTimeout(() => setDelayElapsed(true), delayMs);
-    return () => window.clearTimeout(timer);
-  }, [eligible, delayMs]);
-  const showing = eligible && (delayMs <= 0 || delayElapsed);
-  const { bytesPerSec, stalled } = useMediaSpeed(showing);
-  if (!showing) return null;
+    let timer: number | undefined;
+    if (eligible) {
+      if (delayMs <= 0) setShown(true);
+      else timer = window.setTimeout(() => setShown(true), delayMs);
+    } else {
+      timer = window.setTimeout(() => setShown(false), holdMs);
+    }
+    return () => { if (timer !== undefined) window.clearTimeout(timer); };
+  }, [eligible, delayMs, holdMs]);
+  const poll = shown && eligible;
+  const { bytesPerSec, stalled } = useMediaSpeed(poll);
   return (
-    <div data-playback-buffering="" className={`flex flex-col items-center justify-center gap-2 pointer-events-none ${className}`.trim()}>
+    <div data-playback-buffering="" aria-hidden={!shown} className={`flex flex-col items-center justify-center gap-2 pointer-events-none ${className}`.trim()} style={{ opacity: shown ? 1 : 0, transition: "opacity .16s ease-out" }}>
       <Loader className="w-9 h-9 spinner" />
-      {bytesPerSec !== null && (
+      {poll && bytesPerSec !== null && (
         <span
           aria-hidden="true"
           className={`px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold tabular-nums tracking-tight ${stalled ? "text-amber-300" : "text-white/90"}`}

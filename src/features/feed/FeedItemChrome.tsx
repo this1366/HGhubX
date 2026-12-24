@@ -24,6 +24,7 @@ import { ErrorRecoveryActions } from "../../shared/ui/ErrorRecoveryActions";
 import { LanHandoffIcon } from "../settings/lan/lanIcons";
 
 const FEED_BUFFERING_INDICATOR_DELAY_MS = 750;
+const FEED_BUFFERING_HOLD_MS = 350;
 
 /** 未锁屏、仅隐藏控件时，右侧悬浮锁屏入口的无操作自动隐藏时长。 */
 const CLEAN_LOCK_AUTO_HIDE_MS = 5000;
@@ -478,9 +479,9 @@ const FeedItemChrome = memo(function FeedItemChrome({
           </Button>
         </div>
       )}
-      {effectiveActive && !playbackDisabled && waiting && !err && !paused && !scrubbing && (
+      {effectiveActive && !playbackDisabled && !err && !paused && !scrubbing && (waiting || idle) && (
         <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
-          <BufferingIndicator key={recoveryKey} delayMs={FEED_BUFFERING_INDICATOR_DELAY_MS} />
+          <BufferingIndicator active={waiting} delayMs={FEED_BUFFERING_INDICATOR_DELAY_MS} holdMs={FEED_BUFFERING_HOLD_MS} />
         </div>
       )}
       {isActive && err && (
