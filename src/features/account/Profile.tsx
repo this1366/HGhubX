@@ -2156,25 +2156,6 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
               )}
             </Surface>
           )
-        ) : !compactDesktop ? (
-          capabilities.account ? (
-            <Button onClick={() => setLoginOpen(true)}
-              className={`ios-account-card shrink-0 w-full text-left flex ${isMobile ? "max-[420px]:flex-col max-[420px]:items-stretch" : "!py-3 !px-4"} items-center gap-3.5 pressable a-rise`}>
-              <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                <Avatar size={isMobile ? 56 : 42} icon={<IUser size={isMobile ? 26 : 20} />} hue={220} ring />
-                <div className="flex-1 min-w-0">
-                  <div className="text-[16px] font-bold text-on">{tr("account.notSignedIn")}</div>
-                  <div className="text-[12px] text-mut mt-0.5 leading-relaxed">{tr("account.signInToViewAccountFavorites")}</div>
-                  <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1.5 text-[12px] text-mut tabular-nums">
-                    <span className="whitespace-nowrap">{tr("common.favorites")}{" "}<b className="text-on">{globalFavDisplay}</b></span>
-                    <span className="whitespace-nowrap">{tr("account.watched")}{" "}<b className="text-on">{globalHistoryDisplay}</b></span>
-                  </div>
-                </div>
-              </div>
-              <span className={`inline-flex items-center justify-center gap-0.5 rounded-full bg-primary text-on-primary text-[13px] font-semibold shrink-0 ${isMobile ? "min-h-10 h-10 pl-4 pr-3 max-[420px]:w-full" : "h-9 pl-3.5 pr-2.5"}`}>{tr("account.signIn2")}<IChevR size={14} />
-              </span>
-            </Button>
-          ) : null
         ) : null}
 
         {user && capabilities.account && accountSync.error && <div role="alert" className="mt-3 shrink-0 rounded-(--r-sm) bg-s3 px-3.5 py-3 text-[13px] flex flex-wrap items-center justify-between gap-2">
