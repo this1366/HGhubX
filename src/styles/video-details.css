@@ -78,6 +78,9 @@ html[data-cover-aspect="square"] .video-details-cover { --detail-cover-w:88px; b
 .mobile-playback-episodes.ios-button { flex:1; min-width:0; padding:0 15px; display:flex; align-items:center; gap:8px; font-size:14px; font-weight:650; }
 .mobile-playback-episodes>span { flex:1; min-width:0; overflow:hidden; text-align:left; text-overflow:ellipsis; white-space:nowrap; }
 .mobile-playback-fullscreen.ios-button,.mobile-playback-quick.ios-button { flex:none; padding:0; display:grid; place-items:center; }
+/* 首页底栏「选集」按钮宽度自适应文字（不整行撑满，max-width 防溢出）；右侧其余按钮与交互不变 */
+.mobile-playback-dock-home .mobile-playback-episodes.ios-button { flex:0 1 auto; max-width:70%; }
+.mobile-playback-dock-home .mobile-playback-episodes>span { flex:0 1 auto; }
 .mobile-playback-fullscreen.ios-button { width:52px; }
 .mobile-playback-quick.ios-button { width:44px; }
 .mobile-playback-quick.is-on,.mobile-fs-controls .is-on { color:#f5c451; }

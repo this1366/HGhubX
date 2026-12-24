@@ -222,19 +222,7 @@ const FeedItemChrome = memo(function FeedItemChrome({
           </>
         )
       ) : null}
-      {/* 首页（home）播放器左上角当前集数徽标：避开状态栏/刘海安全区，靠左上角、不与右上 1x/⋮ 冲突；原左下不再重复。 */}
-      {!fs && !clean && !isDesktop && mode === "home" && kind === "video" && (
-        <div className="mobile-idle-chrome absolute z-30 pointer-events-none"
-          style={{
-            top: "calc(var(--sat, 0px) + 6px)",
-            left: "calc(var(--sal, 0px) + 12px)",
-            maxWidth: "min(45vw, 160px)",
-          }}>
-          <span className="whitespace-nowrap text-[15px] font-semibold leading-snug hg-ink-2 hg-ov-shadow-strong">
-            {tr("feed.ep3", curEp)}
-          </span>
-        </div>
-      )}
+      {/* 首页左上角不再渲染“第N集”；集数已移至剧名与“选集”条之间（见底部元信息区）。右上 ⋮ 与安全区避让保持不变。 */}
       {/* Non-fullscreen clean mode keeps the floating side lock; fullscreen lock lives in FeedMobileTopTools. */}
       {showCleanLock && (
         <Button aria-label={tr("feed.lockScreen")} title={tr("feed.lockScreen")} onClick={handleCleanLockClick}
@@ -391,6 +379,9 @@ const FeedItemChrome = memo(function FeedItemChrome({
             <div className={`mobile-video-meta-copy relative pb-1 flex items-center gap-2 transition-opacity duration-150 ${scrubbing ? "opacity-35" : ""}`}>
               <div className="flex-1 min-w-0">
                 <p className="text-[15px] font-semibold leading-snug hg-ink-2 hg-ov-shadow-strong clamp-2">{meta.episodeTitle || meta.title}</p>
+                {mode === "home" && kind === "video" && (episodes.length > 0 || curEp > 0) && (
+                  <div className="mobile-video-episode">{tr("feed.ep3", curEp)}</div>
+                )}
                 {kind === "video" && mode !== "home" && (capabilities.detail.episodes ? (
                   <div className="min-w-0">
                     <Button type="button" onClick={() => setPanel("episodes")}
