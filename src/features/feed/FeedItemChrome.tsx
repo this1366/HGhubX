@@ -222,6 +222,20 @@ const FeedItemChrome = memo(function FeedItemChrome({
           </>
         )
       ) : null}
+      {/* 首页（home）播放器左上角当前集数徽标：避开状态栏/刘海安全区，靠左上角、不与右上 1x/⋮ 冲突；原左下不再重复。 */}
+      {!fs && !clean && !isDesktop && mode === "home" && kind === "video" && (
+        <div className="mobile-idle-chrome absolute z-30 pointer-events-none"
+          style={{
+            top: "calc(max(var(--sat, 0px), var(--native-sat, 0px), env(safe-area-inset-top, 0px)) + 8px)",
+            left: "calc(var(--sal, 0px) + 12px)",
+            maxWidth: "min(45vw, 160px)",
+          }}>
+          <span className="inline-block max-w-full rounded-md px-1.5 py-px text-[12px] font-bold text-white tsh"
+            style={{ background: "rgba(255,255,255,.16)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "middle" }}>
+            {tr("feed.ep3", curEp)}
+          </span>
+        </div>
+      )}
       {/* Non-fullscreen clean mode keeps the floating side lock; fullscreen lock lives in FeedMobileTopTools. */}
       {showCleanLock && (
         <Button aria-label={tr("feed.lockScreen")} title={tr("feed.lockScreen")} onClick={handleCleanLockClick}
@@ -378,7 +392,7 @@ const FeedItemChrome = memo(function FeedItemChrome({
             <div className={`mobile-video-meta-copy relative pb-1 flex items-center gap-2 transition-opacity duration-150 ${scrubbing ? "opacity-35" : ""}`}>
               <div className="flex-1 min-w-0">
                 <p className="text-[15px] font-semibold leading-snug hg-ink-2 hg-ov-shadow-strong clamp-2">{meta.episodeTitle || meta.title}</p>
-                {kind === "video" && (capabilities.detail.episodes ? (
+                {kind === "video" && mode !== "home" && (capabilities.detail.episodes ? (
                   <div className="min-w-0">
                     <Button type="button" onClick={() => setPanel("episodes")}
                       aria-label={episodes.length > 0 ? tr("feed.episodesCurrentlyEp", curEp, episodes.length) : tr("common.episodes")}
