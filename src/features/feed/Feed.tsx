@@ -572,7 +572,7 @@ export default function Feed({
           isDesktop={isDesktop} active={active && !searching} fs={fs} idle={chromeIdle} rotated={rotated} vpLandscape={vpLandscape}
           theater={theater} setTheater={setTheater} fullscreen={fullscreen} controlsLocked={controlsLocked}
           paused={paused} duration={duration} rate={rate} setRate={setRate} effRate={effRate} gestureCue={cue} lockedRate={lockedRate} onUnlockSpeed={unlockSpeed}
-          muted={muted} setMuted={setMuted} volume={volume} setVolume={setVolume} swipeEp={swipeEp} setSwipeEp={setSwipeEp}
+          muted={muted} setMuted={setMuted} volume={volume} setVolume={setVolume} swipeEp={swipeEp} setSwipeEp={setSwipeEp} skipSeries={skipSeries} canSkip={kind === "video" && episodes.length > 1 && index < effectiveVideoIds.length - 1}
           preferHevc={preferHevc} setPreferHevc={quality.onPreferHevcChange} hasHevc={Boolean(hevcUrl)} hasQuality={Boolean(playUrl)}
           qualityPlan={quality.plan} onSelectQuality={quality.plan.canSwitch ? quality.onSelectQuality : undefined} onLineSwitched={retryStream} quickMenu={quickMenu} setQuickMenu={setQuickMenu}
           onScrubbingChange={setDesktopScrubbing} portraitFit={portraitFit} setPortraitFit={setPortraitFit}

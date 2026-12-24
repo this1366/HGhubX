@@ -3,7 +3,7 @@ import { Button, SegmentedControl, Surface } from "../../shared/ui/ios/controls"
 import { Toggle } from "../../shared/ui/ui";
 import {
   IBoltF, IClock, IClose, IComment, IExpand, IEyeOff, IFilm, IHeart, IHeartF,
-  IList, ILockF, IRefresh, IStar, IStarF, IVertSwap, IVol, IVolMute,
+  IList, ILockF, INext, IRefresh, IStar, IStarF, IVertSwap, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { triggerHaptic } from "../../shared/lib/haptics";
@@ -121,6 +121,8 @@ export type PlaybackSettingsPanelProps = {
   onToggleSwipe?: () => void;
   canEpisodes?: boolean;
   onOpenEpisodes?: () => void;
+  canSkip?: boolean;
+  onSkipSeries?: () => void;
   onDownload?: () => void;
   downloadBusy?: boolean;
   canLines?: boolean;
@@ -142,6 +144,7 @@ export function PlaybackSettingsPanel({
   canComments = false, onOpenComments,
   canSwipeEpisode = false, swipeEp = false, onToggleSwipe,
   canEpisodes = false, onOpenEpisodes,
+  canSkip = false, onSkipSeries,
   onDownload, downloadBusy = false,
   onReplay,
   onOpenHandoff, onClose,
@@ -160,6 +163,10 @@ export function PlaybackSettingsPanel({
   const swipeTile: QuickTile | null =
     canSwipeEpisode && onToggleSwipe
       ? { id: "swipeEpisode", hideKey: "swipeEpisode", label: tr("feed.swipeEp"), ariaLabel: swipeEp ? tr("feed.disableEpisodeSwipe") : tr("feed.enableEpisodeSwipe"), icon: <IVertSwap size={18} />, active: swipeEp, toggle: true, disabled: playbackDisabled, onClick: onToggleSwipe }
+      : null;
+  const skipTile: QuickTile | null =
+    canSkip && onSkipSeries
+      ? { id: "skipSeries", hideKey: "skipSeries", label: tr("feed.skipSeries"), ariaLabel: tr("feed.skipSeries"), icon: <INext size={18} />, disabled: playbackDisabled, onClick: () => { triggerHaptic("tap"); onSkipSeries(); } }
       : null;
   const replayTile: QuickTile | null =
     hasMedia && !playbackDisabled && onReplay
@@ -228,7 +235,7 @@ export function PlaybackSettingsPanel({
     muteTile, commentsTile, pipTile,       // 第 2 行：取消静音 / 弹幕 / 小窗播放（预留）
     lockTile, likeTile, favoriteTile,      // 第 3 行：锁定屏幕 / 点赞 / 收藏
     downloadTile, hdTile, fitTile,          // 第 4 行：下载 / 优先高清磁贴 / 画面尺寸磁贴
-    rateTile, null, null,                   // 第 5 行：倍速磁贴（动态当前倍率）+ 2 个预留槽位
+    rateTile, skipTile, null,                   // 第 5 行：倍速磁贴 / 跳过本剧磁贴 + 1 个预留槽位
   ];
 
   return <div className="playback-settings-sheet" data-sheet-body="">

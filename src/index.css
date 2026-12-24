@@ -163,7 +163,7 @@ html.theme-light .post-player input[type="range"].hg-range::-webkit-slider-thumb
 }
 @keyframes kf-spin { to{transform:rotate(360deg)} }
 @keyframes kf-toast { from{opacity:0;transform:translate3d(0,10px,0) scale(.97)} to{opacity:1;transform:none} }
-.a-toast { animation: kf-toast .18s cubic-bezier(.22,1,.36,1) both; }
+.a-toast { animation: kf-toast .18s cubic-bezier(.22,1,.36,1) both; width: fit-content; max-width: 100%; }
 .spinner { border: 3px solid rgba(255,255,255,.18); border-top-color: var(--p-primary); border-radius: 999px; animation: kf-spin .8s linear infinite; }
 /* Pause all infinite compositor/paint animations when hidden, covered, hibernating, or in native PiP. */
 :is(html[data-page-hidden="true"], .ios-layer-hidden, .ios-tab-pane-hidden, .ios-tab-pane-warm, [hidden], [inert], html.native-pip) .shimmer::after,

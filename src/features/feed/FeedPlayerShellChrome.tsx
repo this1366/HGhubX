@@ -109,6 +109,8 @@ type Props = {
   likeCount: number;
   collectCount: number;
   episodes: Episode[];
+  skipSeries?: () => void;
+  canSkip?: boolean;
   related: VideoCard[];
   follows: number[];
   followPending: boolean;
@@ -145,7 +147,7 @@ export function FeedPlayerShellChrome({
   videoRef, barRef, playbackClock,
   isDesktop, active, fs, idle, rotated, vpLandscape, theater, setTheater, fullscreen, controlsLocked,
   paused, duration, rate, setRate, effRate, gestureCue, lockedRate, onUnlockSpeed,
-  muted, setMuted, volume, setVolume, swipeEp, setSwipeEp, preferHevc, setPreferHevc, hasHevc = false, hasQuality = true,
+  muted, setMuted, volume, setVolume, swipeEp, setSwipeEp, preferHevc, setPreferHevc, hasHevc = false, hasQuality = true, skipSeries, canSkip = false,
   qualityPlan, qualityOptions: rawQualityOptions, activeQuality: rawActiveQuality = null, qualityMode: rawQualityMode, qualityPillLabel: rawQualityPillLabel,
   onSelectQuality, onLineSwitched, quickMenu = null, setQuickMenu,
   onScrubbingChange, portraitFit, setPortraitFit,
@@ -678,6 +680,8 @@ export function FeedPlayerShellChrome({
               onToggleSwipe={() => { const next = !swipeEp; setSwipeEp(next); toast(next ? tr("feed.verticalSwipeForEpisodesOn") : tr("feed.verticalSwipeForEpisodesOff"), "info", "playback-hint"); }}
               canEpisodes={kind === "video" && capabilities.detail.episodes}
               onOpenEpisodes={() => setPanel("episodes")}
+              canSkip={canSkip}
+              onSkipSeries={skipSeries}
               onDownload={kind === "video" && activeSource?.id ? handleDownload : undefined}
               downloadBusy={dlBusy}
               canLines={capabilities.lines}
