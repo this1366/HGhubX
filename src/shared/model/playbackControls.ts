@@ -21,6 +21,8 @@ export const PLAYBACK_BUTTONS = [
   { id: "mute", label: N_("common.mute"), hint: N_("shared.portraitDockAndFullscreenTopRight") },
   { id: "swipeEpisode", label: N_("player.swipeForEpisodes"), hint: N_("shared.portraitDockStillAvailableInMore") },
   { id: "skipSeries", label: N_("feed.skipSeries"), hint: N_("shared.portraitDockStillAvailableInMore") },
+  { id: "skipIntroOutro", label: N_("settings.skipIntroOutro"), hint: N_("shared.portraitDockStillAvailableInMore") },
+  { id: "backgroundPlay", label: N_("settings.backgroundPlay"), hint: N_("shared.portraitDockStillAvailableInMore") },
   { id: "fullscreen", label: N_("common.fullscreen"), hint: N_("shared.portraitAndFullscreenDockStill") },
   { id: "rate", label: N_("common.speed"), hint: N_("shared.fullscreenBarHoldVideoOrOpen") },
   { id: "preferHd", label: N_("feed.preferHd"), hint: N_("shared.portraitDockAndFullscreenTopRight") },

@@ -3,7 +3,7 @@ import { Button, SegmentedControl, Surface } from "../../shared/ui/ios/controls"
 import { Toggle } from "../../shared/ui/ui";
 import {
   IBoltF, IClock, IClose, IComment, IExpand, IEyeOff, IFilm, IHeart, IHeartF,
-  IList, ILockF, INext, IRefresh, IStar, IStarF, IVertSwap, IVol, IVolMute,
+  IList, ILockF, INext, IRefresh, IStar, IStarF, IVertSwap, IVol, IVolMute, IHome,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { triggerHaptic } from "../../shared/lib/haptics";
@@ -123,6 +123,10 @@ export type PlaybackSettingsPanelProps = {
   onOpenEpisodes?: () => void;
   canSkip?: boolean;
   onSkipSeries?: () => void;
+  skipIntroOutroOn?: boolean;
+  onToggleSkipIntroOutro?: () => void;
+  backgroundPlay?: boolean;
+  onToggleBackgroundPlay?: () => void;
   onDownload?: () => void;
   downloadBusy?: boolean;
   canLines?: boolean;
@@ -146,6 +150,7 @@ export function PlaybackSettingsPanel({
   canEpisodes = false, onOpenEpisodes,
   canSkip = false, onSkipSeries,
   fs = false, onToggleFullscreen,
+  skipIntroOutroOn = false, onToggleSkipIntroOutro, backgroundPlay = false, onToggleBackgroundPlay,
   onDownload, downloadBusy = false,
   onReplay,
   onOpenHandoff, onClose,
@@ -235,12 +240,21 @@ export function PlaybackSettingsPanel({
     onToggleFullscreen
       ? { id: "fullscreen", hideKey: "fullscreen", label: tr("common.fullscreen"), ariaLabel: tr("common.fullscreen"), icon: <IExpand size={18} />, active: fs, toggle: true, disabled: playbackDisabled, onClick: onToggleFullscreen }
       : null;
+  const skipIntroOutroTile: QuickTile | null =
+    onToggleSkipIntroOutro
+      ? { id: "skipIntroOutro", hideKey: "skipIntroOutro", label: tr("settings.skipIntroOutro"), ariaLabel: tr("settings.skipIntroOutro"), icon: <IClock size={18} />, active: skipIntroOutroOn, toggle: true, onClick: onToggleSkipIntroOutro }
+      : null;
+  const backgroundPlayTile: QuickTile | null =
+    onToggleBackgroundPlay
+      ? { id: "backgroundPlay", hideKey: "backgroundPlay", label: tr("settings.backgroundPlay"), ariaLabel: tr("settings.backgroundPlay"), icon: <IHome size={18} />, active: backgroundPlay, toggle: true, onClick: onToggleBackgroundPlay }
+      : null;
   const slots: (QuickTile | null)[] = [
     episodeTile, swipeTile, replayTile,    // 第 1 行：选集 / 划切集 / 重播本集
     muteTile, commentsTile, pipTile,       // 第 2 行：取消静音 / 弹幕 / 小窗播放（预留）
     lockTile, likeTile, favoriteTile,      // 第 3 行：锁定屏幕 / 点赞 / 收藏
     downloadTile, hdTile, fitTile,          // 第 4 行：下载 / 优先高清磁贴 / 画面尺寸磁贴
-    rateTile, skipTile, fullscreenTile,                   // 第 5 行：倍速磁贴 / 跳过本剧磁贴 + 1 个预留槽位
+    rateTile, skipTile, fullscreenTile,                   // 第 5 行：倍速磁贴 / 跳过本剧磁贴 / 全屏磁贴
+    skipIntroOutroTile, backgroundPlayTile, null,         // 第 6 行：跳过头尾 / 后台播放 + 1 个预留槽位
   ];
 
   return <div className="playback-settings-sheet" data-sheet-body="">
