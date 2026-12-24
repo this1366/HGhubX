@@ -7,7 +7,7 @@ import {
   type PlaybackButton,
 } from "../../shared/model/playbackControls";
 import { usePreferences } from "../../shared/model/store";
-import { IBoltF, IChevR, IComment, IExpand, IHeart, IList, ILockF, IMore, ISettings, IStar, IVertSwap, IVolMute } from "../../shared/ui/icons";
+import { IBoltF, IChevR, IComment, IExpand, IFilm, IHeart, IList, ILockF, IMore, ISettings, IStar, IVertSwap, IVolMute } from "../../shared/ui/icons";
 import { Button } from "../../shared/ui/ios/controls";
 import { Toggle } from "../../shared/ui/ui";
 import "../../styles/playback-controls.css";
@@ -29,6 +29,7 @@ const ICONS: Record<PlaybackButton, ReactNode> = {
   swipeEpisode: <IVertSwap size={16} />,
   fullscreen: <IExpand size={16} />,
   rate: <IBoltF size={16} />,
+  preferHd: <IFilm size={16} />,
   lockControls: <ILockF size={16} />,
 };
 

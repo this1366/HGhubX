@@ -128,6 +128,8 @@ button.feed-top-rate-btn::after { content:""; position:absolute; inset:-4px; }
 .playback-quick-grid { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:8px; margin:0; }
 .playback-quick-tile.ios-button { grid-column:span 4; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; width:100%; min-width:0 !important; min-inline-size:0 !important; min-height:60px; min-block-size:60px !important; padding:8px 6px; border:1px solid var(--ios-edge); border-radius:14px; background:var(--p-s1); color:var(--p-on); box-shadow:none; text-align:center; }
 .playback-quick-tile.ios-button.is-empty { border-color:transparent; background:transparent; box-shadow:none; pointer-events:none; }
+.playback-quick-tile.ios-button.is-hidden-control { position:relative; opacity:.46; border-style:dashed; }
+.playback-quick-tile-hidden-badge { position:absolute; top:5px; right:6px; display:grid; place-items:center; color:var(--p-on); opacity:.85; pointer-events:none; }
 .playback-quick-grid[data-tile-count="1"]>.playback-quick-tile.ios-button { grid-column:span 12; }
 .playback-quick-grid[data-tile-count="2"]>.playback-quick-tile.ios-button { grid-column:span 6; }
 .playback-quick-grid:is([data-tile-count="4"],[data-tile-count="8"])>.playback-quick-tile.ios-button { grid-column:span 3; }

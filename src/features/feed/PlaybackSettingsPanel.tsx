@@ -1,18 +1,81 @@
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { Button, SegmentedControl, Surface } from "../../shared/ui/ios/controls";
 import { Toggle } from "../../shared/ui/ui";
 import {
-  IBoltF, IClock, IClose, IComment, IExpand, IFilm, IHeart, IHeartF,
+  IBoltF, IClock, IClose, IComment, IExpand, IEyeOff, IFilm, IHeart, IHeartF,
   IList, ILockF, IRefresh, IStar, IStarF, IVertSwap, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { triggerHaptic } from "../../shared/lib/haptics";
+import { usePreferences } from "../../shared/model/store";
+import type { PlaybackButton } from "../../shared/model/playbackControls";
 import type { ResolvedQualityOption } from "../playback/qualityPolicy";
 import { formatPlaybackRate } from "../playback/playbackRates";
 import { isAndroid } from "../../shared/api/api";
 import { LanHandoffIcon } from "../settings/lan/lanIcons";
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
+
+/** 长按阈值（ms）：超过则切换首页对应控件显隐，并抑制随后误触发的短按 onClick。 */
+const TILE_LONG_PRESS_MS = 520;
+
+/** 播放设置面板磁贴：短按执行原有动作；对带 hideKey 的磁贴长按切换首页对应控件显隐。
+ *  长按后松手不触发 onClick；隐藏态以降透明度+虚线边框+右上角「隐藏」角标区分。 */
+function QuickTileButton({ tile, hidden, onToggleHide }: {
+  tile: QuickTile; hidden: boolean; onToggleHide: (id: PlaybackButton) => void;
+}) {
+  const timerRef = useRef<number | null>(null);
+  const suppressRef = useRef(false);
+  const canHide = Boolean(tile.hideKey) && !tile.disabled;
+  const clearTimer = () => {
+    if (timerRef.current !== null && typeof window !== "undefined") {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+  useEffect(() => clearTimer, []);
+  const onPointerDown = () => {
+    if (!canHide) return;
+    suppressRef.current = false;
+    clearTimer();
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      suppressRef.current = true;
+      triggerHaptic("tap");
+      if (tile.hideKey) onToggleHide(tile.hideKey);
+    }, TILE_LONG_PRESS_MS);
+  };
+  const onPointerEnd = () => clearTimer();
+  const onClick = () => {
+    if (suppressRef.current) { suppressRef.current = false; return; }
+    tile.onClick();
+  };
+  return (
+    <Button
+      type="button"
+      data-quick-action={tile.id}
+      disabled={tile.disabled}
+      aria-busy={tile.busy}
+      aria-pressed={tile.toggle ? tile.active : undefined}
+      aria-label={tile.ariaLabel ?? tile.label}
+      onClick={onClick}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerEnd}
+      onPointerLeave={onPointerEnd}
+      onPointerCancel={onPointerEnd}
+      onContextMenu={(e) => { if (canHide) e.preventDefault(); }}
+      className={`playback-quick-tile pressable${tile.active ? " is-on" : ""}${tile.tone ? ` is-${tile.tone}` : ""}${hidden ? " is-hidden-control" : ""}`}
+    >
+      <span className="playback-quick-tile-icon" aria-hidden="true">{tile.icon}</span>
+      <span className="playback-quick-tile-label">{tile.label}</span>
+      {hidden && (
+        <span className="playback-quick-tile-hidden-badge" aria-hidden="true">
+          <IEyeOff size={12} />
+        </span>
+      )}
+    </Button>
+  );
+}
 
 type QuickTile = {
   id: string;
@@ -25,6 +88,8 @@ type QuickTile = {
   disabled?: boolean;
   busy?: boolean;
   onClick: () => void;
+  /** 关联的首页控件显隐键；设置后该磁贴支持长按切换首页对应控件显隐。 */
+  hideKey?: PlaybackButton;
 };
 
 export type PlaybackSettingsPanelProps = {
@@ -81,14 +146,20 @@ export function PlaybackSettingsPanel({
   onReplay,
   onOpenHandoff, onClose,
 }: PlaybackSettingsPanelProps) {
+  const { hiddenPlaybackButtons, setHiddenPlaybackButtons } = usePreferences();
+  const toggleHidden = useCallback((id: PlaybackButton) => {
+    setHiddenPlaybackButtons(hiddenPlaybackButtons.includes(id)
+      ? hiddenPlaybackButtons.filter((x) => x !== id)
+      : [...hiddenPlaybackButtons, id]);
+  }, [hiddenPlaybackButtons, setHiddenPlaybackButtons]);
   // 每个功能槽构造为「有则给 tile、无则 null」；null 会被渲染为占位空格，保持 3×4 网格对齐。
   const episodeTile: QuickTile | null =
     canEpisodes && onOpenEpisodes
-      ? { id: "episodePicker", label: tr("common.episodes"), icon: <IList size={18} />, onClick: onOpenEpisodes }
+      ? { id: "episodePicker", hideKey: "episodePicker", label: tr("common.episodes"), icon: <IList size={18} />, onClick: onOpenEpisodes }
       : null;
   const swipeTile: QuickTile | null =
     canSwipeEpisode && onToggleSwipe
-      ? { id: "swipeEpisode", label: tr("feed.swipeEp"), ariaLabel: swipeEp ? tr("feed.disableEpisodeSwipe") : tr("feed.enableEpisodeSwipe"), icon: <IVertSwap size={18} />, active: swipeEp, toggle: true, disabled: playbackDisabled, onClick: onToggleSwipe }
+      ? { id: "swipeEpisode", hideKey: "swipeEpisode", label: tr("feed.swipeEp"), ariaLabel: swipeEp ? tr("feed.disableEpisodeSwipe") : tr("feed.enableEpisodeSwipe"), icon: <IVertSwap size={18} />, active: swipeEp, toggle: true, disabled: playbackDisabled, onClick: onToggleSwipe }
       : null;
   const replayTile: QuickTile | null =
     hasMedia && !playbackDisabled && onReplay
@@ -96,18 +167,18 @@ export function PlaybackSettingsPanel({
       : null;
   const muteTile: QuickTile | null =
     hasMedia && onToggleMuted
-      ? { id: "mute", label: muted ? tr("feed.unmute") : tr("common.mute"), icon: muted ? <IVolMute size={18} /> : <IVol size={18} />, active: muted, toggle: true, disabled: playbackDisabled, onClick: onToggleMuted }
+      ? { id: "mute", hideKey: "mute", label: muted ? tr("feed.unmute") : tr("common.mute"), icon: muted ? <IVolMute size={18} /> : <IVol size={18} />, active: muted, toggle: true, disabled: playbackDisabled, onClick: onToggleMuted }
       : null;
   const commentsTile: QuickTile | null =
     onOpenComments
-      ? { id: "comments", label: tr("common.comments"), icon: <IComment size={18} />, onClick: onOpenComments }
+      ? { id: "comments", hideKey: "comments", label: tr("common.comments"), icon: <IComment size={18} />, onClick: onOpenComments }
       : null;
   // 小窗播放（画中画）：当前分支未接入，固定保留可扩展占位；未来传入 onTogglePip 即可填充此槽。
   const pipTile: QuickTile | null = null;
   // 优先高清/标清磁贴：复用静音磁贴同样的 toggle 样式与网格对齐，
   // 开=“优先高清” + is-on 高亮底，关=“标清” + 常态底。preferHevc 仍驱动同一路径、行为不变。
   const hdTile: QuickTile | null = hasMedia
-    ? { id: "preferHd", label: preferHevc ? tr("feed.preferHd") : tr("feed.sd"), icon: <IFilm size={18} />, active: preferHevc, toggle: true, onClick: () => { triggerHaptic("tap"); onPreferHevc(!preferHevc); } }
+    ? { id: "preferHd", hideKey: "preferHd", label: preferHevc ? tr("feed.preferHd") : tr("feed.sd"), icon: <IFilm size={18} />, active: preferHevc, toggle: true, onClick: () => { triggerHaptic("tap"); onPreferHevc(!preferHevc); } }
     : null;
   // 画面尺寸磁贴：同静音/优先高清 toggle 样式，复用 portraitFit 与 onPortraitFit、持久化路径不变。
   // contain（适应）→ “画面适应” + is-on 高亮底；cover（铺满）→ “画面铺满” + 常态底。仅面板（竖屏）。
@@ -118,24 +189,25 @@ export function PlaybackSettingsPanel({
   // 点击沿 RATES 循环到下一档；非 1x 为高亮激活态；标签取 1.0/2.0/3.0 带一位小数，0.5/0.75/1.25/1.5 原样，后缀“×”。
   const rateTileLabel = (v: number) => (v === 1 || v === 2 || v === 3 ? v.toFixed(1) : String(v));
   const rateTile: QuickTile | null = hasMedia
-    ? { id: "rate", label: `${rateTileLabel(rate)}×`, ariaLabel: tr("feed.speedX", rateTileLabel(rate)), icon: <IBoltF size={18} />, active: rate !== 1, toggle: true, onClick: () => { triggerHaptic("tap"); const list = RATES as readonly number[]; const i = list.indexOf(rate); onRate(i >= 0 ? list[(i + 1) % list.length] ?? 1 : 1); } }
+    ? { id: "rate", hideKey: "rate", label: `${rateTileLabel(rate)}×`, ariaLabel: tr("feed.speedX", rateTileLabel(rate)), icon: <IBoltF size={18} />, active: rate !== 1, toggle: true, onClick: () => { triggerHaptic("tap"); const list = RATES as readonly number[]; const i = list.indexOf(rate); onRate(i >= 0 ? list[(i + 1) % list.length] ?? 1 : 1); } }
     : null;
   const lockTile: QuickTile | null =
     hasMedia && !playbackDisabled && onLock
-      ? { id: "lockControls", label: tr("feed.lockScreen"), icon: <ILockF size={18} />, onClick: onLock }
+      ? { id: "lockControls", hideKey: "lockControls", label: tr("feed.lockScreen"), icon: <ILockF size={18} />, onClick: onLock }
       : null;
   const likeTile: QuickTile | null =
     onLike
-      ? { id: "like", label: liked ? tr("feed.liked") : tr("common.likes"), ariaLabel: tr("common.likes"), icon: liked ? <IHeartF size={18} /> : <IHeart size={18} />, active: liked, tone: "like", toggle: true, disabled: likePending, busy: likePending, onClick: () => { void onLike(); } }
+      ? { id: "like", hideKey: "like", label: liked ? tr("feed.liked") : tr("common.likes"), ariaLabel: tr("common.likes"), icon: liked ? <IHeartF size={18} /> : <IHeart size={18} />, active: liked, tone: "like", toggle: true, disabled: likePending, busy: likePending, onClick: () => { void onLike(); } }
       : null;
   const favoriteTile: QuickTile | null =
     onFav
-      ? { id: "favorite", label: collected ? tr("feed.savedToFavorites") : tr("common.favorites"), icon: collected ? <IStarF size={18} /> : <IStar size={18} />, active: collected, tone: "gold", toggle: true, disabled: collectPending, busy: collectPending, onClick: () => { void onFav(); } }
+      ? { id: "favorite", hideKey: "favorite", label: collected ? tr("feed.savedToFavorites") : tr("common.favorites"), icon: collected ? <IStarF size={18} /> : <IStar size={18} />, active: collected, tone: "gold", toggle: true, disabled: collectPending, busy: collectPending, onClick: () => { void onFav(); } }
       : null;
   const downloadTile: QuickTile | null =
     onDownload
       ? {
           id: "download",
+          hideKey: "download",
           label: tr("offline.download"),
           icon: (
             <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -168,20 +240,12 @@ export function PlaybackSettingsPanel({
       <div className="playback-quick-grid" data-tile-count={slots.length} role="group" aria-label={tr("feed.quickActions")}>
         {slots.map((tile, i) =>
           tile ? (
-            <Button
+            <QuickTileButton
               key={tile.id}
-              type="button"
-              data-quick-action={tile.id}
-              disabled={tile.disabled}
-              aria-busy={tile.busy}
-              aria-pressed={tile.toggle ? tile.active : undefined}
-              aria-label={tile.ariaLabel ?? tile.label}
-              onClick={tile.onClick}
-              className={`playback-quick-tile pressable${tile.active ? " is-on" : ""}${tile.tone ? ` is-${tile.tone}` : ""}`}
-            >
-              <span className="playback-quick-tile-icon" aria-hidden="true">{tile.icon}</span>
-              <span className="playback-quick-tile-label">{tile.label}</span>
-            </Button>
+              tile={tile}
+              hidden={tile.hideKey ? hiddenPlaybackButtons.includes(tile.hideKey) : false}
+              onToggleHide={toggleHidden}
+            />
           ) : (
             <span key={`slot-empty-${i}`} data-quick-slot={i} aria-hidden="true" className="playback-quick-tile ios-button is-empty" />
           )

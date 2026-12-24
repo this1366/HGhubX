@@ -877,7 +877,7 @@ export function FeedMobileTopTools({
       {onSearch && !fs && <Button type="button" aria-label={searchLabel ?? tr("common.search")} onClick={onSearch} className="feed-context-search pressable">
         <ISearch size={14} /><span>{searchLabel ?? tr("common.search")}</span>
       </Button>}
-      {qualityText && (hasDynamicQualities ? (
+      {qualityText && (fs || !isHidden("preferHd")) && (hasDynamicQualities ? (
         isLegacyTwoQuality ? (
           <Button type="button"
             className={`feed-current-quality pressable${currentQuality === "HD" ? " is-hd" : ""}`}
