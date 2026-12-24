@@ -39,6 +39,8 @@ function IEdit({ size = 15 }: { size?: number }) {
   );
 }
 
+const GROUP_FILTER_KEY = "hg.source.quickswitcher.group";
+
 export default function SourceQuickSwitcher({ open, onClose, onManage }: {
   open: boolean;
   onClose: () => void;
@@ -54,7 +56,13 @@ export default function SourceQuickSwitcher({ open, onClose, onManage }: {
   const [organization, setOrganization] = useState(EMPTY_ORGANIZATION);
   const [checks, setChecks] = useState<ReadonlyMap<string, SourceCheckSnapshot>>(() => new Map());
   const [query, setQuery] = useState("");
-  const [groupFilter, setGroupFilter] = useState("all");
+  const [groupFilter, setGroupFilterState] = useState<string>(() => {
+    try { return localStorage.getItem(GROUP_FILTER_KEY) || "all"; } catch { return "all"; }
+  });
+  const setGroupFilter = useCallback((g: string) => {
+    setGroupFilterState(g);
+    try { localStorage.setItem(GROUP_FILTER_KEY, g); } catch { /* 忽略持久化失败 */ }
+  }, []);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
@@ -112,7 +120,6 @@ export default function SourceQuickSwitcher({ open, onClose, onManage }: {
       setLoading(false);
       setFocusedId("");
       setQuery("");
-      setGroupFilter("all");
       setOrgEdit(null);
       return;
     }
@@ -140,6 +147,10 @@ export default function SourceQuickSwitcher({ open, onClose, onManage }: {
     };
     refreshOrg();
     refreshChecks();
+    try {
+      const saved = localStorage.getItem(GROUP_FILTER_KEY);
+      if (saved && saved !== "all" && !readSourceOrganization().groups.some((gr) => gr.id === saved)) setGroupFilter("all");
+    } catch { /* 忽略 */ }
     const onCatalogChanged = (event: Event) => setFallbackSnapshot(prev => applySourceCatalogChange(prev, event));
     window.addEventListener("hg:source-changed", onSourceChanged);
     window.addEventListener(SOURCE_CATALOG_CHANGED_EVENT, onCatalogChanged);
