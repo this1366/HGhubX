@@ -226,12 +226,12 @@ const FeedItemChrome = memo(function FeedItemChrome({
       {!fs && !clean && !isDesktop && mode === "home" && kind === "video" && (
         <div className="mobile-idle-chrome absolute z-30 pointer-events-none"
           style={{
-            top: "calc(max(var(--sat, 0px), var(--native-sat, 0px), env(safe-area-inset-top, 0px)) + 8px)",
+            top: "calc(var(--sat, 0px) + 6px)",
             left: "calc(var(--sal, 0px) + 12px)",
             maxWidth: "min(45vw, 160px)",
           }}>
-          <span className="inline-block max-w-full rounded-md px-1.5 py-px text-[12px] font-bold text-white tsh"
-            style={{ background: "rgba(255,255,255,.16)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "middle" }}>
+          <span className="inline-block max-w-full rounded-md px-1.5 py-px font-bold text-white tsh"
+            style={{ height: 36, display: "inline-flex", alignItems: "center", justifyContent: "center", padding: "0 12px", borderRadius: 11, border: "1px solid rgb(255 255 255 / .24)", background: "rgb(12 15 22 / .68)", color: "#fff", fontSize: 13, fontWeight: 800, letterSpacing: ".02em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%", boxShadow: "none", textShadow: "0 2px 8px rgb(0 0 0 / .65)", verticalAlign: "middle" }}>
             {tr("feed.ep3", curEp)}
           </span>
         </div>
