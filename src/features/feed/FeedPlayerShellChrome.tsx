@@ -24,7 +24,7 @@ import { ScrubTimePill, type ScrubPreviewStore } from "./scrubPreviewStore";
 import type { MobileGestureCue } from "./mobileHold";
 import MobileGestureFeedback from "./MobileGestureFeedback";
 import {
-  IBack, IBoltF, IClose, ICompress, IGlobe, IList, ILockF, IMore, IMoreV, INext, IPauseF, IPlayF, ISearch, IVol, IVolMute,
+  IBack, IClose, ICompress, IGlobe, IList, ILockF, IMore, IMoreV, INext, IPauseF, IPlayF, ISearch, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { triggerHaptic } from "../../shared/lib/haptics";
@@ -318,8 +318,8 @@ export function FeedPlayerShellChrome({
     : vpLandscape
       ? "max(8px, var(--native-sat, 0px), env(safe-area-inset-top, 0px))"
       : "calc(var(--sat, 0px) + 6px)";
-  const fsHeaderRightPad = 24 + (hasQuality ? 50 : 0) + (!isHidden("mute") ? 42 : 0) + (hasMedia && !isHidden("lockControls") ? 42 : 0) + 36;
-  const fsHeaderRightPadNarrow = 20 + (hasQuality ? 40 : 0) + (!isHidden("mute") ? 36 : 0) + (hasMedia && !isHidden("lockControls") ? 36 : 0) + 32;
+  const fsHeaderRightPad = 24 + (hasQuality && !isHidden("preferHd") ? 50 : 0) + (!isHidden("mute") ? 42 : 0) + (hasMedia && !isHidden("lockControls") ? 42 : 0) + 36;
+  const fsHeaderRightPadNarrow = 20 + (hasQuality && !isHidden("preferHd") ? 40 : 0) + (!isHidden("mute") ? 36 : 0) + (hasMedia && !isHidden("lockControls") ? 36 : 0) + 32;
   const legacyPct = barPct ?? (scrub ? scrub.pct / 100 : null);
   const scrubbing = isScrubbing ?? legacyPct !== null;
   const detailBody = (onClose?: () => void) => (
@@ -546,8 +546,8 @@ export function FeedPlayerShellChrome({
                   setRate(next);
                   videoRef.current?.rate(next);
                 }}
-                className={`mobile-fs-pill shrink-0 flex items-center gap-1 px-3 h-9 rounded-full text-[13px] font-bold pressable ${effRate !== 1 ? "bg-white text-[#191919]" : "hg-chip hg-ink-2"}`}>
-                <IBoltF size={12} />{formatPlaybackRate(effRate)}x
+                className={`mobile-fs-pill shrink-0 flex items-center px-3 h-9 rounded-full text-[13px] font-bold pressable ${effRate !== 1 ? "bg-white text-[#191919]" : "hg-chip hg-ink-2"}`}>
+                {formatPlaybackRate(effRate)}x
               </Button>}
               {!isHidden("fullscreen") && <Button onClick={exitFs} aria-label={tr("feed.exitFullscreen")}
                 className="mobile-fs-exit mobile-fs-btn hg-chip shrink-0 w-9 h-9 rounded-full flex items-center justify-center pressable">
@@ -877,7 +877,7 @@ export function FeedMobileTopTools({
       {onSearch && !fs && <Button type="button" aria-label={searchLabel ?? tr("common.search")} onClick={onSearch} className="feed-context-search pressable">
         <ISearch size={14} /><span>{searchLabel ?? tr("common.search")}</span>
       </Button>}
-      {qualityText && (fs || !isHidden("preferHd")) && (hasDynamicQualities ? (
+      {qualityText && !isHidden("preferHd") && (hasDynamicQualities ? (
         isLegacyTwoQuality ? (
           <Button type="button"
             className={`feed-current-quality pressable${currentQuality === "HD" ? " is-hd" : ""}`}
