@@ -158,7 +158,7 @@ export function FeedPlayerShellChrome({
   onFollow, openTag, openTagMenu, closePanels, pushPage, toast, topTools,
 }: Omit<Props, "clean">) {
   const { capabilities, lineEpoch, activeSource } = useSourceState();
-  const { hiddenPlaybackButtons, skipIntroSecs, skipOutroSecs, setSkipIntroSecs, setSkipOutroSecs, backgroundPlay, setBackgroundPlay } = usePreferences();
+  const { hiddenPlaybackButtons, skipIntroSecs, skipOutroSecs, backgroundPlay, setBackgroundPlay } = usePreferences();
   const portraitDock = usePortraitDock();
   const portraitDockSupported = isDesktop && isDesktopPortraitDockSupported();
   const qualityOptions = rawQualityOptions ?? qualityPlan?.options;
@@ -697,16 +697,6 @@ export function FeedPlayerShellChrome({
               fullscreenHidden={!duoSeatedActive && isHidden("fullscreen")}
               onToggleFullscreen={enterFs ? () => { setPanel(null); if (fs) exitFs(); else enterFs(landscapeVideo); } : undefined}
               skipIntroOutroOn={skipIntroSecs > 0 || skipOutroSecs > 0}
-              onToggleSkipIntroOutro={() => {
-                if (skipIntroSecs > 0 || skipOutroSecs > 0) {
-                  try { localStorage.setItem("hg.skipLast", JSON.stringify([skipIntroSecs, skipOutroSecs])); } catch { /* ignore */ }
-                  setSkipIntroSecs(0); setSkipOutroSecs(0);
-                } else {
-                  let last: [number, number] = [90, 15];
-                  try { const r = localStorage.getItem("hg.skipLast"); if (r) { const p: unknown = JSON.parse(r); if (Array.isArray(p) && p.length === 2) last = [Number(p[0]) || 90, Number(p[1]) || 15]; } } catch { /* ignore */ }
-                  setSkipIntroSecs(last[0]); setSkipOutroSecs(last[1]);
-                }
-              }}
               backgroundPlay={backgroundPlay}
               onToggleBackgroundPlay={() => setBackgroundPlay(!backgroundPlay)}
               onOpenHandoff={canHandoff ? openHandoff : undefined}

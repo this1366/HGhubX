@@ -37,7 +37,6 @@ import { isBalanceVolumeSupported } from "../playback/balanceVolume";
 import { requestAndroidNotificationPermission } from "../playback/mediaSession";
 import { isNativePipSupported } from "../playback/nativePip";
 import { PictureEnhanceSetting } from "../playback/PictureEnhanceSetting";
-import SkipIntroOutroSetting from "./SkipIntroOutroSetting";
 import IdleControlsSetting from "./IdleControlsSetting";
 import PlaybackControlSettings from "./PlaybackControlSettings";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
@@ -782,7 +781,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                 <Toggle desktop label={tr("settings.autoLineSelection")} on={autoLineOn} onChange={handleToggleAutoLine} />
               </div>
             )}
-            <SkipIntroOutroSetting />
             {isMobile && <PlaybackControlSettings forceOpen={matchesPlaybackControlSearch(normalizedSearch)} />}
             <div className="ios-settings-row">
               <span className="ios-setting-icon"><IVolMute size={16} /></span>

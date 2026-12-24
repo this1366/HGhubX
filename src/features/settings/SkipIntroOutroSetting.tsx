@@ -1,5 +1,4 @@
 import { useEffect, useId, useState, type CSSProperties } from "react";
-import { IChevR, IClock } from "../../shared/ui/icons";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { Modal } from "../../shared/ui/ui";
 import { tr } from "../../shared/i18n";
@@ -48,10 +47,13 @@ function SkipSliderRow({
   );
 }
 
-/** Merged intro/outro skip entry: tap to open a slider sheet; storage fields unchanged. */
-export default function SkipIntroOutroSetting() {
+/**
+ * 跳过头尾设置弹窗（受控）：由「首页 > 播放设置 > 跳过头尾」磁贴短按打开。
+ * 直接读写同一份 skipIntroSecs / skipOutroSecs 偏好并实时持久化；存储字段保持不变。
+ * 不再依赖「设置 > 播放」内的入口，设置页删除该项后本弹窗仍可用。
+ */
+export default function SkipIntroOutroSetting({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { skipIntroSecs, setSkipIntroSecs, skipOutroSecs, setSkipOutroSecs } = usePreferences();
-  const [open, setOpen] = useState(false);
   const [draftIntro, setDraftIntro] = useState(skipIntroSecs);
   const [draftOutro, setDraftOutro] = useState(skipOutroSecs);
   const introId = useId();
@@ -67,74 +69,50 @@ export default function SkipIntroOutroSetting() {
   const handleSave = () => {
     setSkipIntroSecs(draftIntro);
     setSkipOutroSecs(draftOutro);
-    setOpen(false);
+    onClose();
   };
 
-  const parts = [
-    skipIntroSecs > 0 && tr("settings.introS", skipIntroSecs),
-    skipOutroSecs > 0 && tr("settings.outroS", skipOutroSecs),
-  ].filter(Boolean);
-  const subtitle = parts.length > 0 ? parts.join(" · ") : tr("common.disabled");
-
   return (
-    <>
-      <Button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-haspopup="dialog"
-        className="ios-settings-row text-left pressable"
+    <Modal open={open} onClose={onClose} label={tr("settings.skipIntroOutro")} className="ios-skip-sheet" width={360}>
+      <div
+        className="ios-skip-sheet-head flex items-center justify-between gap-3 p-3.5"
+        style={isAndroid ? undefined : { borderBottom: "1px solid var(--ios-edge)" }}
       >
-        <span className="ios-setting-icon" aria-hidden="true"><IClock size={16} /></span>
-        <div className="flex-1 min-w-0">
-          <div className="text-[14px] text-on">{tr("settings.skipIntroOutro")}</div>
-          <div className="text-[12px] text-mut">{subtitle}</div>
-        </div>
-        <IChevR size={15} className="text-mut" />
-      </Button>
-
-      {open && (
-        <Modal open={open} onClose={() => setOpen(false)} label={tr("settings.skipIntroOutro")} className="ios-skip-sheet" width={360}>
-          <div
-            className="ios-skip-sheet-head flex items-center justify-between gap-3 p-3.5"
-            style={isAndroid ? undefined : { borderBottom: "1px solid var(--ios-edge)" }}
-          >
-            <h2 className="m-0 text-[18px] font-bold leading-[1.35] text-on">{tr("settings.skipIntroOutro")}</h2>
-            <Button
-              type="button"
-              variant="secondary"
-              className="ios-skip-reset"
-              onClick={() => {
-                setDraftIntro(0);
-                setDraftOutro(0);
-              }}
-            >
-              {tr("settings.reset")}
-            </Button>
-          </div>
-          <div className="ios-skip-sheet-body flex flex-col gap-4 p-3.5">
-            <SkipSliderRow
-              id={introId}
-              label={tr("settings.skipIntro")}
-              value={draftIntro}
-              onChange={setDraftIntro}
-            />
-            <SkipSliderRow
-              id={outroId}
-              label={tr("settings.skipOutro")}
-              value={draftOutro}
-              onChange={setDraftOutro}
-            />
-          </div>
-          <div className="ios-skip-sheet-foot flex gap-3 p-3.5">
-            <Button variant="secondary" onClick={() => setOpen(false)} className="ios-skip-cancel flex-1">
-              {tr("common.cancel")}
-            </Button>
-            <Button variant="secondary" onClick={handleSave} className="ios-skip-save flex-1">
-              {tr("common.save")}
-            </Button>
-          </div>
-        </Modal>
-      )}
-    </>
+        <h2 className="m-0 text-[18px] font-bold leading-[1.35] text-on">{tr("settings.skipIntroOutro")}</h2>
+        <Button
+          type="button"
+          variant="secondary"
+          className="ios-skip-reset"
+          onClick={() => {
+            setDraftIntro(0);
+            setDraftOutro(0);
+          }}
+        >
+          {tr("settings.reset")}
+        </Button>
+      </div>
+      <div className="ios-skip-sheet-body flex flex-col gap-4 p-3.5">
+        <SkipSliderRow
+          id={introId}
+          label={tr("settings.skipIntro")}
+          value={draftIntro}
+          onChange={setDraftIntro}
+        />
+        <SkipSliderRow
+          id={outroId}
+          label={tr("settings.skipOutro")}
+          value={draftOutro}
+          onChange={setDraftOutro}
+        />
+      </div>
+      <div className="ios-skip-sheet-foot flex gap-3 p-3.5">
+        <Button variant="secondary" onClick={onClose} className="ios-skip-cancel flex-1">
+          {tr("common.cancel")}
+        </Button>
+        <Button variant="secondary" onClick={handleSave} className="ios-skip-save flex-1">
+          {tr("common.save")}
+        </Button>
+      </div>
+    </Modal>
   );
 }

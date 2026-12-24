@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, SegmentedControl, Surface } from "../../shared/ui/ios/controls";
 import { Toggle } from "../../shared/ui/ui";
 import {
@@ -13,6 +13,7 @@ import type { ResolvedQualityOption } from "../playback/qualityPolicy";
 import { formatPlaybackRate } from "../playback/playbackRates";
 import { isAndroid } from "../../shared/api/api";
 import { LanHandoffIcon } from "../settings/lan/lanIcons";
+import SkipIntroOutroSetting from "../settings/SkipIntroOutroSetting";
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
 
@@ -124,7 +125,6 @@ export type PlaybackSettingsPanelProps = {
   canSkip?: boolean;
   onSkipSeries?: () => void;
   skipIntroOutroOn?: boolean;
-  onToggleSkipIntroOutro?: () => void;
   backgroundPlay?: boolean;
   onToggleBackgroundPlay?: () => void;
   onDownload?: () => void;
@@ -150,7 +150,7 @@ export function PlaybackSettingsPanel({
   canEpisodes = false, onOpenEpisodes,
   canSkip = false, onSkipSeries,
   fs = false, onToggleFullscreen,
-  skipIntroOutroOn = false, onToggleSkipIntroOutro, backgroundPlay = false, onToggleBackgroundPlay,
+  skipIntroOutroOn = false, backgroundPlay = false, onToggleBackgroundPlay,
   onDownload, downloadBusy = false,
   onReplay,
   onOpenHandoff, onClose,
@@ -161,6 +161,8 @@ export function PlaybackSettingsPanel({
       ? hiddenPlaybackButtons.filter((x) => x !== id)
       : [...hiddenPlaybackButtons, id]);
   }, [hiddenPlaybackButtons, setHiddenPlaybackButtons]);
+  // 「跳过头尾」磁贴短按打开的设置弹窗（受控），读写同一份 skipIntroSecs/skipOutroSecs 偏好。
+  const [skipIntroOutroOpen, setSkipIntroOutroOpen] = useState(false);
   // 每个功能槽构造为「有则给 tile、无则 null」；null 会被渲染为占位空格，保持 3×4 网格对齐。
   const episodeTile: QuickTile | null =
     canEpisodes && onOpenEpisodes
@@ -170,10 +172,9 @@ export function PlaybackSettingsPanel({
     canSwipeEpisode && onToggleSwipe
       ? { id: "swipeEpisode", hideKey: "swipeEpisode", label: tr("feed.swipeEp"), ariaLabel: swipeEp ? tr("feed.disableEpisodeSwipe") : tr("feed.enableEpisodeSwipe"), icon: <IVertSwap size={18} />, active: swipeEp, toggle: true, disabled: playbackDisabled, onClick: onToggleSwipe }
       : null;
-  const skipTile: QuickTile | null =
-    canSkip && onSkipSeries
-      ? { id: "skipSeries", hideKey: "skipSeries", label: tr("feed.skipSeries"), ariaLabel: tr("feed.skipSeries"), icon: <INext size={18} />, disabled: playbackDisabled, onClick: () => { triggerHaptic("tap"); onSkipSeries(); } }
-      : null;
+  // 「跳过本剧」磁贴在面板内常驻显示（不随 canSkip/剧集状态时隐时现）；无下一条时置灰，不影响首页右下角按钮。
+  const skipTile: QuickTile =
+    { id: "skipSeries", hideKey: "skipSeries", label: tr("feed.skipSeries"), ariaLabel: tr("feed.skipSeries"), icon: <INext size={18} />, disabled: playbackDisabled || !canSkip, onClick: () => { if (!onSkipSeries) return; triggerHaptic("tap"); onSkipSeries(); } };
   const replayTile: QuickTile | null =
     hasMedia && !playbackDisabled && onReplay
       ? { id: "replay", label: tr("feed.replayEpisode"), icon: <IRefresh size={18} />, onClick: onReplay }
@@ -240,10 +241,9 @@ export function PlaybackSettingsPanel({
     onToggleFullscreen
       ? { id: "fullscreen", hideKey: "fullscreen", label: tr("common.fullscreen"), ariaLabel: tr("common.fullscreen"), icon: <IExpand size={18} />, active: fs, toggle: true, disabled: playbackDisabled, onClick: onToggleFullscreen }
       : null;
-  const skipIntroOutroTile: QuickTile | null =
-    onToggleSkipIntroOutro
-      ? { id: "skipIntroOutro", hideKey: "skipIntroOutro", label: tr("settings.skipIntroOutro"), ariaLabel: tr("settings.skipIntroOutro"), icon: <IClock size={18} />, active: skipIntroOutroOn, toggle: true, onClick: onToggleSkipIntroOutro }
-      : null;
+  // 「跳过头尾」磁贴常驻：短按打开设置弹窗，长按仍走 hideKey 隐藏/显示与持久化。
+  const skipIntroOutroTile: QuickTile =
+    { id: "skipIntroOutro", hideKey: "skipIntroOutro", label: tr("settings.skipIntroOutro"), ariaLabel: tr("settings.skipIntroOutro"), icon: <IClock size={18} />, active: skipIntroOutroOn, toggle: true, onClick: () => setSkipIntroOutroOpen(true) };
   const backgroundPlayTile: QuickTile | null =
     onToggleBackgroundPlay
       ? { id: "backgroundPlay", hideKey: "backgroundPlay", label: tr("settings.backgroundPlay"), ariaLabel: tr("settings.backgroundPlay"), icon: <IHome size={18} />, active: backgroundPlay, toggle: true, onClick: onToggleBackgroundPlay }
@@ -318,6 +318,9 @@ export function PlaybackSettingsPanel({
           <LanHandoffIcon size={16} />
           <span>{tr("lan.handoffTitle")}</span>
         </Button>
+      )}
+      {skipIntroOutroOpen && (
+        <SkipIntroOutroSetting open={skipIntroOutroOpen} onClose={() => setSkipIntroOutroOpen(false)} />
       )}
     </div>
   </div>;
