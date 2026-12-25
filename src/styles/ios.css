@@ -890,7 +890,6 @@ html.theme-light .ios-sort-menu button[aria-checked=true] { color:color-mix(in s
 .plat-android .ios-settings-sections [data-settings-group="phSpareA"] { order:6; }
 .plat-android .ios-settings-sections [data-settings-group="phSpareC"] { order:7; }
 .plat-android .ios-settings-sections [data-settings-group="phSpareD"] { order:8; }
-.plat-android .ios-settings-sections [data-settings-group="phSpareE"] { order:9; }
 .plat-android .ios-settings-sections [data-settings-group="sources"] { order:10; }
 @container (min-width:760px) {
   .ios-settings-layout.has-rail { display:grid; grid-template-columns:232px minmax(0,1fr); grid-template-columns:clamp(220px,22cqi,256px) minmax(0,1fr); gap:20px; gap:clamp(18px,2cqi,26px); align-items:start; }

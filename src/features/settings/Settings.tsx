@@ -38,7 +38,7 @@ import { isNativePipSupported } from "../playback/nativePip";
 import { PictureEnhanceSetting } from "../playback/PictureEnhanceSetting";
 import IdleControlsSetting from "./IdleControlsSetting";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
-import { IBack, IBoltF, IBroom, IChevR, ICompress, IDesignSpec, IFileText, IFilm, IFilter, IGlobe, IHeadphones, IHome, IHistory, IInfo, ILayers, ILink, ILockF, IMoon, IPalette, IPip, IRefresh, ISearch, IShare, ISpark, ISun, ISwatchBook, IVol, IVolMute } from "../../shared/ui/icons";
+import { IBack, IBoltF, IBroom, IChevR, ICompress, IDesignSpec, IFileText, IFilm, IFilter, IGlobe, IHeadphones, IHome, IHistory, IInfo, ILayers, ILink, ILockF, IMoon, IPalette, IPip, IRefresh, ISearch, ISettings, IShare, ISpark, ISun, ISwatchBook, IVol, IVolMute } from "../../shared/ui/icons";
 import { formatLocaleOptionSummary, getLocaleMeta, N_, setLocale, tr, trDynamic, useLocale } from "../../shared/i18n";
 import { SourceSelect } from "../../shared/ui/SourceSelect";
 import { matchSettingGroups, matchesDiagnosticsSearch, matchesPlaybackControlSearch, matchesWebdavSearch, SETTING_GROUP_TITLES, type SettingGroup } from "./settingsSearch";
@@ -531,12 +531,11 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     network: <ILink size={16} />,
     storage: <IBroom size={16} />,
     about: <IInfo size={16} />,
-    phGeneral: <IInfo size={16} />,
-    phSpareA: <IInfo size={16} />,
-    phSpareB: <IInfo size={16} />,
+    phGeneral: <ISettings size={16} />,
+    phSpareA: <IFileText size={16} />,
+    phSpareB: <IGlobe size={16} />,
     phSpareC: <IInfo size={16} />,
     phSpareD: <IInfo size={16} />,
-    phSpareE: <IInfo size={16} />,
   };
 
   const isGroupVisible = (group: SettingGroup) => (
@@ -1333,7 +1332,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
 
           {section("phSpareC", null, () => null)}
           {section("phSpareD", null, () => null)}
-          {section("phSpareE", null, () => null)}
 
           {wideDesktop && section("sources", sourceSummary, () => (
             (sourcesGroupVisited || sourcesVisible) ? (

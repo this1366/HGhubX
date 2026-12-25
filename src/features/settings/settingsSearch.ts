@@ -13,7 +13,6 @@ export const SETTING_GROUP_TITLES = {
   phSpareB: N_("settings.group.phSpareB"),
   phSpareC: N_("settings.group.phSpareC"),
   phSpareD: N_("settings.group.phSpareD"),
-  phSpareE: N_("settings.group.phSpareE"),
 } as const;
 
 export type SettingGroup = keyof typeof SETTING_GROUP_TITLES;
@@ -27,7 +26,6 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
   "phSpareA",
   "phSpareC",
   "phSpareD",
-  "phSpareE",
   "sources",
 ];
 
@@ -172,7 +170,6 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
   },
   phSpareC: { localized: [N_("settings.group.phSpareC")] },
   phSpareD: { localized: [N_("settings.group.phSpareD")] },
-  phSpareE: { localized: [N_("settings.group.phSpareE")] },
 };
 
 export function availableSettingGroups(_env: Pick<SettingsSearchEnv, "isMobile">): SettingGroup[] {
