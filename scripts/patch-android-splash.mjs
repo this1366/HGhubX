@@ -794,6 +794,17 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  private fun dispatchDlnaEvent(detailJson: String) {
+    runOnUiThread {
+      if (isFinishing || isDestroyed) return@runOnUiThread
+      val wv = currentWebView() ?: return@runOnUiThread
+      val script = "window.dispatchEvent(new CustomEvent('hg:dlna',{detail:" + detailJson + "}));"
+      try {
+        wv.evaluateJavascript(script, null)
+      } catch (_: Throwable) {}
+    }
+  }
+
   private fun stopPortraitWaiter() {
     portraitTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
     portraitTimeoutRunnable = null
@@ -1454,6 +1465,48 @@ class MainActivity : TauriActivity() {
     }
 
     @JavascriptInterface
+    fun dlnaScan(payloadJson: String) {
+      if (isFinishing || isDestroyed) return
+      DlnaCastBridge.startScan(payloadJson)
+    }
+
+    @JavascriptInterface
+    fun dlnaStopScan() {
+      if (isFinishing || isDestroyed) return
+      DlnaCastBridge.stopScan()
+    }
+
+    @JavascriptInterface
+    fun dlnaCast(payloadJson: String): String {
+      if (isFinishing || isDestroyed) return "{\\"ok\\":false}"
+      return DlnaCastBridge.cast(payloadJson)
+    }
+
+    @JavascriptInterface
+    fun dlnaCommand(payloadJson: String) {
+      if (isFinishing || isDestroyed) return
+      DlnaCastBridge.command(payloadJson)
+    }
+
+    @JavascriptInterface
+    fun dlnaRelease(payloadJson: String) {
+      if (isFinishing || isDestroyed) return
+      DlnaCastBridge.release(payloadJson)
+    }
+
+    @JavascriptInterface
+    fun dlnaStatusJson(payloadJson: String): String {
+      if (isFinishing || isDestroyed) return "{}"
+      return DlnaCastBridge.statusJson(payloadJson)
+    }
+
+    @JavascriptInterface
+    fun dlnaDevicesJson(): String {
+      if (isFinishing || isDestroyed) return "[]"
+      return DlnaCastBridge.devicesJson()
+    }
+
+    @JavascriptInterface
     fun takeDeepLink(): String? {
       if (isFinishing || isDestroyed) return null
       return synchronized(deepLinkLock) {
@@ -1897,6 +1950,7 @@ class MainActivity : TauriActivity() {
     if (::browserFetchClient.isInitialized) {
       browserFetchClient.destroy()
     }
+    DlnaCastBridge.detach()
     MediaPlaybackService.clearActionDispatcher(mediaDispatcherToken)
     if (!isChangingConfigurations) {
       MediaPlaybackService.clear(applicationContext)
@@ -1956,6 +2010,7 @@ class MainActivity : TauriActivity() {
       dispatchMediaAction(action, null, null)
     }
     pipHelper.register(this)
+    DlnaCastBridge.attach(applicationContext) { detail -> dispatchDlnaEvent(detail) }
     browserFetchClient = BrowserFetchClient(
       activity = this,
       webViewProvider = { currentWebView() },
@@ -2074,6 +2129,13 @@ class MainActivity : TauriActivity() {
   if (!existsSync(generatedLanNetwork) ||
       readFileSync(generatedLanNetwork, "utf8") !== readFileSync(lanNetworkHelper, "utf8")) {
     copyFileSync(lanNetworkHelper, generatedLanNetwork);
+  }
+  const dlnaCastHelper = join(root, "src-tauri", "android", "DlnaCastBridge.kt");
+  const generatedDlnaCast = join(dirname(appActivityPath), "DlnaCastBridge.kt");
+  if (!existsSync(dlnaCastHelper)) fail(dlnaCastHelper, "缺少 Android DLNA 投屏桥接模块");
+  if (!existsSync(generatedDlnaCast) ||
+      readFileSync(generatedDlnaCast, "utf8") !== readFileSync(dlnaCastHelper, "utf8")) {
+    copyFileSync(dlnaCastHelper, generatedDlnaCast);
   }
   // Also accept projects already generated with previous versions of this bridge.
   const previousPatchedHashes = new Set([

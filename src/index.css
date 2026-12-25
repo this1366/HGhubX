@@ -1298,3 +1298,39 @@ html[data-oled-guard="on"] .win-sidebar {
     .desktop-dock-inner .grid.grid-cols-4 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   }
 }
+
+/* DLNA 投屏层：设备弹窗与遥控态面板 */
+.hg-cast-remote { position:absolute; left:50%; bottom:18%; transform:translateX(-50%); z-index:45;
+  display:flex; flex-direction:column; gap:10px; width:min(440px, calc(100% - 48px)); padding:16px 18px 14px;
+  border-radius:18px; background:rgba(14,16,22,.86); -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px);
+  color:#fff; box-shadow:0 12px 40px rgba(0,0,0,.45); }
+.hg-cast-remote-head { display:flex; align-items:center; gap:10px; min-width:0; }
+.hg-cast-remote-icon { display:flex; opacity:.92; }
+.hg-cast-remote-title { font-size:14px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.hg-cast-remote-hint { font-size:12px; opacity:.65; }
+.hg-cast-bar { display:flex; align-items:center; gap:10px; cursor:pointer; touch-action:none; }
+.hg-cast-track { position:relative; flex:1; height:5px; border-radius:99px; background:rgba(255,255,255,.26); overflow:hidden; }
+.hg-cast-fill { position:absolute; top:0; bottom:0; left:0; background:#fff; border-radius:99px; }
+.hg-cast-time { font-size:11.5px; font-variant-numeric:tabular-nums; opacity:.78; white-space:nowrap; }
+.hg-cast-actions { display:flex; align-items:center; gap:10px; }
+.hg-cast-btn { display:flex; align-items:center; justify-content:center; gap:6px; height:34px; padding:0 14px;
+  border-radius:99px; background:rgba(255,255,255,.14); color:#fff; font-size:13px; font-weight:600; }
+.hg-cast-btn:active { background:rgba(255,255,255,.24); }
+.hg-cast-stop { margin-left:auto; }
+.hg-cast-modal { position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,.46); }
+.hg-cast-sheet { display:flex; flex-direction:column; width:min(420px, calc(100vw - 36px)); max-height:min(560px, 78vh);
+  border-radius:18px; background:rgba(22,24,30,.97); color:#fff; overflow:hidden; box-shadow:0 18px 60px rgba(0,0,0,.5); }
+.hg-cast-sheet-head { display:flex; align-items:center; justify-content:space-between; padding:14px 16px 10px; }
+.hg-cast-sheet-title { font-size:15px; font-weight:700; }
+.hg-cast-sheet-close { display:flex; align-items:center; justify-content:center; opacity:.7; }
+.hg-cast-sheet-body { flex:1; min-height:120px; padding:0 12px 6px; overflow-y:auto; -webkit-overflow-scrolling:touch; }
+.hg-cast-empty { padding:26px 14px; font-size:13px; text-align:center; opacity:.6; }
+.hg-cast-device { display:flex; align-items:center; gap:10px; width:100%; padding:12px; border-radius:12px; text-align:left; color:inherit; }
+.hg-cast-device:active { background:rgba(255,255,255,.08); }
+.hg-cast-device:disabled { opacity:.45; }
+.hg-cast-device-icon { display:flex; opacity:.85; }
+.hg-cast-device-name { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:14px; }
+.hg-cast-device-badge { font-size:11.5px; opacity:.72; }
+.hg-cast-sheet-foot { padding:10px 14px 14px; }
+.hg-cast-refresh { justify-self:flex-start; }
+.player-cast-btn.is-on { color:var(--dyn-video-accent, #4ea1ff); }

@@ -1,0 +1,826 @@
+package com.hghubz.app
+
+import android.content.Context
+import android.net.wifi.WifiManager
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URI
+import java.security.SecureRandom
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.TimeUnit
+
+/**
+ * Android 原生 DLNA / UPnP 投屏桥（仅标准版）：SSDP 扫描 MediaRenderer、
+ * AVTransport SOAP 控制（SetAVTransportURI / Play / Pause / Seek / Stop / GetPositionInfo），
+ * 以及按需启动的局域网防盗链 HTTP 代理（透传 Referer / User-Agent / Origin，支持 Range
+ * 与 m3u8 分片地址重写）。零额外 Gradle/Maven 依赖，仅使用系统框架。
+ *
+ * 事件经宿主 `dispatch` 闭包以 `hg:dlna` CustomEvent 派发回 WebView；所有网络都在
+ * 本类自有线程执行，绝不阻塞 JavaBridge 调用线程以外的主线程以外的同步等待。
+ */
+object DlnaCastBridge {
+
+  private const val SSDP_MULTICAST = "239.255.255.250"
+  private const val SSDP_PORT = 1900
+  private const val SCAN_WINDOW_MS = 8_000L
+  private const val CONNECT_TIMEOUT_MS = 8_000
+  private const val READ_TIMEOUT_MS = 15_000
+  private const val SOAP_TIMEOUT_MS = 8_000
+  private const val MAX_DEVICE_XML_BYTES = 512 * 1024
+  private const val MAX_PLAYLIST_BYTES = 4 * 1024 * 1024
+  private const val MAX_PROXY_CONNECTIONS = 12
+  private const val POLL_INTERVAL_MS = 1_500L
+  private const val AV_TRANSPORT_SERVICE = "urn:schemas-upnp-org:service:AVTransport:1"
+
+  private val workers = Executors.newFixedThreadPool(4)
+  private val deviceLock = Any()
+  private val devices = HashMap<String, JSONObject>()
+  private val scanning = AtomicBoolean(false)
+  private val scanGeneration = AtomicInteger(0)
+  private val sessionSeq = AtomicInteger(0)
+  private val sessions = ConcurrentHashMap<Int, Session>()
+  private val tokenRandom = SecureRandom()
+
+  @Volatile
+  var dispatcher: ((String) -> Unit)? = null
+
+  @Volatile
+  private var appContext: Context? = null
+
+  private val proxyLock = Any()
+  private var proxyServer: ServerSocket? = null
+  private var proxyThread: Thread? = null
+  private var proxyBase = ""
+  private var proxyToken = ""
+  private val proxySemaphore = Semaphore(MAX_PROXY_CONNECTIONS)
+
+  private class Session(
+    val id: Int,
+    val controlUrl: String,
+    val deviceName: String,
+    val sourceUrl: String,
+    val headers: Map<String, String>,
+    val title: String,
+    val alive: AtomicBoolean = AtomicBoolean(true),
+    var lastState: String = "",
+    var positionMs: Long = 0L,
+    var durationMs: Long = 0L,
+  )
+
+  fun attach(context: Context, dispatch: (String) -> Unit) {
+    appContext = context.applicationContext
+    dispatcher = dispatch
+  }
+
+  fun detach() {
+    releaseAll()
+    dispatcher = null
+    appContext = null
+  }
+
+  private fun emit(detail: JSONObject) {
+    try {
+      dispatcher?.invoke(detail.toString())
+    } catch (_: Throwable) {}
+  }
+
+  // ---------------------------------------------------------------- 扫描
+
+  /** 从前端 JSON {limit?} 启动一轮 SSDP 扫描；设备经 {type:"device"} 事件回传。 */
+  fun startScan(@Suppress("UNUSED_PARAMETER") json: String) {
+    val context = appContext ?: return
+    if (!scanning.compareAndSet(false, true)) return
+    val generation = scanGeneration.incrementAndGet()
+    synchronized(deviceLock) { devices.clear() }
+    emit(JSONObject().put("type", "scan-started"))
+    workers.execute {
+      var multicastLock: WifiManager.MulticastLock? = null
+      try {
+        val lanIp = firstLanIpv4(context) ?: run {
+          emit(JSONObject().put("type", "scan-error").put("error", "no-lan"))
+          return@execute
+        }
+        try {
+          val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+          multicastLock = wifi?.multicastLock?.also {
+            it.setReferenceCounted(false)
+            try { it.acquire(30_000) } catch (_: Throwable) {}
+          }
+        } catch (_: Throwable) {}
+        val socket = DatagramSocket()
+        try {
+          socket.timeToLive = 4
+          val iface = NetworkInterface.getByInetAddress(InetAddress.getByName(lanIp))
+          if (iface != null) {
+            try { socket.networkInterface = iface } catch (_: Throwable) {}
+          }
+          val query = ("M-SEARCH * HTTP/1.1\r\n" +
+            "HOST: $SSDP_MULTICAST:$SSDP_PORT\r\n" +
+            "MAN: \"ssdp:discover\"\r\n" +
+            "MX: 3\r\n" +
+            "ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n").toByteArray(Charsets.US_ASCII)
+          val group = InetAddress.getByName(SSDP_MULTICAST)
+          val packet = DatagramPacket(query, query.size, InetSocketAddress(group, SSDP_PORT))
+          val buf = ByteArray(8 * 1024)
+          val deadline = System.currentTimeMillis() + SCAN_WINDOW_MS
+          var sends = 0
+          while (System.currentTimeMillis() < deadline) {
+            if (generation != scanGeneration.get()) return@execute
+            if (sends < 2 && System.currentTimeMillis() - (deadline - SCAN_WINDOW_MS) > sends * 2_500L) {
+              try { socket.send(packet) } catch (_: Throwable) {}
+              ++sends
+            }
+            val reply = DatagramPacket(buf, buf.size)
+            try {
+              socket.receive(reply)
+            } catch (_: Throwable) {
+              continue
+            }
+            val text = String(reply.data, 0, reply.length, Charsets.ISO_8859_1)
+            if (!text.contains("200 OK")) continue
+            val location = Regex("(?im)^LOCATION\\s*:\\s*(\\S+)").find(text)?.groupValues?.getOrNull(1) ?: continue
+            registerDevice(location.trim(), generation)
+          }
+        } finally {
+          try { socket.close() } catch (_: Throwable) {}
+          try { multicastLock?.release() } catch (_: Throwable) {}
+        }
+      } catch (_: Throwable) {
+      } finally {
+        if (generation == scanGeneration.get()) {
+          scanning.set(false)
+          emit(JSONObject().put("type", "scan-done"))
+        }
+      }
+    }
+    // 兜底：即便接收循环卡住也按时收窗。
+    workers.execute {
+      try {
+        TimeUnit.MILLISECONDS.sleep(SCAN_WINDOW_MS + 1_500L)
+      } catch (_: Throwable) {}
+      if (generation == scanGeneration.get()) {
+        scanning.set(false)
+        emit(JSONObject().put("type", "scan-done"))
+      }
+    }
+  }
+
+  fun stopScan() {
+    scanGeneration.incrementAndGet()
+    scanning.set(false)
+  }
+
+  private fun registerDevice(location: String, generation: Int) {
+    workers.execute {
+      if (generation != scanGeneration.get()) return@execute
+      val key = canonicalLocation(location) ?: return@execute
+      synchronized(deviceLock) { if (devices.containsKey(key)) return@execute }
+      val xml = try {
+        fetchText(key, MAX_DEVICE_XML_BYTES)
+      } catch (_: Throwable) {
+        null
+      } ?: return@execute
+      if (generation != scanGeneration.get()) return@execute
+      if (!xml.contains("MediaRenderer")) return@execute
+      val name = Regex("(?is)<friendlyName[^>]*>(.*?)</friendlyName>").find(xml)
+        ?.groupValues?.getOrNull(1)?.trim()?.let { unescapeXml(it) }
+        ?: "DLNA"
+      val control = findAvTransportControlUrl(xml) ?: return@execute
+      val controlUrl = resolveUrl(key, control) ?: return@execute
+      val detail = JSONObject()
+        .put("type", "device")
+        .put("id", key)
+        .put("name", name.take(80))
+        .put("controlUrl", controlUrl)
+      synchronized(deviceLock) {
+        if (generation != scanGeneration.get()) return@execute
+        devices[key] = JSONObject().put("name", name.take(80)).put("controlUrl", controlUrl)
+      }
+      emit(detail)
+    }
+  }
+
+  private fun canonicalLocation(raw: String): String? = try {
+    val uri = URI(raw)
+    if (uri.scheme != "http" && uri.scheme != "https") null else uri.toString()
+  } catch (_: Throwable) {
+    null
+  }
+
+  private fun findAvTransportControlUrl(xml: String): String? {
+    val serviceRe = Regex("(?is)<service[^>]*>(.*?)</service>")
+    for (match in serviceRe.findAll(xml)) {
+      val block = match.groupValues[1]
+      if (block.contains("urn:schemas-upnp-org:service:AVTransport")) {
+        return Regex("(?is)<controlURL[^>]*>(.*?)</controlURL>").find(block)?.groupValues?.getOrNull(1)?.trim()
+      }
+    }
+    return null
+  }
+
+  // ---------------------------------------------------------------- 投屏会话
+
+  /**
+   * 前端 JSON：{deviceId, url, title, mime?, headers:{Referer,User-Agent,Origin}}。
+   * 同步返回 {ok, sessionId}；SetAVTransportURI + Play 的结果经 {type:"cast-result"} 事件回传。
+   */
+  fun cast(json: String): String {
+    val obj = try { JSONObject(json) } catch (_: Throwable) { return JSONObject().put("ok", false).toString() }
+    val context = appContext ?: return JSONObject().put("ok", false).toString()
+    val deviceId = obj.optString("deviceId", "")
+    val url = obj.optString("url", "").trim()
+    if (deviceId.isEmpty() || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+      return JSONObject().put("ok", false).toString()
+    }
+    val device = synchronized(deviceLock) { devices[deviceId] }
+      ?: return JSONObject().put("ok", false).toString()
+    val headers = HashMap<String, String>()
+    val rawHeaders = obj.optJSONObject("headers")
+    if (rawHeaders != null) {
+      for (key in arrayOf("Referer", "User-Agent", "Origin", "Cookie")) {
+        val value = rawHeaders.optString(key, "").trim()
+        if (value.isNotEmpty() && value.length <= 1024) headers[key] = value
+      }
+    }
+    val proxyBase = ensureProxy(context) ?: return JSONObject().put("ok", false).toString()
+    val proxiedUrl = buildProxyUrl(url) ?: return JSONObject().put("ok", false).toString()
+    val sessionId = sessionSeq.incrementAndGet()
+    val prefix = url.substringBefore('#').substringBefore('?').substringBeforeLast('/') + "/"
+    if (headers.isNotEmpty()) {
+      synchronized(headerRules) {
+        headerRules.removeAll { it.first == prefix }
+        headerRules.add(prefix to headers.toMap())
+      }
+    }
+    val session = Session(
+      id = sessionId,
+      controlUrl = device.getString("controlUrl"),
+      deviceName = device.getString("name"),
+      sourceUrl = url,
+      headers = headers,
+      title = obj.optString("title", "").take(120),
+    )
+    // 新会话接管时释放旧会话（同一时刻只保留一路投屏）。
+    for ((_, old) in sessions) { old.alive.set(false) }
+    sessions.clear()
+    sessions[sessionId] = session
+    val mime = obj.optString("mime", guessMime(url))
+    workers.execute {
+      val didl = "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" " +
+        "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:res=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">" +
+        "<item id=\"0\" parentID=\"-1\" restricted=\"1\">" +
+        "<dc:title>" + escapeXml(session.title.ifEmpty { "HGhubX" }) + "</dc:title>" +
+        "<res protocolInfo=\"http-get:*:$mime:*\">" + escapeXml(proxiedUrl) + "</res>" +
+        "<upnp:class>object.item.videoItem</upnp:class>" +
+        "</item></DIDL-Lite>"
+      var error: String? = null
+      try {
+        soap(session.controlUrl, "SetAVTransportURI",
+          "<InstanceID>0</InstanceID><CurrentURI>" + escapeXml(proxiedUrl) + "</CurrentURI>" +
+            "<CurrentURIMetadata>" + didl + "</CurrentURIMetadata>")
+        soap(session.controlUrl, "Play", "<InstanceID>0</InstanceID><Speed>1</Speed>")
+      } catch (_: Throwable) {
+        error = "cast-failed"
+      }
+      if (!session.alive.get()) return@execute
+      val ok = error == null
+      emit(JSONObject().put("type", "cast-result").put("sessionId", sessionId).put("ok", ok)
+        .put("deviceName", session.deviceName).let { if (error != null) it.put("error", error) else it })
+      if (ok) pollLoop(session) else {
+        sessions.remove(sessionId)
+        maybeStopProxy()
+      }
+    }
+    return JSONObject().put("ok", true).put("sessionId", sessionId).put("proxyBase", proxyBase).toString()
+  }
+
+  /** 前端 JSON：{sessionId, op:play|pause|seek|stop, positionMs?}；结果以状态事件回传。 */
+  fun command(json: String) {
+    val obj = try { JSONObject(json) } catch (_: Throwable) { return }
+    val sessionId = obj.optInt("sessionId", -1)
+    val session = sessions[sessionId] ?: return
+    if (!session.alive.get()) return
+    when (obj.optString("op", "")) {
+      "play" -> workers.execute {
+        runCatching { soap(session.controlUrl, "Play", "<InstanceID>0</InstanceID><Speed>1</Speed>") }
+        refreshStatus(session)
+      }
+      "pause" -> workers.execute {
+        runCatching { soap(session.controlUrl, "Pause", "<InstanceID>0</InstanceID>") }
+        refreshStatus(session)
+      }
+      "seek" -> {
+        val positionMs = obj.optLong("positionMs", -1L)
+        if (positionMs >= 0) workers.execute {
+          runCatching {
+            soap(session.controlUrl, "Seek",
+              "<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>" + formatTime(positionMs) + "</Target>")
+          }
+          refreshStatus(session)
+        }
+      }
+      "stop" -> workers.execute {
+        session.alive.set(false)
+        runCatching { soap(session.controlUrl, "Stop", "<InstanceID>0</InstanceID>") }
+        sessions.remove(sessionId)
+        emit(JSONObject().put("type", "cast-stopped").put("sessionId", sessionId).put("reason", "user"))
+        maybeStopProxy()
+      }
+    }
+  }
+
+  /** 前端 JSON：{sessionId}；断开会话并（如无其它会话）释放代理。 */
+  fun release(json: String) {
+    val obj = try { JSONObject(json) } catch (_: Throwable) { return }
+    val sessionId = obj.optInt("sessionId", -1)
+    val session = sessions.remove(sessionId) ?: return
+    session.alive.set(false)
+    workers.execute {
+      runCatching { soap(session.controlUrl, "Stop", "<InstanceID>0</InstanceID>") }
+    }
+    emit(JSONObject().put("type", "cast-stopped").put("sessionId", sessionId).put("reason", "release"))
+    maybeStopProxy()
+  }
+
+  fun statusJson(json: String): String {
+    val obj = try { JSONObject(json) } catch (_: Throwable) { return "{}" }
+    val session = sessions[obj.optInt("sessionId", -1)] ?: return "{}"
+    return JSONObject()
+      .put("sessionId", session.id)
+      .put("state", session.lastState)
+      .put("positionMs", session.positionMs)
+      .put("durationMs", session.durationMs)
+      .put("deviceName", session.deviceName)
+      .toString()
+  }
+
+  fun devicesJson(): String = synchronized(deviceLock) {
+    val arr = JSONArray()
+    for ((id, value) in devices) arr.put(JSONObject(value.toString()).put("id", id))
+    arr.toString()
+  }
+
+  private fun pollLoop(session: Session) {
+    while (session.alive.get() && sessions.containsKey(session.id)) {
+      try {
+        TimeUnit.MILLISECONDS.sleep(POLL_INTERVAL_MS)
+      } catch (_: Throwable) {
+        return
+      }
+      if (!session.alive.get() || !sessions.containsKey(session.id)) return
+      val body = try {
+        soapResult(session.controlUrl, "GetPositionInfo", "<InstanceID>0</InstanceID>")
+      } catch (_: Throwable) {
+        continue
+      }
+      val state = Regex("(?is)<TransportState>([^<]+)</TransportState>").find(body)?.groupValues?.getOrNull(1)?.trim()
+        ?: Regex("(?is)TransportState=\\\"([^\\\"]+)\\\"").find(body)?.groupValues?.getOrNull(1)?.trim()
+        ?: session.lastState
+      val position = parseTimeMs(Regex("(?is)<CurrentPosition>([^<]+)</CurrentPosition>").find(body)?.groupValues?.getOrNull(1))
+      val duration = parseTimeMs(Regex("(?is)<TrackDuration>([^<]+)</TrackDuration>").find(body)?.groupValues?.getOrNull(1))
+      if (position != null) session.positionMs = position
+      if (duration != null && duration > 0) session.durationMs = duration
+      val changed = state != session.lastState
+      session.lastState = state
+      if (changed || position != null) {
+        emit(JSONObject().put("type", "status").put("sessionId", session.id)
+          .put("state", state).put("positionMs", session.positionMs).put("durationMs", session.durationMs))
+      }
+      if (state == "STOPPED" || state == "NO_MEDIA_PRESENT") {
+        if (session.alive.get() && sessions.containsKey(session.id)) {
+          session.alive.set(false)
+          sessions.remove(session.id)
+          emit(JSONObject().put("type", "cast-stopped").put("sessionId", session.id).put("reason", "tv"))
+          maybeStopProxy()
+        }
+        return
+      }
+    }
+  }
+
+  private fun refreshStatus(session: Session) {
+    if (!session.alive.get()) return
+    val body = try {
+      soapResult(session.controlUrl, "GetPositionInfo", "<InstanceID>0</InstanceID>")
+    } catch (_: Throwable) {
+      return
+    }
+    val state = Regex("(?is)<TransportState>([^<]+)</TransportState>").find(body)?.groupValues?.getOrNull(1)?.trim()
+      ?: session.lastState
+    val position = parseTimeMs(Regex("(?is)<CurrentPosition>([^<]+)</CurrentPosition>").find(body)?.groupValues?.getOrNull(1))
+    if (position != null) session.positionMs = position
+    session.lastState = state
+    emit(JSONObject().put("type", "status").put("sessionId", session.id)
+      .put("state", state).put("positionMs", session.positionMs).put("durationMs", session.durationMs))
+  }
+
+  // ---------------------------------------------------------------- SOAP
+
+  private fun soap(controlUrl: String, action: String, args: String) {
+    soapResult(controlUrl, action, args)
+  }
+
+  private fun soapResult(controlUrl: String, action: String, args: String): String {
+    val envelope = ("<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
+      "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
+      "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">" +
+      "<s:Body><u:" + action + " xmlns:u=\"" + AV_TRANSPORT_SERVICE + "\">" + args +
+      "</u:" + action + "></s:Body></s:Envelope>")
+    val conn = openHttp(URI(controlUrl).toURL())
+    conn.connectTimeout = SOAP_TIMEOUT_MS
+    conn.readTimeout = SOAP_TIMEOUT_MS
+    conn.requestMethod = "POST"
+    conn.doOutput = true
+    conn.setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"")
+    conn.setRequestProperty("SOAPACTION", "\"" + AV_TRANSPORT_SERVICE + "#" + action + "\"")
+    val bytes = envelope.toByteArray(Charsets.UTF_8)
+    conn.setRequestProperty("Content-Length", bytes.size.toString())
+    conn.outputStream.use { it.write(bytes) }
+    val code = conn.responseCode
+    val stream = if (code in 200..299) conn.inputStream else conn.errorStream ?: conn.inputStream
+    val body = stream?.use { readLimited(it, 64 * 1024) } ?: ByteArray(0)
+    conn.disconnect()
+    if (code !in 200..299) throw java.io.IOException("soap-$code")
+    return String(body, Charsets.UTF_8)
+  }
+
+  // ---------------------------------------------------------------- LAN 代理
+
+  private fun firstLanIpv4(context: Context): String? = try {
+    val arr = JSONArray(LanNetworkBridge.getLanInterfacesJson(context))
+    if (arr.length() > 0) arr.getJSONObject(0).optString("ip", "").takeIf { it.isNotEmpty() } else null
+  } catch (_: Throwable) {
+    null
+  }
+
+  private fun ensureProxy(context: Context): String? = synchronized(proxyLock) {
+    if (proxyServer?.isClosed == false && proxyBase.isNotEmpty()) return@synchronized proxyBase
+    val ip = firstLanIpv4(context) ?: return@synchronized null
+    val server = try {
+      ServerSocket().also {
+        it.reuseAddress = false
+        it.bind(InetSocketAddress(ip, 0))
+      }
+    } catch (_: Throwable) {
+      return@synchronized null
+    }
+    val token = ByteArray(16).also { tokenRandom.nextBytes(it) }.joinToString("") { "%02x".format(it) }
+    proxyServer = server
+    proxyToken = token
+    proxyBase = "http://$ip:${server.localPort}/$token"
+    val thread = Thread({ acceptLoop(server, token) }, "hghubx-dlna-proxy")
+    thread.isDaemon = true
+    proxyThread = thread
+    thread.start()
+    proxyBase
+  }
+
+  private fun maybeStopProxy() {
+    synchronized(proxyLock) {
+      if (sessions.isNotEmpty()) return
+      val server = proxyServer ?: return
+      proxyServer = null
+      proxyThread = null
+      proxyBase = ""
+      proxyToken = ""
+      try { server.close() } catch (_: Throwable) {}
+    }
+  }
+
+  private fun releaseAll() {
+    stopScan()
+    for ((_, session) in sessions) session.alive.set(false)
+    sessions.clear()
+    maybeStopProxy()
+    synchronized(headerRules) { headerRules.clear() }
+  }
+
+  private fun buildProxyUrl(target: String): String? = synchronized(proxyLock) {
+    if (proxyServer?.isClosed != false || proxyToken.isEmpty()) null
+    else proxyBase + "/u/" + java.net.URLEncoder.encode(target, "UTF-8")
+  }
+
+  private fun acceptLoop(server: ServerSocket, token: String) {
+    while (!server.isClosed) {
+      val socket = try {
+        server.accept()
+      } catch (_: Throwable) {
+        break
+      }
+      workers.execute {
+        try {
+          handleProxyRequest(socket, token)
+        } catch (_: Throwable) {
+        } finally {
+          try { socket.close() } catch (_: Throwable) {}
+        }
+      }
+    }
+  }
+
+  private fun handleProxyRequest(client: Socket, token: String) {
+    try {
+      if (!proxySemaphore.tryAcquire(3, TimeUnit.SECONDS)) {
+        writeStatus(client, 503, "Service Unavailable")
+        return
+      }
+      try {
+        client.soTimeout = READ_TIMEOUT_MS
+        val input = client.getInputStream()
+        val requestLine = readLine(input) ?: return
+        val parts = requestLine.split(" ")
+        if (parts.size < 2 || (parts[0] != "GET" && parts[0] != "HEAD")) {
+          writeStatus(client, 405, "Method Not Allowed")
+          return
+        }
+        val path = parts[1]
+        val expectedPrefix = "/" + token + "/u/"
+        if (!path.startsWith(expectedPrefix)) {
+          writeStatus(client, 403, "Forbidden")
+          return
+        }
+        val encoded = path.substring(expectedPrefix.length).substringBefore("?")
+        val target = try {
+          java.net.URLDecoder.decode(encoded, "UTF-8")
+        } catch (_: Throwable) {
+          writeStatus(client, 400, "Bad Request")
+          return
+        }
+        if (!target.startsWith("http://") && !target.startsWith("https://")) {
+          writeStatus(client, 400, "Bad Request")
+          return
+        }
+        var range: String? = null
+        while (true) {
+          val line = readLine(input) ?: break
+          if (line.isEmpty()) break
+          val index = line.indexOf(':')
+          if (index <= 0) continue
+          val name = line.substring(0, index).trim().lowercase()
+          if (name == "range") range = line.substring(index + 1).trim()
+        }
+        // 绑定到当前会话头（首见会话按前缀登记，后续分片自动复用）。
+        val headers = linkedHeaders(target)
+        val conn = openHttp(URI(target).toURL())
+        conn.connectTimeout = CONNECT_TIMEOUT_MS
+        conn.readTimeout = READ_TIMEOUT_MS
+        conn.instanceFollowRedirects = true
+        conn.requestMethod = parts[0]
+        for ((name, value) in headers) conn.setRequestProperty(name, value)
+        if (range != null) conn.setRequestProperty("Range", range)
+        conn.setRequestProperty("Accept", "*/*")
+        val code = try { conn.responseCode } catch (_: Throwable) {
+          conn.disconnect()
+          writeStatus(client, 502, "Bad Gateway")
+          return
+        }
+        val contentType = conn.contentType ?: "application/octet-stream"
+        val isPlaylist = isLikelyPlaylist(target, contentType, code in 200..299)
+        val out = client.getOutputStream()
+        val builder = StringBuilder()
+        builder.append("HTTP/1.1 ").append(code).append(' ').append(reason(code)).append("\r\n")
+        builder.append("Content-Type: ").append(contentType).append("\r\n")
+        builder.append("Accept-Ranges: bytes\r\n")
+        builder.append("Connection: close\r\n")
+        if (isPlaylist) {
+          val raw = conn.inputStream?.use { readLimited(it, MAX_PLAYLIST_BYTES) } ?: ByteArray(0)
+          val rewritten = rewritePlaylist(String(raw, Charsets.UTF_8), target)
+            .toByteArray(Charsets.UTF_8)
+          builder.append("Content-Length: ").append(rewritten.size).append("\r\n")
+          builder.append("\r\n")
+          out.write(builder.toString().toByteArray(Charsets.US_ASCII))
+          if (parts[0] == "GET") out.write(rewritten)
+        } else {
+          val length = conn.contentLength
+          if (length >= 0) builder.append("Content-Length: ").append(length).append("\r\n")
+          val contentRange = conn.getHeaderField("Content-Range")
+          if (contentRange != null) builder.append("Content-Range: ").append(contentRange).append("\r\n")
+          builder.append("\r\n")
+          out.write(builder.toString().toByteArray(Charsets.US_ASCII))
+          if (parts[0] == "GET" && length != 0) {
+            conn.inputStream?.use { stream ->
+              val buffer = ByteArray(32 * 1024)
+              while (true) {
+                val read = try { stream.read(buffer) } catch (_: Throwable) { break }
+                if (read < 0) break
+                try { out.write(buffer, 0, read) } catch (_: Throwable) { break }
+              }
+            }
+          }
+        }
+        out.flush()
+        conn.disconnect()
+      } finally {
+        proxySemaphore.release()
+      }
+    }
+  }
+
+  /** 记录投屏源头的防盗链头，按 URL 前缀匹配复用（同一剧集的分片共享头部）。 */
+  private val headerRules = Collections.synchronizedList(mutableListOf<Pair<String, Map<String, String>>>())
+
+  private fun linkedHeaders(target: String): Map<String, String> {
+    var best: Map<String, String> = emptyMap()
+    var bestLen = -1
+    synchronized(headerRules) {
+      for ((prefix, headers) in headerRules) {
+        if (target.startsWith(prefix) && prefix.length > bestLen) {
+          best = headers
+          bestLen = prefix.length
+        }
+      }
+    }
+    return best
+  }
+
+  private fun isLikelyPlaylist(url: String, contentType: String, ok: Boolean): Boolean {
+    if (!ok) return false
+    if (contentType.contains("mpegurl", true) || contentType.contains("m3u", true)) return true
+    val path = url.substringBefore('#').substringBefore('?')
+    return path.endsWith(".m3u8", true) || path.endsWith(".m3u", true)
+  }
+
+  private fun rewritePlaylist(text: String, baseUrl: String): String {
+    val lines = text.split('\n')
+    val builder = StringBuilder(text.length + 64)
+    for (rawLine in lines) {
+      val line = rawLine.trimEnd('\r')
+      if (line.isEmpty() || line.startsWith("#EXT")) {
+        if (line.startsWith("#EXT-X-KEY") || line.startsWith("#EXT-X-MAP") || line.startsWith("#EXT-X-MEDIA")) {
+          builder.append(rewriteUriAttr(line, baseUrl))
+        } else {
+          builder.append(line)
+        }
+      } else if (line.startsWith("#")) {
+        builder.append(line)
+      } else {
+        val resolved = resolveUrl(baseUrl, line.trim())
+        builder.append(resolved?.let { buildProxyUrl(it) ?: it } ?: line)
+      }
+      builder.append('\n')
+    }
+    return builder.toString()
+  }
+
+  private fun rewriteUriAttr(line: String, baseUrl: String): String {
+    val match = Regex("URI=\"([^\"]+)\"").find(line) ?: return line
+    val resolved = resolveUrl(baseUrl, match.groupValues[1]) ?: return line
+    val proxied = buildProxyUrl(resolved) ?: return line
+    return line.replaceRange(match.range.first, match.range.last + 1, "URI=\"" + proxied + "\"")
+  }
+
+  // ---------------------------------------------------------------- 工具
+
+  private fun openHttp(url: java.net.URL): HttpURLConnection {
+    val conn = url.openConnection() as HttpURLConnection
+    conn.useCaches = false
+    return conn
+  }
+
+  private fun fetchText(url: String, maxBytes: Int): String? = try {
+    val conn = openHttp(URI(url).toURL())
+    conn.connectTimeout = SOAP_TIMEOUT_MS
+    conn.readTimeout = SOAP_TIMEOUT_MS
+    conn.instanceFollowRedirects = true
+    val code = conn.responseCode
+    if (code !in 200..299) {
+      conn.disconnect()
+      null
+    } else {
+      val text = conn.inputStream.use { String(readLimited(it, maxBytes), Charsets.UTF_8) }
+      conn.disconnect()
+      text
+    }
+  } catch (_: Throwable) {
+    null
+  }
+
+  private fun readLimited(stream: InputStream, maxBytes: Int): ByteArray {
+    val out = ByteArrayOutputStream(8 * 1024)
+    val buffer = ByteArray(8 * 1024)
+    var total = 0
+    while (total < maxBytes) {
+      val read = try { stream.read(buffer, 0, minOf(buffer.size, maxBytes - total)) } catch (_: Throwable) { break }
+      if (read < 0) break
+      out.write(buffer, 0, read)
+      total += read
+    }
+    return out.toByteArray()
+  }
+
+  private fun readLine(input: InputStream): String? {
+    val builder = StringBuilder()
+    while (true) {
+      val value = input.read()
+      if (value < 0) return if (builder.isEmpty()) null else builder.toString()
+      if (value == 10) break
+      if (value != 13) builder.append(value.toInt().toChar())
+      if (builder.length > 8 * 1024) return builder.toString()
+    }
+    return builder.toString()
+  }
+
+  private fun writeStatus(client: Socket, code: Int, reason: String) {
+    try {
+      val body = "".toByteArray(Charsets.UTF_8)
+      val header = ("HTTP/1.1 $code $reason\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n")
+        .toByteArray(Charsets.US_ASCII)
+      client.getOutputStream().use {
+        it.write(header)
+        it.write(body)
+        it.flush()
+      }
+    } catch (_: Throwable) {}
+  }
+
+  private fun reason(code: Int): String = when (code) {
+    200 -> "OK"
+    206 -> "Partial Content"
+    400 -> "Bad Request"
+    403 -> "Forbidden"
+    405 -> "Method Not Allowed"
+    404 -> "Not Found"
+    429 -> "Too Many Requests"
+    502 -> "Bad Gateway"
+    503 -> "Service Unavailable"
+    else -> "Status"
+  }
+
+  private fun resolveUrl(base: String, ref: String): String? = try {
+    when {
+      ref.startsWith("http://") || ref.startsWith("https://") -> ref
+      else -> URI(base).resolve(ref).toString()
+    }
+  } catch (_: Throwable) {
+    try {
+      val baseUri = URI(base)
+      val path = baseUri.path ?: "/"
+      val dir = path.substringBeforeLast('/', "")
+      val joined = if (ref.startsWith("/")) ref.drop(1) else "$dir/${ref.substringAfter("./", ref)}"
+      "${baseUri.scheme}://${baseUri.host}${if (baseUri.port > 0 && baseUri.port != baseUri.defaultPort) ":" + baseUri.port else ""}/$joined"
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  private fun guessMime(url: String): String {
+    val path = url.substringBefore('#').substringBefore('?').lowercase()
+    return when {
+      path.endsWith(".m3u8") || path.endsWith(".m3u") -> "application/x-mpegURL"
+      path.endsWith(".mp4") || path.endsWith(".m4v") || path.endsWith(".mov") -> "video/mp4"
+      path.endsWith(".mkv") -> "video/x-matroska"
+      path.endsWith(".ts") -> "video/mp2t"
+      else -> "video/mpeg"
+    }
+  }
+
+  private fun formatTime(ms: Long): String {
+    val totalSeconds = ms / 1000
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return "%d:%02d:%02d".format(hours, minutes, seconds)
+  }
+
+  private fun parseTimeMs(raw: String?): Long? {
+    val text = raw?.trim().takeUnless { it.isNullOrEmpty() } ?: return null
+    val parts = text.split(':')
+    if (parts.size != 3) return null
+    return try {
+      val hours = parts[0].toInt()
+      val minutes = parts[1].toInt()
+      val seconds = parts[2].toDouble()
+      ((hours * 3600L + minutes * 60L) * 1000L) + (seconds * 1000L).toLong()
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  private fun escapeXml(raw: String): String = raw
+    .replace("&", "&amp;")
+    .replace("<", "&lt;")
+    .replace(">", "&gt;")
+    .replace("\"", "&quot;")
+
+  private fun unescapeXml(raw: String): String = raw
+    .replace("&lt;", "<")
+    .replace("&gt;", ">")
+    .replace("&quot;", "\"")
+    .replace("&apos;", "'")
+    .replace("&amp;", "&")
+}

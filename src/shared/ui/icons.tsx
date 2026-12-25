@@ -15,6 +15,7 @@ const S = (d: React.ReactNode, fill = false) =>
   };
 
 export const IVertSwap = S(<><path d="M7 8 12 4l5 4" /><path d="M7 16l5 4 5-4" /><path d="M12 8v8" /></>);
+export const ICast = S(<><path d="M3 6.5C8 4.5 16 4.5 21 6.5" /><path d="M6 9.5c4-1.6 8-1.6 12 0" /><path d="M9 12.5c2-.8 4-.8 6 0" /><circle cx="12" cy="17.5" r="1.7" fill="currentColor" stroke="none" /></>);
 export const IHome = S(<><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V21h5v-6h4v6h5V9.5" /></>);
 export const IHomeF = S(<path d="M12 2.6 2.8 10.2a1 1 0 0 0 .64 1.77H4v8.2A1.8 1.8 0 0 0 5.8 22H9.4v-5.6a2.6 2.6 0 0 1 5.2 0V22h3.6a1.8 1.8 0 0 0 1.8-1.8V12h.56a1 1 0 0 0 .64-1.77Z" />, true);
 export const ISearch = S(<><circle cx="11" cy="11" r="7" /><path d="m20.4 20.4-3.2-3.2" /></>);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, type MutableRefObject } from "react";
 import type { Detail, PlayInfo } from "../../shared/api/types";
 import { shouldPrefetchNextUrl } from "../playback/nextEpisodePreheat";
+import { rememberPlayHeaders } from "../playback/dlna";
 import type { PlaybackClock } from "../playback/playbackClock";
 import { sanitizePlayQualities } from "../playback/qualityPolicy";
 
@@ -59,6 +60,7 @@ export function useNextEpisodeUrlPrefetch(opts: {
           const h = info?.streams?.hevc || info?.video_url_hevc || "";
           const u = info?.streams?.main || info?.video_url || h || qualities[0]?.url || "";
           if (u) putPlayUrl(key, u);
+          rememberPlayHeaders(u, info?.headers);
           if (h) putHevcUrl(key, h);
         })
         .catch(() => {
@@ -142,6 +144,7 @@ export function useNextVideoPrefetch(opts: {
       const hevc = info?.streams?.hevc || info?.video_url_hevc || "";
       const url = info?.streams?.main || info?.video_url || hevc || qualities[0]?.url || "";
       if (url) putPlayUrl(key, url);
+      rememberPlayHeaders(url, info.headers);
       if (hevc) putHevcUrl(key, hevc);
     };
     const checkedKey = `${accountScope}:${lineEpoch}:${kind}:${nextId}`;

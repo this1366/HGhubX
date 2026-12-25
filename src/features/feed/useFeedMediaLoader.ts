@@ -4,6 +4,7 @@ import type { Detail, Episode, PlayInfo, PlayQuality, Post, VideoCard } from "..
 import { tracePlayback } from "../../shared/diagnostics/playbackDiagnostics";
 import { tr } from "../../shared/i18n";
 import type { PlaybackClock, VideoHandle } from "../playback";
+import { rememberPlayHeaders } from "../playback/dlna";
 import { useNextEpisodePreheat } from "../playback/nextEpisodePreheat";
 import { resolvePreferredStreamUrl, sanitizePlayQualities } from "../playback/qualityPolicy";
 import { isPlayKeyPinned, MAX_VIDEO_CACHE, setBoundedStringRecord } from "./feedCache";
@@ -487,6 +488,7 @@ export function useFeedMediaLoader({
         tracePlayback("play.resolve", { episode, resolved: !!streamUrl, kind, has_qualities: hasQualities });
         if (!streamUrl) throw new Error(tr("feed.noPlaybackStreamAvailable"));
         putPlayUrl(playKey, streamUrl);
+        rememberPlayHeaders(streamUrl, info?.headers);
         if (hevcStream) putHevcUrl(playKey, hevcStream);
         if (qualities.length) putPlayQualities(playKey, qualities);
         else clearPlayQualities(playKey);

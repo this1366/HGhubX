@@ -11,6 +11,11 @@ export { createPlaybackClock } from "./playbackClock";
 export type { PlaybackClock } from "./playbackClock";
 export { mediaErrorMessage } from "./mediaErrors";
 export { connectNativeMedia, isDirectMediaUrl, playbackSource } from "./mediaTransport";
+export {
+  castToDevice, closeCastModal, isDlnaCastSupported, openCastModal, playHeadersFor, recastUrl,
+  rememberPlayHeaders, sendCastCommand, startCastScan, stopCast, useDlnaCast,
+  type CastDevice, type CastSession, type DlnaSnapshot,
+} from "./dlna";
 export { BufferingIndicator, formatNetSpeed, useMediaSpeed } from "./BufferingIndicator";
 export { useInlinePlayerFullscreen } from "./useInlinePlayerFullscreen";
 export { isBackgroundSessionActive, requestAndroidNotificationPermission, useMediaSession } from "./mediaSession";

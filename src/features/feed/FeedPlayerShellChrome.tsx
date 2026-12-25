@@ -10,7 +10,7 @@ import { isPlaybackButtonAlwaysVisible, type PlaybackButton } from "../../shared
 import { Sheet } from "../../shared/ui/ui";
 import { registerOverlayBack } from "../../shared/lib/back";
 import { useViewportLayout } from "../../shared/lib/viewportLayout";
-import { PlaybackProgress, PlaybackTime, PlayerControls, requestAndroidNotificationPermission, type PlaybackClock, type VideoHandle } from "../playback";
+import { PlaybackProgress, PlaybackTime, PlayerControls, isDlnaCastSupported, openCastModal, requestAndroidNotificationPermission, useDlnaCast, type PlaybackClock, type VideoHandle } from "../playback";
 import { nextQuickRate, formatPlaybackRate } from "../playback/playbackRates";
 import type { FeedMeta } from "./useFeedActions";
 import type { FeedPanel } from "./useFeedViewport";
@@ -23,8 +23,9 @@ import { DuoSeatedDeck, type SeatedTab } from "./DuoSeatedDeck";
 import { ScrubTimePill, type ScrubPreviewStore } from "./scrubPreviewStore";
 import type { MobileGestureCue } from "./mobileHold";
 import MobileGestureFeedback from "./MobileGestureFeedback";
+import CastLayer from "./CastLayer";
 import {
-  IBack, IClose, ICompress, IGlobe, IList, ILockF, IMore, IMoreV, INext, IPauseF, IPlayF, IVol, IVolMute,
+  IBack, ICast, IClose, ICompress, IGlobe, IList, ILockF, IMore, IMoreV, INext, IPauseF, IPlayF, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { triggerHaptic } from "../../shared/lib/haptics";
@@ -165,6 +166,7 @@ export function FeedPlayerShellChrome({
   const activeQuality = rawActiveQuality ?? qualityPlan?.active ?? null;
   const qualityMode = rawQualityMode ?? qualityPlan?.mode;
   const qualityPillLabel = rawQualityPillLabel ?? qualityPlan?.pillLabel;
+  const castState = useDlnaCast();
   const sourceRev = activeSource ? `${activeSource.id}@${activeSource.version}@${activeSource.installedAt}` : "";
   const epDownload = activeSource?.id
     ? { sourceId: activeSource.id, title: meta.title || "", cover: meta.cover || "", qualityId: activeQuality?.id ?? null }
@@ -372,6 +374,8 @@ export function FeedPlayerShellChrome({
           }}
           onOpenLines={capabilities.lines ? openLinePicker : undefined}
           onOpenShortcuts={() => window.dispatchEvent(new Event("hg:open-shortcuts"))}
+          onCast={isDlnaCastSupported() ? openCastModal : undefined}
+          castActive={Boolean(castState.session)}
           onScrubbingChange={onScrubbingChange}
           onToggle={() => videoRef.current?.toggle()}
           onSeek={(t, source) => { videoRef.current?.seek(t, source); playbackClock.publish(t); }}
@@ -550,6 +554,12 @@ export function FeedPlayerShellChrome({
                 className={`mobile-fs-pill shrink-0 flex items-center px-3 h-9 rounded-full text-[13px] font-bold pressable ${effRate !== 1 ? "bg-white text-[#191919]" : "hg-chip hg-ink-2"}`}>
                 {formatPlaybackRate(effRate)}x
               </Button>}
+              {isDlnaCastSupported() && (
+                <Button onClick={openCastModal} aria-label={tr("player.cast")} title={tr("player.cast")}
+                  className="mobile-fs-btn hg-chip shrink-0 w-9 h-9 rounded-full flex items-center justify-center pressable">
+                  <ICast size={17} />
+                </Button>
+              )}
               {!isHidden("fullscreen") && <Button onClick={exitFs} aria-label={tr("feed.exitFullscreen")}
                 className="mobile-fs-exit mobile-fs-btn hg-chip shrink-0 w-9 h-9 rounded-full flex items-center justify-center pressable">
                 <ICompress size={17} />
@@ -557,6 +567,13 @@ export function FeedPlayerShellChrome({
             </div>
           </div>
         </>
+      )}
+
+      {/* DLNA 投屏层：设备弹窗与遥控态面板 */}
+      {isDlnaCastSupported() && (
+        <CastLayer videoRef={videoRef} playUrl={qualityPlan?.url || ""}
+          title={meta.episodeTitle || meta.title} toast={toast}
+          onRemoteEnded={() => { if (nextEpisode) pickEp(nextEpisode.ep_num); }} />
       )}
 
       {/* 选集 / 评论：桌面停靠在右侧（画面让位），iPhone Duo 展开停靠右侧或半折下方，普通移动端底部弹层 */}
