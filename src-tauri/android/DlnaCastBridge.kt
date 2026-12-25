@@ -151,6 +151,9 @@ object DlnaCastBridge {
     currentScanId = generation
     synchronized(deviceLock) { devices.clear() }
     emit(JSONObject().put("type", "scan-started"))
+    // 组播收窗（8s）与网段单播探测（约 10-12s）时长不同：必须等两条路径都结束再发 scan-done，
+    // 否则前端在收到 scan-done 的瞬间就渲染「未发现设备」，晚到的单播命中被静默丢弃。
+    val sweepLatch = java.util.concurrent.CountDownLatch(1)
     log("dlna.scan.start", *deviceMetaKv(), "st", "MediaRenderer:1", "round", 0, "timeoutMs", SCAN_WINDOW_MS)
     workers.execute {
       var multicastLock: Any? = null
@@ -168,7 +171,13 @@ object DlnaCastBridge {
         log("dlna.scan.start", "lanIp", lanIp, "ifaceName", lan.second)
         // 网段单播探测与组播监听并行：部分 AP 开启「组播转单播」隔离后只放行单播，
         // 国产投屏器（puffer2s/Mebox/无线投屏器）也常在收到直达本机的 M-SEARCH 时才回应。
-        workers.execute { subnetSweep(lanIp, generation) }
+        workers.execute {
+          try {
+            subnetSweep(lanIp, generation)
+          } finally {
+            sweepLatch.countDown()
+          }
+        }
         try {
           val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE)
           if (wifi != null) {
@@ -311,22 +320,34 @@ object DlnaCastBridge {
       } catch (e: Throwable) {
         log("dlna.scan.crash", *errOf(e))
       } finally {
-        if (generation == scanGeneration.get()) {
-          scanning.set(false)
-          emit(JSONObject().put("type", "scan-done"))
-        }
+        finishScan(generation, sweepLatch)
       }
     }
-    // 兜底：即便接收循环卡住也按时收窗。
+    // 兜底：即便接收循环与探测都卡住也按时收窗（等待上限 16s）。
     workers.execute {
       try {
-        TimeUnit.MILLISECONDS.sleep(SCAN_WINDOW_MS + 1_500L)
+        sweepLatch.await(16, TimeUnit.SECONDS)
       } catch (_: Throwable) {}
-      if (generation == scanGeneration.get()) {
-        scanning.set(false)
-        emit(JSONObject().put("type", "scan-done"))
-      }
+      finishScan(generation, sweepLatch)
     }
+  }
+
+  /**
+   * 幂等收窗：组播循环与兜底线程都会调用，只有第一个到达者真正发出 scan-done。
+   * 同时确保「设备事件」一定先于 scan-done 到达前端，避免 UI 在末尾把列表清空。
+   */
+  private fun finishScan(generation: Int, sweepLatch: java.util.concurrent.CountDownLatch) {
+    if (generation != scanGeneration.get()) return
+    if (!scanning.compareAndSet(true, false)) return
+    try {
+      // 兜底线程已完成等待；组播循环提前到达时这里补一次短等待，确保单播命中先入库。
+      sweepLatch.await(200, TimeUnit.MILLISECONDS)
+    } catch (_: Throwable) {}
+    if (generation != scanGeneration.get()) return
+    synchronized(deviceLock) {
+      log("dlna.scan.done", "devices", devices.size, "gen", generation)
+    }
+    emit(JSONObject().put("type", "scan-done"))
   }
 
   fun stopScan() {

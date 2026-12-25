@@ -179,7 +179,7 @@ export function startCastScan(): void {
         scanning = false;
         notify();
       }
-    }, 12_000);
+    }, 20_000);
     notify();
   } catch {
     /* 桥接不可用时保持未扫描态 */
