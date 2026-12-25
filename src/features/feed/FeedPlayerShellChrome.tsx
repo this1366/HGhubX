@@ -17,6 +17,7 @@ import type { FeedPanel } from "./useFeedViewport";
 import { PlaybackSettingsPanel } from "./PlaybackSettingsPanel";
 import { DownloadControl } from "../offline/DownloadControl";
 import { useOfflinePrecache } from "../offline/precache";
+import { registerSleepTimerAction } from "../../shared/model/sleepTimer";
 import { queueOneEpisode } from "../offline/batch";
 import { PanelSwipeArea } from "./PanelSwipeArea";
 import { DuoSeatedDeck, type SeatedTab } from "./DuoSeatedDeck";
@@ -160,6 +161,8 @@ export function FeedPlayerShellChrome({
 }: Omit<Props, "clean">) {
   const { capabilities, lineEpoch, activeSource } = useSourceState();
   const { hiddenPlaybackButtons, skipIntroSecs, skipOutroSecs, backgroundPlay, setBackgroundPlay } = usePreferences();
+  // 「定时关闭」倒计时走模块级计时器，不随播放设置面板开合丢失；仅当前活跃的播放页登记到期暂停动作。
+  useEffect(() => (active ? registerSleepTimerAction(() => { videoRef.current?.pause(); }) : undefined), [active, videoRef]);
   const portraitDock = usePortraitDock();
   const portraitDockSupported = isDesktop && isDesktopPortraitDockSupported();
   const qualityOptions = rawQualityOptions ?? qualityPlan?.options;

@@ -74,7 +74,7 @@ export const PLAYBACK_TILE_IDS = [
   "lockControls", "like", "favorite",
   "download", "preferHd", "portraitFit",
   "rate", "skipSeries", "fullscreen",
-  "skipIntroOutro", "backgroundPlay", "minimalView",
+  "skipIntroOutro", "sleepTimer", "backgroundPlay", "minimalView",
 ] as const;
 
 export type PlaybackTileId = (typeof PLAYBACK_TILE_IDS)[number];

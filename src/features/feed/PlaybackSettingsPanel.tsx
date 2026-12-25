@@ -3,7 +3,7 @@ import { Button, SegmentedControl, Surface } from "../../shared/ui/ios/controls"
 import { Toggle } from "../../shared/ui/ui";
 import {
   IBoltF, IClock, IClose, IComment, IExpand, IEyeOff, IFilm, IHeart, IHeartF,
-  IList, ILockF, INext, IRefresh, IStar, IStarF, IVertSwap, IVol, IVolMute, IHome,
+  IList, ILockF, IMoon, INext, IRefresh, IStar, IStarF, IVertSwap, IVol, IVolMute, IHome,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { triggerHaptic } from "../../shared/lib/haptics";
@@ -15,6 +15,8 @@ import { formatPlaybackRate } from "../playback/playbackRates";
 import { isAndroid } from "../../shared/api/api";
 import { LanHandoffIcon } from "../settings/lan/lanIcons";
 import SkipIntroOutroSetting from "../settings/SkipIntroOutroSetting";
+import SleepTimerSetting from "../settings/SleepTimerSetting";
+import { formatSleepRemaining, useSleepTimer } from "../../shared/model/sleepTimer";
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
 
@@ -291,6 +293,9 @@ export function PlaybackSettingsPanel({
   }, []);
   // 「跳过头尾」磁贴短按打开的设置弹窗（受控），读写同一份 skipIntroSecs/skipOutroSecs 偏好。
   const [skipIntroOutroOpen, setSkipIntroOutroOpen] = useState(false);
+  // 「定时关闭」磁贴短按打开的设置弹窗（受控）；倒计时状态与持久化时长走模块级 sleepTimer。
+  const [sleepTimerOpen, setSleepTimerOpen] = useState(false);
+  const sleepTimer = useSleepTimer();
   // 每个功能磁贴构造为「有则给 tile、无则 null」；null 不参与排序渲染，按用户持久化顺序紧凑排布。
   const episodeTile: QuickTile | null =
     canEpisodes && onOpenEpisodes
@@ -377,6 +382,10 @@ export function PlaybackSettingsPanel({
     onToggleBackgroundPlay
       ? { id: "backgroundPlay", hideKey: "backgroundPlay", label: tr("settings.backgroundPlay"), ariaLabel: tr("settings.backgroundPlay"), icon: <IHome size={18} />, active: backgroundPlay, toggle: true, onClick: onToggleBackgroundPlay }
       : null;
+  // 「定时关闭」磁贴常驻：倒计时中显示剩余时间并高亮，未倒计时显示功能名，短按打开设置弹窗。
+  const sleepRemaining = formatSleepRemaining(sleepTimer.remainingMs);
+  const sleepTimerTile: QuickTile =
+    { id: "sleepTimer", label: sleepTimer.running ? sleepRemaining : tr("settings.sleepTimer"), ariaLabel: sleepTimer.running ? tr("settings.sleepTimerRemaining", sleepRemaining) : tr("settings.sleepTimer"), icon: <IMoon size={18} />, active: sleepTimer.running, toggle: true, onClick: () => setSleepTimerOpen(true) };
   // 「极简画面 / 恢复画面」切换磁贴：非极简态点击应用 MINIMAL_HIDDEN 预设，极简态点击还原（与设置页原两颗按钮同逻辑）。
   const hiddenSet = new Set(hiddenPlaybackButtons);
   const isMinimalView = MINIMAL_HIDDEN_PLAYBACK_BUTTONS.every(id => hiddenSet.has(id))
@@ -386,7 +395,7 @@ export function PlaybackSettingsPanel({
   const tilesById = new Map<string, QuickTile>();
   for (const t of [episodeTile, swipeTile, replayTile, muteTile, commentsTile, pipTile,
     lockTile, likeTile, favoriteTile, downloadTile, hdTile, fitTile,
-    rateTile, skipTile, fullscreenTile, skipIntroOutroTile, backgroundPlayTile, minimalTile]) {
+    rateTile, skipTile, fullscreenTile, skipIntroOutroTile, sleepTimerTile, backgroundPlayTile, minimalTile]) {
     if (t) tilesById.set(t.id, t);
   }
   const orderedTiles: QuickTile[] = [];
@@ -461,6 +470,9 @@ export function PlaybackSettingsPanel({
       )}
       {skipIntroOutroOpen && (
         <SkipIntroOutroSetting open={skipIntroOutroOpen} onClose={() => setSkipIntroOutroOpen(false)} />
+      )}
+      {sleepTimerOpen && (
+        <SleepTimerSetting open={sleepTimerOpen} onClose={() => setSleepTimerOpen(false)} />
       )}
     </div>
   </div>;

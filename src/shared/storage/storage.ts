@@ -33,6 +33,7 @@ export const STORAGE_KEYS = {
   downloadConcurrency: "hghubx_dl_concurrency_v1",
   searchMode: "hghubx_search_mode_v1",
   searchGroupId: "hghubx_search_group_id_v1",
+  sleepTimerMinutes: "hghubx_sleep_timer_minutes_v1",
 } as const;
 
 type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS];
@@ -408,6 +409,30 @@ export function readSearchMode(): SearchMode {
 /** 写入搜索范围模式；存储异常静默忽略。 */
 export function writeSearchMode(mode: SearchMode): void {
   try { localStorage.setItem(STORAGE_KEYS.searchMode, JSON.stringify(mode)); } catch { /* ignore */ }
+}
+
+/** 允许记忆的定时关闭时长上限（分钟）。 */
+export const SLEEP_TIMER_MAX_MINUTES = 180;
+
+function clampSleepMinutes(raw: unknown): number {
+  const n = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(SLEEP_TIMER_MAX_MINUTES, Math.round(n)));
+}
+
+/** 读取上次选择的定时关闭时长（分钟）；0 = 关闭，无记录或非法回退 0。 */
+export function readSleepTimerMinutes(): number {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.sleepTimerMinutes);
+    return raw ? clampSleepMinutes(JSON.parse(raw) as unknown) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** 写入定时关闭时长；隐私模式或存储受限时仅内存态生效。 */
+export function writeSleepTimerMinutes(minutes: number): void {
+  try { localStorage.setItem(STORAGE_KEYS.sleepTimerMinutes, JSON.stringify(clampSleepMinutes(minutes))); } catch { /* ignore */ }
 }
 
 /** 读取上次选中的源分组 id；无记录或空返回 null（=不限分组/全部源）。 */
