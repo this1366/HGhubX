@@ -18,10 +18,16 @@ import SkipIntroOutroSetting from "../settings/SkipIntroOutroSetting";
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
 
-/** 长按阈值（ms）：触屏长按抬起磁贴进入排序预备态（原地松手=切换首页对应控件显隐，继续拖动=排序）；鼠标长按=直接切换显隐。 */
+/** 鼠标长按阈值（ms）：原地长按直接切换首页对应控件显隐（旧行为）。 */
 const TILE_LONG_PRESS_MS = 520;
-/** 拖拽判定阈值（px）：鼠标按下即拖；触屏需先长按抬起磁贴后移动才排序，未达长按阈值的移动视为滚动意图并取消显隐长按。 */
-const TILE_DRAG_SLOP_PX = 8;
+/** 触屏长按抬起阈值（ms）：到时后磁贴「抬起」进入排序预备态——原地松手=切显隐，继续移动=拖拽排序。 */
+const TILE_TOUCH_ARM_MS = 400;
+/** 触屏抬起后进入拖拽所需位移（px）。 */
+const TILE_DRAG_SLOP_PX = 12;
+/** 鼠标按下即拖所需位移（px）。 */
+const TILE_MOUSE_DRAG_SLOP_PX = 4;
+/** 触屏长按到期前累计位移超过该值（px）判定为滚动意图并放弃手势；小于它的指尖抖动不影响抬起。 */
+const TILE_SCROLL_ABANDON_PX = 16;
 
 /** 命中测试：返回指针下的磁贴 id（拖拽中的磁贴 `pointer-events:none`，不会挡住命中）。 */
 function hitTileAt(x: number, y: number): string | null {
@@ -161,12 +167,15 @@ export function PlaybackSettingsPanel({
     endGestureRef.current?.();
     // 上一手势可能残留抑制位（如 pointercancel 后无尾随 click），新 pointerdown 起手先复位
     suppressClickRef.current = false;
+    const touchLike = e.pointerType !== "mouse";
     const g = {
       tile,
       pointerId: e.pointerId,
       pointerType: e.pointerType,
       startX: e.clientX,
       startY: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
       canHide: Boolean(tile.hideKey) && !tile.disabled,
       armed: false,
       dragging: false,
@@ -188,7 +197,7 @@ export function PlaybackSettingsPanel({
       endGestureRef.current = null;
     };
     const movedFar = (x: number, y: number) =>
-      Math.hypot(x - g.startX, y - g.startY) > TILE_DRAG_SLOP_PX;
+      Math.hypot(x - g.startX, y - g.startY) > (touchLike ? TILE_DRAG_SLOP_PX : TILE_MOUSE_DRAG_SLOP_PX);
     const trySwap = (x: number, y: number) => {
       const hitId = hitTileAt(x, y);
       if (!hitId || hitId === g.tile.id) return;
@@ -201,17 +210,16 @@ export function PlaybackSettingsPanel({
     };
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== g.pointerId) return;
+      g.lastX = ev.clientX;
+      g.lastY = ev.clientY;
       if (!g.armed && !g.dragging) {
-        if (g.pointerType === "mouse") {
-          if (movedFar(ev.clientX, ev.clientY)) {
-            clearTimer();
-            g.dragging = true;
-            suppressClickRef.current = true;
-            setDragId(g.tile.id);
-          }
-        } else if (movedFar(ev.clientX, ev.clientY)) {
-          // 触屏未达长按阈值即移动：视为滚动意图，放弃本次手势（顺带修复旧版滚动中误触显隐）
-          finish();
+        // 鼠标按下即拖直接进排序；触屏长按窗口内不提前放弃（指尖抖动是常态），
+        // 滚动接管由浏览器发 pointercancel 中止，到期时再按累计位移判定抬起或放弃
+        if (!touchLike && movedFar(ev.clientX, ev.clientY)) {
+          clearTimer();
+          g.dragging = true;
+          suppressClickRef.current = true;
+          setDragId(g.tile.id);
         }
         return;
       }
@@ -223,9 +231,8 @@ export function PlaybackSettingsPanel({
     };
     const onUp = (ev: PointerEvent) => {
       if (ev.pointerId !== g.pointerId) return;
-      if (g.armed && !g.dragging && g.pointerType !== "mouse") {
-        // 长按原地松手：提交显隐切换，与旧版长按行为一致
-        suppressClickRef.current = true;
+      if (g.armed && !g.dragging) {
+        // 长按抬起后原地松手：提交显隐切换（抑制位在抬起时已置）
         if (g.canHide && g.tile.hideKey) {
           triggerHaptic("tap");
           toggleHiddenRef.current(g.tile.hideKey);
@@ -246,7 +253,7 @@ export function PlaybackSettingsPanel({
     };
     g.timer = window.setTimeout(() => {
       g.timer = null;
-      if (g.pointerType === "mouse") {
+      if (!touchLike) {
         if (g.canHide && g.tile.hideKey) {
           suppressClickRef.current = true;
           triggerHaptic("tap");
@@ -255,11 +262,16 @@ export function PlaybackSettingsPanel({
         finish();
         return;
       }
+      // 到期前已明显移动：判定为滚动意图，放弃手势并放行滚动
+      if (Math.hypot(g.lastX - g.startX, g.lastY - g.startY) > TILE_SCROLL_ABANDON_PX) {
+        finish();
+        return;
+      }
       g.armed = true;
       suppressClickRef.current = true;
       triggerHaptic("tap");
       setDragId(g.tile.id);
-    }, TILE_LONG_PRESS_MS);
+    }, touchLike ? TILE_TOUCH_ARM_MS : TILE_LONG_PRESS_MS);
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onCancel);
