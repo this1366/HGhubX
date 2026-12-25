@@ -2179,8 +2179,11 @@ const App = memo(function App() {
     if (getFullscreenElement()) { void exitDocumentFullscreen().catch(() => {}); return; }
     if (loginOpen) { setLoginOpen(false); return; }
     if (stack.length) { pop(); return; }
+    // 顶层 Tab（我的 / 分类 / 搜索）按系统返回不再跳回首页 Tab：首页信息流会自动起播，
+    // 表现就是「按一下返回直接开始播视频」。Android 在根层级交回系统直接退出到桌面，
+    // 与其它 App 的根层级返回一致；弹窗、面板、全屏、页面栈与多选态仍在前面的层级先被消费。
+    if (platform === "android") { exitApp().catch(() => {}); return; }
     if (tabRef.current !== defaultTab) { setTab(defaultTab); return; }
-    if (platform === "android") exitApp().catch(() => {});
   };
 
   useEffect(() => subscribeNativeBack(platform, () => backRef.current()), [platform]);

@@ -1767,6 +1767,12 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     setSelectedIds([]);
     setRemoveError("");
   };
+  /* 多选态优先消费系统返回：先退出多选，不切 Tab、也不退出应用。 */
+  const exitSelectionModeRef = useRef(exitSelectionMode);
+  exitSelectionModeRef.current = exitSelectionMode;
+  useEffect(() => (selectionMode
+    ? registerOverlayBack(() => { exitSelectionModeRef.current(); return true; })
+    : undefined), [selectionMode]);
   const toggleManaging = () => {
     if (selectionMode) {
       exitSelectionMode();
