@@ -11,6 +11,7 @@ import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.MulticastSocket
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
@@ -203,38 +204,63 @@ object DlnaCastBridge {
           emit(JSONObject().put("type", "scan-error").put("error", "lock"))
         }
         val socket = try {
-          val s = DatagramSocket(0, InetAddress.getByName(lanIp))
-          s.setSoTimeout(1000)
-          log("dlna.bind", "boundIp", lanIp, "port", s.localPort)
+          // 关键：必须加入 239.255.255.250:1900 组播组才能收到设备主动发出的 NOTIFY 通告。
+          // 国产投屏器（puffer2s/Mebox/无线投屏器）多数不回应单播 M-SEARCH，只发 NOTIFY 或仅回 ssdp:all。
+          val s = MulticastSocket(null)
+          s.reuseAddress = true
+          s.bind(InetSocketAddress(SSDP_PORT))
+          s.timeToLive = 4
+          s.joinGroup(InetSocketAddress(InetAddress.getByName(SSDP_MULTICAST), SSDP_PORT), null)
+          s.soTimeout = 1_000
+          log("dlna.bind", "boundIp", lanIp, "port", s.localPort, "group", SSDP_MULTICAST, "joined", 1)
           s
         } catch (e: Throwable) {
-          log("dlna.bind", "boundIp", lanIp, *errOf(e))
-          emit(JSONObject().put("type", "scan-error").put("error", "bind"))
-          return@execute
+          log("dlna.bind", "boundIp", lanIp, "group", SSDP_MULTICAST, "joined", 0, *errOf(e))
+          // 组播组加入失败（端口被占用/系统限制）时退回普通 DatagramSocket，仍可收单播应答。
+          try {
+            val s = DatagramSocket(0, InetAddress.getByName(lanIp))
+            s.setSoTimeout(1_000)
+            log("dlna.bind", "boundIp", lanIp, "port", s.localPort, "fallback", "unicast")
+            s
+          } catch (e2: Throwable) {
+            log("dlna.bind", "boundIp", lanIp, *errOf(e2))
+            emit(JSONObject().put("type", "scan-error").put("error", "bind"))
+            return@execute
+          }
         }
         var sends = 0
         var received = 0
         var hits = 0
         try {
-          val query = ("M-SEARCH * HTTP/1.1\r\n" +
+          val searches = listOf(
+            "urn:schemas-upnp-org:device:MediaRenderer:1",
+            "urn:schemas-upnp-org:device:MediaServer:1",
+            "ssdp:all",
+          )
+          fun searchPacket(st: String): ByteArray = ("M-SEARCH * HTTP/1.1\r\n" +
             "HOST: $SSDP_MULTICAST:$SSDP_PORT\r\n" +
             "MAN: \"ssdp:discover\"\r\n" +
             "MX: 3\r\n" +
-            "ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n").toByteArray(Charsets.US_ASCII)
+            "ST: $st\r\n\r\n").toByteArray(Charsets.US_ASCII)
           val group = InetAddress.getByName(SSDP_MULTICAST)
-          val packet = DatagramPacket(query, query.size, InetSocketAddress(group, SSDP_PORT))
           val buf = ByteArray(8 * 1024)
           val deadline = System.currentTimeMillis() + SCAN_WINDOW_MS
+          var round = 0
           while (System.currentTimeMillis() < deadline) {
             if (generation != scanGeneration.get()) return@execute
-            if (sends < 2 && System.currentTimeMillis() - (deadline - SCAN_WINDOW_MS) > sends * 2_500L) {
-              try {
-                socket.send(packet)
-                log("dlna.send", "seq", sends + 1, "target", "$SSDP_MULTICAST:$SSDP_PORT", "bytes", query.size)
-              } catch (e: Throwable) {
-                log("dlna.send", "seq", sends + 1, *errOf(e))
+            // 首轮立刻把三种 ST 各发一次（每 2.5s 重发一轮），覆盖只认 ssdp:all 的国产投屏器。
+            if (round < 2 && System.currentTimeMillis() - (deadline - SCAN_WINDOW_MS) > round * 2_500L) {
+              for (st in searches) {
+                val query = searchPacket(st)
+                try {
+                  socket.send(DatagramPacket(query, query.size, InetSocketAddress(group, SSDP_PORT)))
+                  ++sends
+                  log("dlna.send", "seq", sends, "target", "$SSDP_MULTICAST:$SSDP_PORT", "st", st, "bytes", query.size)
+                } catch (e: Throwable) {
+                  log("dlna.send", "seq", sends + 1, "st", st, *errOf(e))
+                }
               }
-              ++sends
+              ++round
             }
             val reply = DatagramPacket(buf, buf.size)
             try {
@@ -271,6 +297,9 @@ object DlnaCastBridge {
             if (registerDevice(location.trim(), generation)) ++kept
           }
         } finally {
+          try {
+            (socket as? MulticastSocket)?.leaveGroup(InetSocketAddress(InetAddress.getByName(SSDP_MULTICAST), SSDP_PORT), null)
+          } catch (e: Throwable) { log("dlna.bind", "stage", "leave", *errOf(e)) }
           try { socket.close() } catch (e: Throwable) { log("dlna.bind", "stage", "close", *errOf(e)) }
           try { multicastLock?.let { it.javaClass.getMethod("release").invoke(it) } } catch (e: Throwable) { log("dlna.lock", "stage", "release", *errOf(e)) }
           log("dlna.scan.done", "sent", sends, "received", received, "locations", hits, "kept", kept,
@@ -330,8 +359,13 @@ object DlnaCastBridge {
       if (generation != scanGeneration.get()) return@execute
       val deviceType = Regex("(?is)<deviceType[^>]*>(.*?)</deviceType>").find(xml)?.groupValues?.getOrNull(1)?.trim()?.take(80)
       if (!xml.contains("MediaRenderer")) {
-        log("dlna.parse_filter", "loc", hash8(key), "deviceType", deviceType, "kept", 0, "dropReason", "not-renderer")
-        return@execute
+        // 国产投屏器常声明为 MediaServer/dialreceiver 甚至缺 deviceType，但仍实现 AVTransport 可投屏。
+        // 故只要描述里存在 AVTransport 服务就继续尝试；纯 MediaServer 无 AVTransport 才丢弃。
+        if (findAvTransportControlUrl(xml) == null) {
+          log("dlna.parse_filter", "loc", hash8(key), "deviceType", deviceType, "kept", 0, "dropReason", "not-renderer")
+          return@execute
+        }
+        log("dlna.parse_filter", "loc", hash8(key), "deviceType", deviceType, "note", "non-renderer-with-avtransport")
       }
       val name = Regex("(?is)<friendlyName[^>]*>(.*?)</friendlyName>").find(xml)
         ?.groupValues?.getOrNull(1)?.trim()?.let { unescapeXml(it) }
