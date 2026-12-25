@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { Button } from "../../shared/ui/ios/controls";
-import { fmtTime } from "../../shared/api/api";
+import { fmtTime, logLine } from "../../shared/api/api";
 import { tr } from "../../shared/i18n";
 import { ICast, IClose, IPauseF, IPlayF, IRefresh } from "../../shared/ui/icons";
 import { registerOverlayBack } from "../../shared/lib/back";
@@ -61,7 +61,17 @@ export default function CastLayer({
   }, [cast.modalOpen]);
 
   if (!session && !cast.modalOpen) return null;
-  const durationMs = session?.durationMs ?? 0;
+  // 设备 GetPositionInfo 的 TrackDuration 常返回 00:00:00（廉价投屏器通病），
+  // 若直接用它做分母，进度条既拉不动也发不出 Seek。用本地 <video> 时长兜底。
+  const deviceDurationMs = session?.durationMs ?? 0;
+  const localDurationMs = (() => {
+    try {
+      const el = videoRef.current?.el();
+      const d = el && Number.isFinite(el.duration) ? el.duration * 1000 : 0;
+      return d > 0 ? d : 0;
+    } catch { return 0; }
+  })();
+  const durationMs = deviceDurationMs > 0 ? deviceDurationMs : localDurationMs;
   const positionMs = session?.positionMs ?? 0;
   const shownPct = dragPct ?? (durationMs > 0 ? Math.min(1, Math.max(0, positionMs / durationMs)) : 0);
   const pctFromEvent = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -99,7 +109,11 @@ export default function CastLayer({
               draggingRef.current = false;
               const pct = pctFromEvent(e);
               setDragPct(null);
-              if (pct !== null && durationMs > 0) sendCastCommand("seek", pct * durationMs);
+              if (pct !== null) {
+                if (durationMs > 0) sendCastCommand("seek", pct * durationMs);
+                // 时长未知：设备侧无法按百分比换算，保持现状但不再静默。
+                else void logLine(`dlna.seek skip reason=no-duration pct=${Math.round(pct * 100)}`);
+              }
             }}
             onPointerCancel={() => { draggingRef.current = false; setDragPct(null); }}
           >

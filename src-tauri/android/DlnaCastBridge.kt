@@ -498,9 +498,37 @@ object DlnaCastBridge {
         "</item></DIDL-Lite>"
       var error: String? = null
       try {
-        soap(session.controlUrl, "SetAVTransportURI",
-          "<InstanceID>0</InstanceID><CurrentURI>" + escapeXml(proxiedUrl) + "</CurrentURI>" +
-            "<CurrentURIMetadata>" + didl + "</CurrentURIMetadata>")
+        // 设备对 DIDL 元数据宽容度差异很大（Mebox 类缺 upnp:class 或 res 属性即回 501），
+        // 依次降级尝试：完整 DIDL → 极简 DIDL → 空 metadata（纯 URI 直投）。
+        val uriXml = escapeXml(proxiedUrl)
+        val minimalDidl = "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" " +
+          "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">" +
+          "<item id=\"0\" parentID=\"-1\" restricted=\"1\">" +
+          "<dc:title>" + escapeXml(session.title.ifEmpty { "HGhubX" }) + "</dc:title>" +
+          "<upnp:class>object.item.videoItem</upnp:class>" +
+          "<res protocolInfo=\"http-get:*:video/mp4:*\">" + uriXml + "</res>" +
+          "</item></DIDL-Lite>"
+        val variants = listOf(
+          "full" to didl,
+          "minimal" to minimalDidl,
+          "none" to "",
+        )
+        var lastErr: Throwable? = null
+        var accepted = false
+        for ((name, meta) in variants) {
+          try {
+            soap(session.controlUrl, "SetAVTransportURI",
+              "<InstanceID>0</InstanceID><CurrentURI>" + uriXml + "</CurrentURI>" +
+                "<CurrentURIMetadata>" + meta + "</CurrentURIMetadata>")
+            log("dlna.cast.uri", "sid", sessionId, "variant", name, "ok", 1)
+            accepted = true
+            break
+          } catch (e: Throwable) {
+            lastErr = e
+            log("dlna.cast.uri", "sid", sessionId, "variant", name, "ok", 0, *errOf(e))
+          }
+        }
+        if (!accepted) throw lastErr ?: java.io.IOException("set-uri-all-failed")
         // 部分设备（Mebox 类）在 SetAVTransportURI 后立刻 Play 会回 701，需要短暂落位间隔。
         TimeUnit.MILLISECONDS.sleep(400)
         soap(session.controlUrl, "Play", "<InstanceID>0</InstanceID><Speed>1</Speed>")
@@ -668,6 +696,51 @@ object DlnaCastBridge {
       "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">" +
       "<s:Body><u:" + action + " xmlns:u=\"" + AV_TRANSPORT_SERVICE + "\">" + args +
       "</u:" + action + "></s:Body></s:Envelope>")
+    return try {
+      soapViaHttpClient(controlUrl, action, envelope)
+    } catch (e: java.net.ProtocolException) {
+      // 廉价投屏器常回畸形状态行（HTTP/0.0 400/200），HttpURLConnection 直接抛异常。
+      // 改用裸 socket 收发，只解析状态码与 body，绕开严格协议校验。
+      log("dlna.soap.raw", "action", action, "reason", "protocol-exception")
+      soapViaRawSocket(controlUrl, action, envelope)
+    }
+  }
+
+  /** 裸 socket SOAP：兼容 HTTP/0.0 等畸形响应的设备。 */
+  private fun soapViaRawSocket(controlUrl: String, action: String, envelope: String): String {
+    val uri = URI(controlUrl)
+    val host = uri.host
+    val port = if (uri.port > 0) uri.port else 80
+    val path = (uri.rawPath?.takeIf { it.isNotEmpty() } ?: "/") +
+      (uri.rawQuery?.let { "?$it" } ?: "")
+    val bytes = envelope.toByteArray(Charsets.UTF_8)
+    val head = ("POST $path HTTP/1.1\r\n" +
+      "Host: $host:$port\r\n" +
+      "Content-Type: text/xml; charset=\"utf-8\"\r\n" +
+      "SOAPACTION: \"" + AV_TRANSPORT_SERVICE + "#" + action + "\"\r\n" +
+      "Content-Length: " + bytes.size + "\r\n" +
+      "Connection: close\r\n\r\n").toByteArray(Charsets.US_ASCII)
+    return java.net.Socket().use { sock ->
+      sock.connect(java.net.InetSocketAddress(host, port), SOAP_TIMEOUT_MS)
+      sock.soTimeout = SOAP_TIMEOUT_MS
+      sock.getOutputStream().use { out ->
+        out.write(head)
+        out.write(bytes)
+        out.flush()
+      }
+      val raw = sock.getInputStream().use { String(readLimited(it, 64 * 1024), Charsets.ISO_8859_1) }
+      val code = Regex("^HTTP/[\\d.]*\\s+(\\d{3})").find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+      val body = raw.substringAfter("\r\n\r\n", "")
+      if (code !in 200..299) {
+        val upnp = Regex("(?is)<errorCode>(\\d+)</errorCode>").find(body)?.groupValues?.getOrNull(1)
+        val desc = Regex("(?is)<errorDescription>([^<]+)</errorDescription>").find(body)?.groupValues?.getOrNull(1)?.trim()?.take(60)
+        throw java.io.IOException(("soap-raw-$code upnp=" + (upnp ?: "?") + " " + (desc ?: "")).trim())
+      }
+      body
+    }
+  }
+
+  private fun soapViaHttpClient(controlUrl: String, action: String, envelope: String): String {
     val conn = openHttp(URI(controlUrl).toURL())
     conn.connectTimeout = SOAP_TIMEOUT_MS
     conn.readTimeout = SOAP_TIMEOUT_MS
