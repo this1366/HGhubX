@@ -188,6 +188,15 @@ if (existsSync(manifestPath)) {
       `    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n    $1`,
     );
   }
+  // DLNA 投屏：设备 description.xml / SOAP 控制端点全部是局域网 HTTP 明文，
+  // Android 9+ 默认拦截 cleartext（实测报 IOException: Cleartext HTTP traffic not permitted），
+  // 必须经 networkSecurityConfig 仅对 RFC1918 私网段放行明文，公网仍强制 HTTPS。
+  if (!updatedManifest.includes("android:networkSecurityConfig")) {
+    updatedManifest = updatedManifest.replace(
+      /<application\b([^>]*?)>/,
+      '<application$1 android:networkSecurityConfig="@xml/network_security_config">',
+    );
+  }
   if (standardAndroid) {
     const permission = matches(updatedManifest, /<uses-permission\b[^>]*\sandroid:name\s*=\s*["']android\.permission\.REQUEST_INSTALL_PACKAGES["'][^>]*>/g);
     if (permission.length > 1) fail(manifestPath, "重复声明 Android 更新安装权限");
@@ -529,6 +538,25 @@ if (existsSync(manifestPath)) {
 
 // Ensure Android FileProvider exposes cacheDir/exports and filesDir/exports for direct log sharing.
 const filePathsXml = join(res, "xml", "file_paths.xml");
+// DLNA 投屏所需的网络安全配置：仅 RFC1918 私网段放行 HTTP 明文（172.16-31 逐段枚举）。
+const networkSecurityXml = join(res, "xml", "network_security_config.xml");
+const networkSecurityBody = [
+  '<?xml version="1.0" encoding="utf-8"?>',
+  "<!-- DLNA casting: allow cleartext HTTP to LAN device endpoints (RFC1918 only); public hosts stay HTTPS-enforced. -->",
+  "<network-security-config>",
+  '    <domain-config cleartextTrafficPermitted="true">',
+  "        <domain>192.168.*.*</domain>",
+  "        <domain>10.*.*.*</domain>",
+  ...Array.from({ length: 16 }, (_, i) => `        <domain>172.${16 + i}.*.*</domain>`),
+  "    </domain-config>",
+  "</network-security-config>",
+  "",
+].join("\n");
+if (!existsSync(networkSecurityXml) || readFileSync(networkSecurityXml, "utf8") !== networkSecurityBody) {
+  mkdirSync(join(res, "xml"), { recursive: true });
+  writeFileSync(networkSecurityXml, networkSecurityBody);
+  console.log("[splash] Android 私网段明文放行 network_security_config.xml 已写入（DLNA 投屏）");
+}
 if (existsSync(filePathsXml)) {
   const originalPaths = readFileSync(filePathsXml, "utf8");
   let updatedPaths = originalPaths;

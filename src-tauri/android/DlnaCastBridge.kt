@@ -353,20 +353,20 @@ object DlnaCastBridge {
       return false
     }
     synchronized(deviceLock) {
-      // 组播与网段单播并行时会同时命中同一台设备：先占位再抓描述，避免重复拉 XML。
-      if (devices.containsKey(key)) {
-        log("dlna.parse_filter", "loc", hash8(key), "kept", 0, "dropReason", "duplicate")
-        return false
-      }
+      // 组播与网段单播并行会重复命中同一设备；失败/抓取中的占位也保留，
+      // 杜绝「失败→撤销→后续包再触发→再失败」的重试风暴（实测同一死 URL 被拉 4 次刷屏）。
+      if (devices.containsKey(key)) return false
       devices[key] = JSONObject().put("name", "").put("controlUrl", "")
     }
-    // 占位后任何失败路径都必须撤销占位，否则该设备在本轮内再也不会被重试。
+    var counted = false
     fun drop(reason: String, deviceType: String? = null, e: Throwable? = null) {
-      synchronized(deviceLock) { devices.remove(key) }
-      val kv = mutableListOf<Any?>("loc", hash8(key), "kept", 0, "dropReason", reason)
-      if (deviceType != null) kv.addAll(listOf("deviceType", deviceType))
-      if (e != null) kv.addAll(errOf(e))
-      log("dlna.parse_filter", *kv.toTypedArray())
+      if (!counted) {
+        counted = true
+        val kv = mutableListOf<Any?>("loc", hash8(key), "kept", 0, "dropReason", reason)
+        if (deviceType != null) kv.addAll(listOf("deviceType", deviceType))
+        if (e != null) kv.addAll(errOf(e))
+        log("dlna.parse_filter", *kv.toTypedArray())
+      }
     }
     workers.execute {
       val xml = try {
@@ -380,10 +380,7 @@ object DlnaCastBridge {
         emit(JSONObject().put("type", "device-error").put("id", key).put("hash", key.hashCode()))
         return@execute
       }
-      if (generation != scanGeneration.get()) {
-        synchronized(deviceLock) { devices.remove(key) }
-        return@execute
-      }
+      if (generation != scanGeneration.get()) return@execute
       val deviceType = Regex("(?is)<deviceType[^>]*>(.*?)</deviceType>").find(xml)?.groupValues?.getOrNull(1)?.trim()?.take(80)
       val control = findAvTransportControlUrl(xml)
       if (control == null) {
@@ -572,7 +569,10 @@ object DlnaCastBridge {
 
   fun devicesJson(): String = synchronized(deviceLock) {
     val arr = JSONArray()
-    for ((id, value) in devices) arr.put(JSONObject(value.toString()).put("id", id))
+    for ((id, value) in devices) {
+      if (value.optString("controlUrl", "").isEmpty()) continue
+      arr.put(JSONObject(value.toString()).put("id", id))
+    }
     arr.toString()
   }
 
