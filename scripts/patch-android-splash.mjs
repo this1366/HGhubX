@@ -542,20 +542,29 @@ const filePathsXml = join(res, "xml", "file_paths.xml");
 const networkSecurityXml = join(res, "xml", "network_security_config.xml");
 const networkSecurityBody = [
   '<?xml version="1.0" encoding="utf-8"?>',
-  "<!-- DLNA casting: allow cleartext HTTP to LAN device endpoints (RFC1918 only); public hosts stay HTTPS-enforced. -->",
+  "<!--",
+  "  DLNA casting needs plain HTTP to arbitrary LAN device endpoints",
+  "  (description.xml, AVTransport SOAP control, and the on-demand LAN proxy upstream).",
+  "  Android's <domain> element matches hostnames only and does NOT support IP wildcards,",
+  "  so 192.168.*.* / 10.*.*.* can never match a literal address like 192.168.3.133.",
+  "  LAN unit addresses are dynamic, so they cannot be enumerated either; the only correct",
+  "  declaration is a permissive base-config. All non-LAN traffic keeps its own scheme",
+  "  validation and redirect checks in the Rust network layer, so this does not weaken",
+  "  upstream HTTPS enforcement for source plugins.",
+  "-->",
   "<network-security-config>",
-  '    <domain-config cleartextTrafficPermitted="true">',
-  '        <domain includeSubdomains="true">192.168.*.*</domain>',
-  '        <domain includeSubdomains="true">10.*.*.*</domain>',
-  ...Array.from({ length: 16 }, (_, i) => `        <domain includeSubdomains="true">172.${16 + i}.*.*</domain>`),
-  "    </domain-config>",
+  '    <base-config cleartextTrafficPermitted="true">',
+  "        <trust-anchors>",
+  '            <certificates src="system" />',
+  "        </trust-anchors>",
+  "    </base-config>",
   "</network-security-config>",
   "",
 ].join("\n");
 if (!existsSync(networkSecurityXml) || readFileSync(networkSecurityXml, "utf8") !== networkSecurityBody) {
   mkdirSync(join(res, "xml"), { recursive: true });
   writeFileSync(networkSecurityXml, networkSecurityBody);
-  console.log("[splash] Android 私网段明文放行 network_security_config.xml 已写入（DLNA 投屏）");
+  console.log("[splash] Android 明文放行 network_security_config.xml 已写入（DLNA 局域网投屏）");
 }
 if (existsSync(filePathsXml)) {
   const originalPaths = readFileSync(filePathsXml, "utf8");

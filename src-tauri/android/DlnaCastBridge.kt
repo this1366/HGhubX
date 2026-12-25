@@ -996,7 +996,29 @@ object DlnaCastBridge {
 
   // ---------------------------------------------------------------- 工具
 
+  /**
+   * 明文放行护栏：manifest 的 base-config 已允许 cleartext（Android 的 <domain> 不支持 IP 通配符，
+   * 无法只针对 RFC1918 声明），因此在出口统一校验目标主机必须是私网/链路本地地址。
+   * 这保证明文只用于局域网投屏端点，公网明文仍被拒绝。
+   */
+  private fun isPrivateHost(host: String): Boolean {
+    val h = host.trim().removeSurrounding("[", "]")
+    if (h.equals("localhost", ignoreCase = true)) return true
+    val v4 = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$").find(h)
+    if (v4 != null) {
+      val a = v4.groupValues[1].toIntOrNull() ?: return false
+      val b = v4.groupValues[2].toIntOrNull() ?: return false
+      return a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168) || (a == 169 && b == 254)
+    }
+    // IPv6 链路本地 / 唯一本地地址
+    val lower = h.lowercase()
+    return lower.startsWith("fe80:") || lower.startsWith("fc") || lower.startsWith("fd")
+  }
+
   private fun openHttp(url: java.net.URL): HttpURLConnection {
+    if (url.protocol == "http" && !isPrivateHost(url.host)) {
+      throw java.io.IOException("cleartext blocked for non-lan host")
+    }
     val conn = url.openConnection() as HttpURLConnection
     conn.useCaches = false
     return conn
