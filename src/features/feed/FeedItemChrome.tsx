@@ -270,11 +270,6 @@ const FeedItemChrome = memo(function FeedItemChrome({
               <span className="text-[12px] text-white/95 hg-ov-shadow-strong tabular-nums">{fmt(meta.comment)}</span>
             </Button>
           )}
-          {kind === "video" && !playbackDisabled && activeSource?.id && !isHidden("download") && (
-            <DownloadControl variant="rail" vid={videoId} ep={curEp} kind={kind}
-              sourceId={activeSource.id} title={meta.title || title} cover={meta.cover || ""}
-              preferredQualityId={null} />
-          )}
         </div>
       )}
 
@@ -452,6 +447,11 @@ const FeedItemChrome = memo(function FeedItemChrome({
                 <IVertSwap size={18} />
               </Button>}
               {kind === "video" && !isHidden("skipSeries") && <Button disabled={playbackDisabled} onClick={skipSeries} aria-label={tr("feed.skipSeries")} className={`mobile-playback-fullscreen ${playbackDisabled ? "opacity-40 cursor-not-allowed" : ""}`}><INext size={19} /></Button>}
+              {kind === "video" && activeSource?.id && !isHidden("download") && (
+                <DownloadControl variant="dock" vid={videoId} ep={curEp} kind={kind}
+                  sourceId={activeSource.id} title={meta.title || title} cover={meta.cover || ""}
+                  preferredQualityId={null} disabled={playbackDisabled} />
+              )}
               {!isHidden("fullscreen") && <Button disabled={playbackDisabled} aria-label={tr("common.fullscreen")} onClick={() => enterFs(landscapeVideo)} className={`mobile-playback-fullscreen ${playbackDisabled ? "opacity-40 cursor-not-allowed" : ""}`}><IExpand size={19} /></Button>}
             </div>}
           </div>

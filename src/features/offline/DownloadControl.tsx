@@ -1,4 +1,4 @@
-// 离线下载入口：取当前剧集真实流地址 → 加入离线下载队列。支持全屏胶囊(chip)与竖屏侧栏(rail)两种形态。
+// 离线下载入口：取当前剧集真实流地址 → 加入离线下载队列。支持全屏胶囊(chip)、竖屏侧栏(rail)与竖屏底栏(dock)三种形态。
 import { useCallback, useState } from "react";
 import { Button } from "../../shared/ui/ios/controls";
 import { tr } from "../../shared/i18n";
@@ -15,8 +15,10 @@ type Props = {
   /** 用户当前选择的画质 id；缺省时后端取最高画质。 */
   preferredQualityId?: string | null;
   notify?: (msg: string, icon?: Toast["icon"]) => void;
-  /** chip=全屏顶栏圆形按钮（默认）；rail=竖屏右侧操作栏图标+文字。 */
-  variant?: "chip" | "rail";
+  /** chip=全屏顶栏圆形按钮（默认）；rail=竖屏右侧操作栏图标+文字；dock=竖屏底部控制栏，容器与全屏按钮同款。 */
+  variant?: "chip" | "rail" | "dock";
+  /** 外部禁用（如线路不可播放）。dock 形态按底栏约定显示为禁用态，而不是隐藏入口。 */
+  disabled?: boolean;
 };
 
 const DownloadIcon = ({ size = 19 }: { size?: number }) => (
@@ -28,9 +30,10 @@ const DownloadIcon = ({ size = 19 }: { size?: number }) => (
   </svg>
 );
 
-export function DownloadControl({ vid, ep, kind, sourceId, title, cover, preferredQualityId, notify, variant = "chip" }: Props) {
+export function DownloadControl({ vid, ep, kind, sourceId, title, cover, preferredQualityId, notify, variant = "chip", disabled = false }: Props) {
   const [busy, setBusy] = useState(false);
   const say = notify ?? ((msg: string, icon?: Toast["icon"]) => showToast(msg, icon));
+  const blocked = busy || disabled;
 
   const onClick = useCallback(async () => {
     if (kind !== "video") {
@@ -50,6 +53,22 @@ export function DownloadControl({ vid, ep, kind, sourceId, title, cover, preferr
   if (variant === "rail") {
     return (
       <ButtonLikeRail busy={busy} onClick={onClick} />
+    );
+  }
+
+  if (variant === "dock") {
+    // 底栏形态直接复用全屏按钮的 `mobile-playback-fullscreen` 类，尺寸、圆角、底色、边框与触控高度同源。
+    return (
+      <Button
+        type="button"
+        onClick={onClick}
+        disabled={blocked}
+        aria-busy={busy}
+        aria-label={tr("offline.download")}
+        className={`mobile-playback-fullscreen ${blocked ? "opacity-40 cursor-not-allowed" : ""}`}
+      >
+        <DownloadIcon size={19} />
+      </Button>
     );
   }
 
