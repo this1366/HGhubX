@@ -714,7 +714,17 @@ export function FeedPlayerShellChrome({
               onToggleFullscreen={enterFs ? () => { setPanel(null); if (fs) exitFs(); else enterFs(landscapeVideo); } : undefined}
               skipIntroOutroOn={skipIntroSecs > 0 || skipOutroSecs > 0}
               backgroundPlay={backgroundPlay}
-              onToggleBackgroundPlay={() => { const next = !backgroundPlay; setBackgroundPlay(next); if (next) requestAndroidNotificationPermission(); }}
+              onToggleBackgroundPlay={() => {
+                const next = !backgroundPlay;
+                setBackgroundPlay(next);
+                if (next) {
+                  requestAndroidNotificationPermission();
+                  // 开启后台播放 = 后台收听意图：静音态下 Android WebView 会在后台被
+                  // Chromium 自动暂停（非 audible 不享受保活），必须解除静音并确认在播。
+                  setMuted(false);
+                  videoRef.current?.play("background_toggle");
+                }
+              }}
               onOpenHandoff={canHandoff ? openHandoff : undefined}
               onClose={() => setPanel(null)} />
           </Sheet>

@@ -525,9 +525,15 @@ function dispatchActionToActiveOwner(detail: NativeMediaActionDetail): void {
   if (!owner || !detail || typeof detail.action !== "string") return;
   try {
     switch (detail.action) {
-      case "play":
+      case "play": {
+        // 后台通知栏「播放」= 收听意图：Android WebView 对静音视频会在后台被 Chromium
+        // 自动暂停（非 audible 不享受媒体会话保活），导致「点播放→立刻又停」死循环。
+        // 恢复播放前先解除静音，让视频以有声状态续播。
+        const v = owner.handlers.getVideo();
+        if (v && typeof document !== "undefined" && document.hidden && v.muted) v.muted = false;
         owner.handlers.onPlay();
         break;
+      }
       case "pause":
         if (isIos) {
           lastIosSyncDigest = "";
@@ -536,6 +542,10 @@ function dispatchActionToActiveOwner(detail: NativeMediaActionDetail): void {
         owner.handlers.onPause();
         break;
       case "toggle":
+        if (!owner.playing) {
+          const vt = owner.handlers.getVideo();
+          if (vt && typeof document !== "undefined" && document.hidden && vt.muted) vt.muted = false;
+        }
         if (owner.handlers.onToggle) owner.handlers.onToggle();
         else if (owner.playing) owner.handlers.onPause();
         else owner.handlers.onPlay();

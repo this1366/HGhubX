@@ -35,6 +35,8 @@ export function usePlaybackActivity(
   const shouldBackgroundSuspend = docHidden && !bgKeepAlive && !pipActive;
   const latest = useRef({ active: effectiveActive, propActive: active, backgroundPlay, bgActive, bgKeepAlive, trace, beforePlay });
   latest.current = { active: effectiveActive, propActive: active, backgroundPlay, bgActive, bgKeepAlive, trace, beforePlay };
+  const srcRef = useRef(src);
+  srcRef.current = src;
   const wanted = useRef(autoPlay);
   const mounted = useRef(true);
   const playSeq = useRef(0);
@@ -115,6 +117,15 @@ export function usePlaybackActivity(
       latest.current.active = true;
       previous.current = true;
       setBgActive(true);
+      // 挂起态已销毁媒体（releaseMediaElement 清空 src）时，直接 play() 只会 AbortError。
+      // 重挂 src 让元素重新加载；HTML 规范允许对未就绪元素调用 play()，加载完成后自动起播。
+      const v0 = videoRef.current;
+      if (v0 && v0.readyState === 0 && !v0.currentSrc && !v0.getAttribute("src") && srcRef.current
+        && !hlsRef.current) {
+        v0.src = srcRef.current;
+        v0.load();
+        latest.current.trace("play.remount", { source });
+      }
     }
     if (!mounted.current || (!latest.current.active && !inPip(v)) || (automatic && !wanted.current)) {
       latest.current.trace("play.blocked", { source, inactive: !latest.current.active, play_wanted: wanted.current });
