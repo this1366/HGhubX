@@ -3,6 +3,7 @@ import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import type Hls from "hls.js";
 import type { FragBufferedData, FragLoadedData, FragLoadingData, HlsListeners } from "hls.js";
 import { N_, tr, trDynamic } from "../i18n";
+import { flushDebugLog } from "../api/api";
 
 let registeredHlsVersion: string | null = null;
 export function registerHlsVersion(version: string) {
@@ -388,6 +389,7 @@ async function tryWebShareFile(filename: string, content: string, title: string)
 }
 
 export async function exportPlaybackLog(opts: { title: string; isMobile: boolean; platform: string }): Promise<ExportLogResult> {
+  await flushDebugLog();
   await syncMergeDiag();
   await flushPlaybackLog();
   const isHarmony = opts.platform === "harmony";

@@ -99,10 +99,14 @@ object DlnaCastBridge {
     } catch (_: Throwable) {}
   }
 
-  /** 投屏诊断日志：经 hg:dlna 事件转发前端 logLine 进入应用内 debug.log（环形/轮转/导出复用现有上限）。
-   *  脱敏：不记录 token、Cookie、鉴权头与 URL 查询参数，只记录接口名、状态码、计数与位置哈希。 */
+  @Volatile
+  private var currentScanId = 0
+
+  /** 投屏诊断日志：经 hg:dlna 事件转发前端 logLine，最终由 Rust debug_log 落 debug.log
+   *  （每行自动带 RFC3339 时间戳，环形/轮转/导出复用现有上限）。
+   *  脱敏：不记录 token、Cookie、鉴权头与 URL 查询参数；异常仅记类名与截断消息。 */
   private fun log(event: String, vararg kv: Any?) {
-    val sb = StringBuilder("[dlna] ").append(event)
+    val sb = StringBuilder(event).append(" scan=").append(currentScanId)
     var i = 0
     while (i + 1 < kv.size) {
       val value = kv[i + 1]
@@ -112,7 +116,29 @@ object DlnaCastBridge {
     emit(JSONObject().put("type", "log").put("msg", sb.toString().take(480)))
   }
 
+  /** 异常标准化输出：类名 + 截断单行消息，杜绝静默吞异常。 */
+  private fun errOf(t: Throwable): Array<Any?> =
+    arrayOf("errClass", t.javaClass.simpleName, "errMsg", t.message?.replace('\n', ' ')?.replace('\r', ' ')?.take(120))
+
   private fun hash8(raw: String): String = raw.hashCode().toUInt().toString(16)
+
+  /** URL 脱敏：仅保留 scheme://host[:port]/path，去掉查询与片段。 */
+  private fun hostPath(url: String): String = url.substringBefore('#').substringBefore('?')
+
+  private fun deviceMetaKv(): Array<Any?> {
+    var version = "?"
+    var wifi: Any = "?"
+    try {
+      val ctx = appContext
+      if (ctx != null) {
+        version = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "?"
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        wifi = if (caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) 1 else 0
+      }
+    } catch (_: Throwable) {}
+    return arrayOf("appVersion", version, "sdkInt", android.os.Build.VERSION.SDK_INT, "hasActiveWifi", wifi)
+  }
 
   // ---------------------------------------------------------------- 扫描
 
@@ -121,18 +147,24 @@ object DlnaCastBridge {
     val context = appContext ?: return
     if (!scanning.compareAndSet(false, true)) return
     val generation = scanGeneration.incrementAndGet()
+    currentScanId = generation
     synchronized(deviceLock) { devices.clear() }
     emit(JSONObject().put("type", "scan-started"))
-    log("scan-start", "gen", generation)
+    log("dlna.scan.start", *deviceMetaKv(), "st", "MediaRenderer:1", "round", 0, "timeoutMs", SCAN_WINDOW_MS)
     workers.execute {
       var multicastLock: Any? = null
+      var recvLogged = 0
+      var droppedNotOk = 0
+      var droppedNoLoc = 0
+      var kept = 0
       try {
-        val lanIp = firstLanIpv4(context) ?: run {
+        val lan = pickLanIpv4(context) ?: run {
           emit(JSONObject().put("type", "scan-error").put("error", "no-lan"))
-          log("lan", "pick", "none")
+          log("dlna.scan.start", "lanIp", "none", "ifaceName", "none")
           return@execute
         }
-        log("lan", "ip", lanIp)
+        val lanIp = lan.first
+        log("dlna.scan.start", "lanIp", lanIp, "ifaceName", lan.second)
         try {
           val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE)
           if (wifi != null) {
@@ -140,38 +172,43 @@ object DlnaCastBridge {
             val lock = try {
               wifi.javaClass.getMethod("createMulticastLock", String::class.java).invoke(wifi, "hghubx-ssdp") to "create"
             } catch (e: Throwable) {
-              log("lock", "create-err", e.javaClass.simpleName)
+              log("dlna.lock", "stage", "create", *errOf(e))
               try { wifi.javaClass.getMethod("getMulticastLock").invoke(wifi) to "legacy" }
               catch (e2: Throwable) {
-                log("lock", "legacy-err", e2.javaClass.simpleName)
+                log("dlna.lock", "stage", "legacy", *errOf(e2))
                 null
               }
             }
             if (lock != null) {
               val target = lock.first
-              try { target.javaClass.getMethod("setReferenceCounted", Boolean::class.javaPrimitiveType).invoke(target, false) } catch (_: Throwable) {}
+              try { target.javaClass.getMethod("setReferenceCounted", Boolean::class.javaPrimitiveType).invoke(target, false) } catch (e: Throwable) { log("dlna.lock", "stage", "refcnt", *errOf(e)) }
               val acquired = try { target.javaClass.getMethod("acquire", Int::class.javaPrimitiveType).invoke(target, 30_000); true }
-              catch (_: Throwable) { try { target.javaClass.getMethod("acquire").invoke(target); true } catch (_: Throwable) { false } }
+              catch (e: Throwable) {
+                log("dlna.lock", "stage", "acquire30s", *errOf(e))
+                try { target.javaClass.getMethod("acquire").invoke(target); true } catch (e2: Throwable) { log("dlna.lock", "stage", "acquire", *errOf(e2)); false }
+              }
               multicastLock = target
-              log("lock", "mode", lock.second, "acquired", if (acquired) 1 else 0)
+              log("dlna.lock", "lockMode", lock.second, "acquireOk", if (acquired) 1 else 0)
             } else {
               emit(JSONObject().put("type", "scan-error").put("error", "lock"))
               // 部分 ROM 隐藏开关兜底：独立 try/catch，失败不阻断后续扫描。
-              try { wifi.javaClass.getMethod("setMulticastEnabled", Boolean::class.javaPrimitiveType).invoke(wifi, true); log("lock", "fallback", "mcast-enabled") }
-              catch (e: Throwable) { log("lock", "fallback-err", e.javaClass.simpleName) }
+              try { wifi.javaClass.getMethod("setMulticastEnabled", Boolean::class.javaPrimitiveType).invoke(wifi, true); log("dlna.lock", "lockMode", "fallback-mcast-enabled", "acquireOk", 1) }
+              catch (e: Throwable) { log("dlna.lock", "stage", "fallback", *errOf(e)) }
             }
+          } else {
+            log("dlna.lock", "lockMode", "no-wifi-service", "acquireOk", 0)
           }
         } catch (e: Throwable) {
-          log("lock", "err", e.javaClass.simpleName)
+          log("dlna.lock", "stage", "outer", *errOf(e))
           emit(JSONObject().put("type", "scan-error").put("error", "lock"))
         }
         val socket = try {
           val s = DatagramSocket(0, InetAddress.getByName(lanIp))
           s.setSoTimeout(1000)
-          log("bind", "ok", 1)
+          log("dlna.bind", "boundIp", lanIp, "port", s.localPort)
           s
         } catch (e: Throwable) {
-          log("bind", "err", e.javaClass.simpleName)
+          log("dlna.bind", "boundIp", lanIp, *errOf(e))
           emit(JSONObject().put("type", "scan-error").put("error", "bind"))
           return@execute
         }
@@ -191,28 +228,56 @@ object DlnaCastBridge {
           while (System.currentTimeMillis() < deadline) {
             if (generation != scanGeneration.get()) return@execute
             if (sends < 2 && System.currentTimeMillis() - (deadline - SCAN_WINDOW_MS) > sends * 2_500L) {
-              try { socket.send(packet); log("send", "n", sends + 1) } catch (e: Throwable) { log("send", "err", e.javaClass.simpleName) }
+              try {
+                socket.send(packet)
+                log("dlna.send", "seq", sends + 1, "target", "$SSDP_MULTICAST:$SSDP_PORT", "bytes", query.size)
+              } catch (e: Throwable) {
+                log("dlna.send", "seq", sends + 1, *errOf(e))
+              }
               ++sends
             }
             val reply = DatagramPacket(buf, buf.size)
             try {
               socket.receive(reply)
               ++received
-            } catch (_: Throwable) {
+            } catch (e: java.net.SocketTimeoutException) {
+              continue
+            } catch (e: Throwable) {
+              if (recvLogged < 24) log("dlna.recv", "src", "err", *errOf(e))
+              if (recvLogged < 24) ++recvLogged
               continue
             }
+            val truncated = reply.length >= buf.size
             val text = String(reply.data, 0, reply.length, Charsets.ISO_8859_1)
-            if (!text.contains("200 OK")) continue
-            val location = Regex("(?im)^LOCATION\\s*:\\s*(\\S+)").find(text)?.groupValues?.getOrNull(1) ?: continue
+            val firstLine = text.lineSequence().firstOrNull()?.take(24) ?: ""
+            val hasLocation = Regex("(?im)^LOCATION\\s*:\\s*(\\S+)").containsMatchIn(text)
+            if (recvLogged < 24) {
+              ++recvLogged
+              log("dlna.recv", "src", reply.address.hostAddress + ":" + reply.port, "first", firstLine,
+                "loc", if (hasLocation) 1 else 0, "trunc", if (truncated) 1 else 0)
+            }
+            if (!text.contains("200 OK") && !text.contains("NOTIFY")) {
+              ++droppedNotOk
+              if (recvLogged < 24) log("dlna.parse_filter", "kept", 0, "dropReason", "not-200")
+              continue
+            }
+            val location = Regex("(?im)^LOCATION\\s*:\\s*(\\S+)").find(text)?.groupValues?.getOrNull(1)
+            if (location == null) {
+              ++droppedNoLoc
+              if (recvLogged < 24) log("dlna.parse_filter", "kept", 0, "dropReason", "no-location")
+              continue
+            }
             ++hits
-            registerDevice(location.trim(), generation)
+            if (registerDevice(location.trim(), generation)) ++kept
           }
         } finally {
-          try { socket.close() } catch (_: Throwable) {}
-          try { multicastLock?.let { it.javaClass.getMethod("release").invoke(it) } } catch (_: Throwable) {}
-          log("scan-window", "received", received, "locations", hits, "sent", sends)
+          try { socket.close() } catch (e: Throwable) { log("dlna.bind", "stage", "close", *errOf(e)) }
+          try { multicastLock?.let { it.javaClass.getMethod("release").invoke(it) } } catch (e: Throwable) { log("dlna.lock", "stage", "release", *errOf(e)) }
+          log("dlna.scan.done", "sent", sends, "received", received, "locations", hits, "kept", kept,
+            "dropNot200", droppedNotOk, "dropNoLoc", droppedNoLoc)
         }
-      } catch (_: Throwable) {
+      } catch (e: Throwable) {
+        log("dlna.scan.crash", *errOf(e))
       } finally {
         if (generation == scanGeneration.get()) {
           scanning.set(false)
@@ -237,29 +302,50 @@ object DlnaCastBridge {
     scanning.set(false)
   }
 
-  private fun registerDevice(location: String, generation: Int) {
+  private fun registerDevice(location: String, generation: Int): Boolean {
+    if (generation != scanGeneration.get()) return false
+    val key = canonicalLocation(location) ?: run {
+      log("dlna.parse_filter", "kept", 0, "dropReason", "bad-location", "locHash", hash8(location))
+      return false
+    }
+    synchronized(deviceLock) {
+      if (devices.containsKey(key)) {
+        log("dlna.parse_filter", "loc", hash8(key), "kept", 0, "dropReason", "duplicate")
+        return false
+      }
+    }
     workers.execute {
-      if (generation != scanGeneration.get()) return@execute
-      val key = canonicalLocation(location) ?: return@execute
-      synchronized(deviceLock) { if (devices.containsKey(key)) return@execute }
       val xml = try {
         fetchText(key, MAX_DEVICE_XML_BYTES)
-      } catch (_: Throwable) {
+      } catch (e: Throwable) {
+        log("dlna.desc_http", "url", hostPath(key), *errOf(e))
         null
       }
       if (xml == null) {
         // 有应答但描述 XML 拉取失败（设备离线/慢响应）：透出 device-error 供前端与日志定位。
         emit(JSONObject().put("type", "device-error").put("id", key).put("hash", key.hashCode()))
-        log("desc", "id", hash8(key), "state", "fail")
+        log("dlna.parse_filter", "loc", hash8(key), "kept", 0, "dropReason", "desc-fetch-fail")
         return@execute
       }
       if (generation != scanGeneration.get()) return@execute
-      if (!xml.contains("MediaRenderer")) return@execute
+      val deviceType = Regex("(?is)<deviceType[^>]*>(.*?)</deviceType>").find(xml)?.groupValues?.getOrNull(1)?.trim()?.take(80)
+      if (!xml.contains("MediaRenderer")) {
+        log("dlna.parse_filter", "loc", hash8(key), "deviceType", deviceType, "kept", 0, "dropReason", "not-renderer")
+        return@execute
+      }
       val name = Regex("(?is)<friendlyName[^>]*>(.*?)</friendlyName>").find(xml)
         ?.groupValues?.getOrNull(1)?.trim()?.let { unescapeXml(it) }
         ?: "DLNA"
-      val control = findAvTransportControlUrl(xml) ?: return@execute
-      val controlUrl = resolveUrl(key, control) ?: return@execute
+      val control = findAvTransportControlUrl(xml)
+      if (control == null) {
+        log("dlna.parse_filter", "loc", hash8(key), "deviceType", deviceType, "kept", 0, "dropReason", "no-avtransport")
+        return@execute
+      }
+      val controlUrl = resolveUrl(key, control)
+      if (controlUrl == null) {
+        log("dlna.parse_filter", "loc", hash8(key), "kept", 0, "dropReason", "bad-control-url")
+        return@execute
+      }
       val detail = JSONObject()
         .put("type", "device")
         .put("id", key)
@@ -269,9 +355,10 @@ object DlnaCastBridge {
         if (generation != scanGeneration.get()) return@execute
         devices[key] = JSONObject().put("name", name.take(80)).put("controlUrl", controlUrl)
       }
-      log("dev", "id", hash8(key), "ok", 1)
+      log("dlna.parse_filter", "loc", hash8(key), "deviceType", deviceType, "kept", 1)
       emit(detail)
     }
+    return true
   }
 
   private fun canonicalLocation(raw: String): String? = try {
@@ -355,11 +442,11 @@ object DlnaCastBridge {
         soap(session.controlUrl, "Play", "<InstanceID>0</InstanceID><Speed>1</Speed>")
       } catch (e: Throwable) {
         error = "cast-failed"
-        log("cast-soap", "err", e.javaClass.simpleName)
+        log("dlna.cast.soap", "sid", sessionId, *errOf(e))
       }
       if (!session.alive.get()) return@execute
       val ok = error == null
-      log("cast", "sid", sessionId, "ok", if (ok) 1 else 0)
+      log("dlna.cast.result", "sid", sessionId, "ok", if (ok) 1 else 0)
       emit(JSONObject().put("type", "cast-result").put("sessionId", sessionId).put("ok", ok)
         .put("deviceName", session.deviceName).let { if (error != null) it.put("error", error) else it })
       if (ok) pollLoop(session) else {
@@ -522,10 +609,10 @@ object DlnaCastBridge {
 
   // ---------------------------------------------------------------- LAN 代理
 
-  private fun firstLanIpv4(context: Context): String? {
-    val fallback: String? = try {
+  private fun pickLanIpv4(context: Context): Pair<String, String?>? {
+    val fallback: Pair<String, String?>? = try {
       val arr = JSONArray(LanNetworkBridge.getLanInterfacesJson(context))
-      var picked: String? = null
+      var picked: Pair<String, String?>? = null
       for (i in 0 until arr.length()) {
         val o = arr.optJSONObject(i) ?: continue
         val ip = o.optString("ip", "")
@@ -533,8 +620,8 @@ object DlnaCastBridge {
         if (ip.isEmpty()) continue
         if (name.startsWith("p2p") || name.startsWith("tun") || name.startsWith("rmnet") ||
           name.startsWith("ap") || name.startsWith("sw")) continue
-        if (o.optString("transport", "") == "wifi" && o.optBoolean("hasGateway")) return ip
-        if (picked == null) picked = ip
+        if (o.optString("transport", "") == "wifi" && o.optBoolean("hasGateway")) return Pair(ip, name)
+        if (picked == null) picked = Pair(ip, name.ifEmpty { null })
       }
       picked
     } catch (_: Throwable) {
@@ -544,10 +631,10 @@ object DlnaCastBridge {
   }
 
   /** NetworkInterface 兜底：仅接受 up、非回环、非虚拟且站点内网的 IPv4。 */
-  private fun lanIpv4FromNetworkInterfaces(): String? {
+  private fun lanIpv4FromNetworkInterfaces(): Pair<String, String?>? {
     return try {
       val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
-      var result: String? = null
+      var result: Pair<String, String?>? = null
       for (n in interfaces) {
         if (result != null) break
         try {
@@ -556,8 +643,8 @@ object DlnaCastBridge {
           while (addresses.hasMoreElements()) {
             val a = addresses.nextElement()
             if (a is Inet4Address && !a.isLoopbackAddress && !a.isLinkLocalAddress && a.isSiteLocalAddress) {
-              result = a.hostAddress?.takeIf { it.isNotEmpty() }
-              if (result != null) break
+              val ip = a.hostAddress?.takeIf { it.isNotEmpty() }
+              if (ip != null) { result = Pair(ip, n.name); break }
             }
           }
         } catch (_: Throwable) {}
@@ -570,7 +657,7 @@ object DlnaCastBridge {
 
   private fun ensureProxy(context: Context): String? = synchronized(proxyLock) {
     if (proxyServer?.isClosed == false && proxyBase.isNotEmpty()) return@synchronized proxyBase
-    val ip = firstLanIpv4(context) ?: return@synchronized null
+    val ip = pickLanIpv4(context)?.first ?: return@synchronized null
     val server = try {
       ServerSocket().also {
         it.reuseAddress = false
@@ -583,7 +670,7 @@ object DlnaCastBridge {
     proxyServer = server
     proxyToken = token
     proxyBase = "http://$ip:${server.localPort}/$token"
-    log("proxy", "start", server.localPort)
+    log("dlna.proxy", "evt", "start", "port", server.localPort)
     val thread = Thread({ acceptLoop(server, token) }, "hghubx-dlna-proxy")
     thread.isDaemon = true
     proxyThread = thread
@@ -799,7 +886,7 @@ object DlnaCastBridge {
     val code = conn.responseCode
     if (code !in 200..299) {
       conn.disconnect()
-      log("desc-http", "code", code)
+      log("dlna.desc_http", "url", hostPath(url), "httpCode", code)
       null
     } else {
       val text = conn.inputStream.use { String(readLimited(it, maxBytes), Charsets.UTF_8) }
@@ -807,7 +894,7 @@ object DlnaCastBridge {
       text
     }
   } catch (e: Throwable) {
-    log("desc-http", "err", e.javaClass.simpleName)
+    log("dlna.desc_http", "url", hostPath(url), *errOf(e))
     null
   }
 

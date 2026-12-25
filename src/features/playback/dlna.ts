@@ -84,7 +84,7 @@ function bindEvents() {
     const type = detail?.type;
     if (type === "log") {
       const msg = String(detail?.msg ?? "");
-      if (msg.startsWith("[dlna] ")) void logLine(msg.slice(0, 480));
+      if (msg.startsWith("dlna.")) void logLine(msg.slice(0, 480));
     } else if (type === "device") {
       const id = String(detail?.id ?? "");
       const name = String(detail?.name ?? "DLNA");
@@ -92,6 +92,7 @@ function bindEvents() {
       deviceIds.add(id);
       devices = [...devices, { id, name }];
       notify();
+      void logLine(`dlna.ui_emit evt=device count=${devices.length} observers=${listeners.size} modal=${modalOpen ? 1 : 0}`);
     } else if (type === "scan-started") {
       scanning = true;
       devices = [];
@@ -105,6 +106,9 @@ function bindEvents() {
         scanFallback = null;
       }
       notify();
+      void logLine(`dlna.ui_emit evt=${type} count=${devices.length} observers=${listeners.size} modal=${modalOpen ? 1 : 0}`);
+    } else if (type === "device-error") {
+      void logLine(`dlna.ui_emit evt=device-error id=${String(detail?.hash ?? "")} observers=${listeners.size}`);
     } else if (type === "cast-result") {
       const sessionId = Number(detail?.sessionId ?? 0);
       if (detail?.ok !== true) {
