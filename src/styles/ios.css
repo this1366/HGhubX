@@ -1409,6 +1409,12 @@ html.native-pip [data-hg-pip-target="1"] > video {
 
 /* Android 视频源弹窗下半截精简（仅 isAndroid 附加类生效，不影响其它平台） */
 .src-action-soft { border-color: transparent; box-shadow: none; background: var(--p-s2); }
+/* soft 只服务于次级按钮：主色与危险色按钮沿用各自的语义底色与对比文字，
+   否则浅色模式下会出现白字叠浅灰底、看不清「分享所选」「生成中...」「移除所选」。 */
+.src-action-soft.ios-button-primary { background: var(--p-primary); color: var(--p-on-primary); }
+.src-action-soft.ios-button-danger { background: var(--p-danger); color: var(--p-on-danger); }
+.src-action-soft.ios-button-primary:disabled,
+.src-action-soft.ios-button-danger:disabled { opacity: .45; }
 .src-badge-ver-soft { opacity: .55; font-weight: 500; }
 .src-import-empty:disabled { opacity: .4; }
 
