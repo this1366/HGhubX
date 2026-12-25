@@ -2065,7 +2065,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
 
   return (
     <div className="ios-page absolute inset-0 bg-bg flex flex-col">
-      <div className={`ios-page-heading ${isMobile ? "ios-profile-heading" : "flex items-center gap-3"} shrink-0 ${scrolled ? "is-scrolled" : ""}`}>
+      <div className={`ios-page-heading ${isMobile ? "ios-profile-heading is-tab-heading" : "flex items-center gap-3"} shrink-0 ${scrolled ? "is-scrolled" : ""}`}>
         {isMobile ? (
           <>
             <ActiveSourcePill className="ios-profile-source-pill" />

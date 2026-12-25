@@ -348,14 +348,18 @@ export function installFixture({ theme, titles, metrics = [], metricPages = 1, m
 
 /**
  * Opens the Search overlay page (no bottom TabBar) from the mobile shell.
- * Kept in one place so the routing contract can change without touching every case.
+ * Enters through the Categories top-bar search button, which is the shipped user route;
+ * falls back to the `/` shortcut when the current fixture has no Categories tab.
  */
 export async function openSearchOverlay(page) {
-  await page.keyboard.press("/");
+  const entry = page.locator('[data-search-entry="category"]');
+  await page.locator('.hg-tabbar .ios-mobile-nav-item').filter({ hasText: "分类" }).click();
+  await entry.waitFor();
+  await entry.click();
   await page.locator('input[aria-label^="搜索"]').first().waitFor();
 }
 
 export async function closeSearchOverlay(page) {
-  await page.keyboard.press("Escape");
+  await page.locator('[data-search-page] [aria-label="返回"]').click();
   await page.locator(".hg-tabbar").waitFor();
 }

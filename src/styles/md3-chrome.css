@@ -403,7 +403,8 @@
   }
 
   html.theme-md3 .ios-page-heading .ios-profile-heading-actions .ios-icon-button,
-  html.theme-md3 .ios-page-heading .ios-profile-heading-actions .ios-icon-button.ios-button {
+  html.theme-md3 .ios-page-heading .ios-profile-heading-actions .ios-icon-button.ios-button,
+  html.theme-md3 .ios-page-heading .ios-tab-heading-search.ios-button {
     position: relative;
     overflow: hidden;
     width: 40px;
@@ -424,6 +425,13 @@
     scale: 1;
     transform: none;
     border-radius: var(--md-sys-shape-corner-full, 9999px);
+    background-color: transparent;
+    background-image: none;
+  }
+
+  html.theme-md3 .ios-page-heading .ios-tab-heading-search.ios-button:not(:disabled):active {
+    scale: 1;
+    transform: none;
     background-color: transparent;
     background-image: none;
   }

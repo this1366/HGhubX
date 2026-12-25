@@ -43,6 +43,26 @@ try {
   assert.equal(await page.locator(".hg-tabbar .ios-mobile-nav-item").count(), 3, "bottom nav converges to home/category/profile");
   report.checks.push("bottom nav keeps three equal-width tabs without a search slot");
 
+  const categoryTab = page.locator(".hg-tabbar .ios-mobile-nav-item").filter({ hasText: "分类" });
+  const categoryPane = page.locator('[data-tab-pane="category"]');
+  const searchEntry = page.locator('[data-search-entry="category"]');
+  await categoryTab.click();
+  await searchEntry.waitFor();
+  const entryBox = await searchEntry.boundingBox();
+  assert.ok(entryBox && Math.abs(entryBox.width - 40) <= 1 && Math.abs(entryBox.height - 40) <= 1,
+    `category top bar must carry a 40dp search entry, got ${entryBox?.width}x${entryBox?.height}`);
+  report.checks.push("category top bar exposes a 40dp search entry aligned to the right action slot");
+
+  await page.locator(".hg-tabbar .ios-mobile-nav-item").filter({ hasText: "我的" }).click();
+  const profileHeadHeight = await page.locator('[data-tab-pane="profile"] .ios-page-heading').evaluate((el) => el.offsetHeight);
+  const categoryHeadHeight = await categoryPane.locator(".ios-page-heading").evaluate((el) => el.offsetHeight);
+  assert.equal(profileHeadHeight, categoryHeadHeight, "分类 and 我的 top bars must share one height so switching tabs does not jump");
+  report.checks.push("category and profile top bars keep the same height");
+
+  await categoryTab.click();
+  const seededScroll = await categoryPane.locator(".ios-category-body").evaluate((el) => { el.scrollTop = 320; return el.scrollTop; });
+  assert.ok(seededScroll > 0, "category body must be scrollable for the round-trip check");
+
   await openSearchOverlay(page);
   const input = page.getByRole("textbox", { name: "搜索视频、帖子、题材…" });
   await input.waitFor();
@@ -55,6 +75,9 @@ try {
   report.checks.push("search history heading uses the same red 15px icon as the other search sections");
   assert.equal(await page.locator(".hg-tabbar").count(), 0, "the search overlay page must not keep the bottom TabBar");
   report.checks.push("search opens as an overlay route without the bottom bar");
+  assert.equal(await page.locator('[data-search-page] .ios-profile-source-pill').count(), 0, "the search overlay must not repeat the active-source pill");
+  assert.ok((await page.locator('[data-search-page] [aria-label="搜索范围"]').count()) <= 1, "scope stays a single 当前源/全部源 control");
+  report.checks.push("search header keeps only the scope switch, no duplicate source pill");
 
   await input.fill("仙侠");
   await input.press("Enter");
@@ -66,7 +89,10 @@ try {
   report.checks.push("query submits and renders results with full episode totals for completed shows");
 
   await closeSearchOverlay(page);
-  assert.equal(await page.locator('input[aria-label^="搜索"]').count(), 0, "search overlay unmounts on back");
+  assert.equal(await page.locator('[data-search-page] input[aria-label^="搜索"]').count(), 0, "search overlay unmounts on back");
+  const restoredScroll = await categoryPane.locator(".ios-category-body").evaluate((el) => el.scrollTop);
+  assert.ok(restoredScroll >= seededScroll - 2, `category scroll must survive the search round-trip, got ${restoredScroll} of ${seededScroll}`);
+  report.checks.push("returning from search restores the category scroll offset");
   await openSearchOverlay(page);
   assert.equal(await segmented.count(), 0, "query result type switch must be removed on a fresh visit");
   await page.locator('[aria-label="热搜榜"]').waitFor();

@@ -720,6 +720,12 @@ html.theme-light .ios-sort-menu button[aria-checked=true] { color:color-mix(in s
 .ios-profile-source-pill.ios-source-pill.ios-button { grid-column:1; grid-row:1; justify-self:start; min-width:0; max-width:100%; min-height:36px; padding:5px 12px; font-size:14px; }
 /* 「我的」移动端顶栏扫码/设置图标：对齐左上角视频源胶囊等高（36px）与 stadium 圆角，消除切页落差（边框/底色/阴影沿用 .ios-icon-button 同一 token） */
 .ios-profile-heading-actions .ios-icon-button.ios-profile-heading-icon { width:auto; height:36px; min-width:36px; min-height:36px; padding:0 11px; border-radius:999px; }
+/* 底栏收敛为三 Tab 后，「分类」与「我的」顶栏统一 56dp 内容行与右侧操作区基线，切页不再出现栏高跳动；「首页」保持原状 */
+.ios-page-heading.is-tab-heading { padding-top:calc(var(--sat,0px) + 10px); padding-bottom:10px; }
+.ios-page-heading.is-tab-heading .ios-category-heading-row { min-height:56px; }
+.ios-page-heading.is-tab-heading.ios-profile-heading { grid-template-rows:minmax(56px,auto); align-content:center; }
+.ios-category-heading-row > .ios-category-heading-title { flex:1 1 auto; }
+.ios-tab-heading-search.ios-icon-button { width:40px; height:40px; min-width:40px; min-height:40px; padding:0; flex-shrink:0; border-radius:12px; }
 @container (min-width:460px) {
   .ios-category-heading-title { flex-direction:row; align-items:baseline; gap:10px; }
   .ios-category-source-pill.ios-source-pill.ios-button { max-width:min(220px,36vw); }

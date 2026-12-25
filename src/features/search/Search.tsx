@@ -12,7 +12,6 @@ import { MediaCard, Masonry, RankRow, VirtualMediaGrid, type RankRowItem } from 
 import { FilteredContent } from "../../shared/ui/FilteredContent";
 import { Empty, PosterGridSkeleton } from "../../shared/ui/ui";
 import { ErrorRecoveryActions } from "../../shared/ui/ErrorRecoveryActions";
-import { ActiveSourcePill } from "../../shared/ui/ActiveSourcePill";
 import { ScrollEdgeButtons } from "../../shared/ui/ScrollEdgeButtons";
 import { useSearchResults } from "./useSearchResults";
 import { traceRequest, traceSkeleton } from "../../shared/lib/coverTrace"; // [COVER_TRACE] 临时调试
@@ -246,6 +245,8 @@ export default function Search({ active, wide, scope, onBack }: {
   const searchableSourceCount = !sourceState || sourceState === "unsupported"
     ? 0
     : sourceState.sources.filter((s) => s.capabilities.search).length;
+  // 当前源搜不到时，允许一键改搜全部源（仅在确有可搜源且未处于全部源态时给出）。
+  const offerSearchAllSources = mode === "current" && searchableSourceCount >= 2;
   const tabSwipe = useTabSwipe<HTMLDivElement>({
     rootRef: scrollRef,
     tabIndex: querying && capabilities.posts && tab === "post" ? 1 : 0,
@@ -329,16 +330,17 @@ export default function Search({ active, wide, scope, onBack }: {
   });
 
   return (
-    <div className="ios-page absolute inset-0 bg-bg flex flex-col">
+    <div className="ios-page absolute inset-0 bg-bg flex flex-col" data-search-page="">
       <div className={`ios-page-heading shrink-0 ${scrolled ? "is-scrolled" : ""}`}>
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2">
             {onBack && (
               <Button aria-label={tr("common.back")} onClick={onBack} className="ios-nav-btn"><IBack size={20} /></Button>
             )}
-            {!isMobile && <h1 className="ios-page-title">{tr("common.search")}</h1>}
+            {isMobile
+              ? <h1 className="truncate text-[17px] font-bold text-on leading-tight">{tr("common.search")}</h1>
+              : <h1 className="ios-page-title">{tr("common.search")}</h1>}
           </div>
-          {isMobile && <ActiveSourcePill className="ios-profile-source-pill" />}
         </div>
         {/* 搜索栏 */}
         <div className="mt-3.5 flex items-center gap-2.5">
@@ -510,9 +512,19 @@ export default function Search({ active, wide, scope, onBack }: {
               </> : loading ? (
                 <PosterGridSkeleton count={wide ? 10 : 6} wide={wide} />
               ) : !err && (
-                <Empty icon={<ISearch size={26} />} title={tr("search.noMatchingContentFound")} sub={tr("search.tryAnotherKeyword")}
-                  action={capabilities.catalog.rankings ? tr("search.viewRankings") : undefined}
-                  onAction={capabilities.catalog.rankings ? () => push({ kind: "ranks" }) : undefined} />
+                <>
+                  <Empty icon={<ISearch size={26} />} title={tr("search.noMatchingContentFound")}
+                    sub={offerSearchAllSources ? tr("search.noResultInCurrentSource") : tr("search.tryAnotherKeyword")}
+                    action={offerSearchAllSources ? tr("search.searchAllSourcesInstead")
+                      : capabilities.catalog.rankings ? tr("search.viewRankings") : undefined}
+                    onAction={offerSearchAllSources ? () => setMode("all")
+                      : capabilities.catalog.rankings ? () => push({ kind: "ranks" }) : undefined} />
+                  {searchHist.length > 0 && (
+                    <Surface className="mt-2 rounded-(--r-md) bg-s2 p-3.5">
+                      <SearchHistory items={searchHist} onPick={(h) => { setQ(h); submit(h); }} onRemove={removeSearch} onClear={clearSearchHist} />
+                    </Surface>
+                  )}
+                </>
               )}
             </section>
           </>
