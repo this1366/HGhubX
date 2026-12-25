@@ -1,7 +1,6 @@
 package com.hghubz.app
 
 import android.content.Context
-import android.net.wifi.WifiManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -11,7 +10,6 @@ import java.net.DatagramSocket
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URI
@@ -109,26 +107,31 @@ object DlnaCastBridge {
     synchronized(deviceLock) { devices.clear() }
     emit(JSONObject().put("type", "scan-started"))
     workers.execute {
-      var multicastLock: WifiManager.MulticastLock? = null
+      var multicastLock: Any? = null
       try {
         val lanIp = firstLanIpv4(context) ?: run {
           emit(JSONObject().put("type", "scan-error").put("error", "no-lan"))
           return@execute
         }
         try {
-          val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-          multicastLock = wifi?.multicastLock?.also {
-            it.setReferenceCounted(false)
-            try { it.acquire(30_000) } catch (_: Throwable) {}
+          val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE)
+          if (wifi != null) {
+            // Android 16 stub 仅暴露 createMulticastLock(tag)，存量设备为 getMulticastLock：双通道反射获取。
+            val lock = try {
+              wifi.javaClass.getMethod("createMulticastLock", String::class.java).invoke(wifi, "hghubx-ssdp")
+            } catch (_: Throwable) {
+              try { wifi.javaClass.getMethod("getMulticastLock").invoke(wifi) } catch (_: Throwable) { null }
+            }
+            if (lock != null) {
+              try { lock.javaClass.getMethod("setReferenceCounted", Boolean::class.javaPrimitiveType).invoke(lock, false) } catch (_: Throwable) {}
+              try { lock.javaClass.getMethod("acquire", Int::class.javaPrimitiveType).invoke(lock, 30_000) }
+              catch (_: Throwable) { try { lock.javaClass.getMethod("acquire").invoke(lock) } catch (_: Throwable) {} }
+              multicastLock = lock
+            }
           }
         } catch (_: Throwable) {}
-        val socket = DatagramSocket()
+        val socket = DatagramSocket(0, InetAddress.getByName(lanIp))
         try {
-          socket.timeToLive = 4
-          val iface = NetworkInterface.getByInetAddress(InetAddress.getByName(lanIp))
-          if (iface != null) {
-            try { socket.networkInterface = iface } catch (_: Throwable) {}
-          }
           val query = ("M-SEARCH * HTTP/1.1\r\n" +
             "HOST: $SSDP_MULTICAST:$SSDP_PORT\r\n" +
             "MAN: \"ssdp:discover\"\r\n" +
@@ -158,7 +161,7 @@ object DlnaCastBridge {
           }
         } finally {
           try { socket.close() } catch (_: Throwable) {}
-          try { multicastLock?.release() } catch (_: Throwable) {}
+          try { multicastLock?.let { it.javaClass.getMethod("release").invoke(it) } } catch (_: Throwable) {}
         }
       } catch (_: Throwable) {
       } finally {
@@ -534,13 +537,12 @@ object DlnaCastBridge {
   }
 
   private fun handleProxyRequest(client: Socket, token: String) {
+    if (!proxySemaphore.tryAcquire(3, TimeUnit.SECONDS)) {
+      writeStatus(client, 503, "Service Unavailable")
+      return
+    }
     try {
-      if (!proxySemaphore.tryAcquire(3, TimeUnit.SECONDS)) {
-        writeStatus(client, 503, "Service Unavailable")
-        return
-      }
-      try {
-        client.soTimeout = READ_TIMEOUT_MS
+      client.soTimeout = READ_TIMEOUT_MS
         val input = client.getInputStream()
         val requestLine = readLine(input) ?: return
         val parts = requestLine.split(" ")
@@ -625,9 +627,8 @@ object DlnaCastBridge {
         }
         out.flush()
         conn.disconnect()
-      } finally {
-        proxySemaphore.release()
-      }
+    } finally {
+      proxySemaphore.release()
     }
   }
 
@@ -772,7 +773,8 @@ object DlnaCastBridge {
       val path = baseUri.path ?: "/"
       val dir = path.substringBeforeLast('/', "")
       val joined = if (ref.startsWith("/")) ref.drop(1) else "$dir/${ref.substringAfter("./", ref)}"
-      "${baseUri.scheme}://${baseUri.host}${if (baseUri.port > 0 && baseUri.port != baseUri.defaultPort) ":" + baseUri.port else ""}/$joined"
+      val defaultPort = when (baseUri.scheme) { "http" -> 80; "https" -> 443; else -> -1 }
+      "${baseUri.scheme}://${baseUri.host}${if (baseUri.port > 0 && baseUri.port != defaultPort) ":" + baseUri.port else ""}/$joined"
     } catch (_: Throwable) {
       null
     }
