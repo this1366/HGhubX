@@ -1240,13 +1240,14 @@ function ensureDeferredReleaseVisibilityFlush(): void {
   if (deferredReleaseVisibilityBound || typeof document === "undefined") return;
   deferredReleaseVisibilityBound = true;
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden && deferredReleaseTimer !== null && !activeOwner) {
+    // 回前台时才立即收敛；切后台帧交给宽限定时器，避免抢在续播实例接管前销毁会话。
+    if (!document.hidden && deferredReleaseTimer !== null && !activeOwner) {
       finalizeMediaSessionTeardown();
     }
   });
 }
 
-function scheduleForegroundUnmountRelease(ownerId: number): void {
+function scheduleForegroundUnmountRelease(ownerId: number, graceMs = INACTIVE_RELEASE_GRACE_MS): void {
   if (activeOwner?.ownerId !== ownerId) return;
   restoreDuckedVolume(activeOwner.handlers.getVideo());
   activeOwner = null;
@@ -1262,7 +1263,7 @@ function scheduleForegroundUnmountRelease(ownerId: number): void {
     if (!activeOwner) {
       finalizeMediaSessionTeardown();
     }
-  }, INACTIVE_RELEASE_GRACE_MS);
+  }, graceMs);
 }
 
 function releaseMediaSession(ownerId: number): void {
@@ -1486,7 +1487,11 @@ export function useMediaSession(options: UseMediaSessionOptions): void {
         setBgKeepAlive(bgKeepAliveRef.current);
         if (!keep) {
           clearBgPauseTimer();
-          releaseMediaSession(ownerId);
+          // 切后台瞬间多实例（被覆盖的首页 Feed 与分类页新 Feed）判定尚未收敛：
+          // 立即 releaseMediaSession 会杀掉全局服务，导致分类页后台播放失效、
+          // 通知栏滞留、点播放无响应。改为宽限释放，续播实例的隐藏帧抢占
+          // （claimOwner）会取消该定时器；无人接管才真正清理。
+          scheduleForegroundUnmountRelease(ownerId, 1500);
         }
         setDocHidden(true);
       } else {

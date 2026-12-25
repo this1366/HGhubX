@@ -517,18 +517,24 @@ object DlnaCastBridge {
         val bareArgs = "<InstanceID>0</InstanceID><CurrentURI>" + uriXml + "</CurrentURI>"
         var lastErr: Throwable? = null
         var accepted = false
+        // 国产设备（中兴 INMPR03 机顶盒、无线投屏器-570 等）的 SCPD 把参数名定义为
+        // CurrentURIMetaData（大写 D），SOAP 参数区分大小写，严格固件对标准小写写法直接回
+        // 501/400。实测两台设备 SCPD 均为大写 D，故每种元数据都先试标准拼写再试大写 D 拼写。
         for ((name, meta) in variants) {
-          try {
-            soap(session.controlUrl, "SetAVTransportURI",
-              "<InstanceID>0</InstanceID><CurrentURI>" + uriXml + "</CurrentURI>" +
-                "<CurrentURIMetadata>" + meta + "</CurrentURIMetadata>")
-            log("dlna.cast.uri", "sid", sessionId, "variant", name, "ok", 1)
-            accepted = true
-            break
-          } catch (e: Throwable) {
-            lastErr = e
-            log("dlna.cast.uri", "sid", sessionId, "variant", name, "ok", 0, *errOf(e))
+          for (argName in listOf("CurrentURIMetadata", "CurrentURIMetaData")) {
+            try {
+              soap(session.controlUrl, "SetAVTransportURI",
+                "<InstanceID>0</InstanceID><CurrentURI>" + uriXml + "</CurrentURI>" +
+                  "<" + argName + ">" + meta + "</" + argName + ">")
+              log("dlna.cast.uri", "sid", sessionId, "variant", name, "arg", if (argName == "CurrentURIMetaData") "Data" else "data", "ok", 1)
+              accepted = true
+              break
+            } catch (e: Throwable) {
+              lastErr = e
+              log("dlna.cast.uri", "sid", sessionId, "variant", name, "arg", if (argName == "CurrentURIMetaData") "Data" else "data", "ok", 0, *errOf(e))
+            }
           }
+          if (accepted) break
         }
         if (!accepted) {
           try {
