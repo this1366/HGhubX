@@ -8,8 +8,10 @@ import java.io.InputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.HttpURLConnection
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URI
@@ -127,10 +129,23 @@ object DlnaCastBridge {
               try { lock.javaClass.getMethod("acquire", Int::class.javaPrimitiveType).invoke(lock, 30_000) }
               catch (_: Throwable) { try { lock.javaClass.getMethod("acquire").invoke(lock) } catch (_: Throwable) {} }
               multicastLock = lock
+            } else {
+              emit(JSONObject().put("type", "scan-error").put("error", "lock"))
+              // 部分 ROM 隐藏开关兜底：独立 try/catch，失败不阻断后续扫描。
+              try { wifi.javaClass.getMethod("setMulticastEnabled", Boolean::class.javaPrimitiveType).invoke(wifi, true) } catch (_: Throwable) {}
             }
           }
-        } catch (_: Throwable) {}
-        val socket = DatagramSocket(0, InetAddress.getByName(lanIp))
+        } catch (_: Throwable) {
+          emit(JSONObject().put("type", "scan-error").put("error", "lock"))
+        }
+        val socket = try {
+          val s = DatagramSocket(0, InetAddress.getByName(lanIp))
+          s.setSoTimeout(1000)
+          s
+        } catch (_: Throwable) {
+          emit(JSONObject().put("type", "scan-error").put("error", "bind"))
+          return@execute
+        }
         try {
           val query = ("M-SEARCH * HTTP/1.1\r\n" +
             "HOST: $SSDP_MULTICAST:$SSDP_PORT\r\n" +
@@ -197,7 +212,12 @@ object DlnaCastBridge {
         fetchText(key, MAX_DEVICE_XML_BYTES)
       } catch (_: Throwable) {
         null
-      } ?: return@execute
+      }
+      if (xml == null) {
+        // 有应答但描述 XML 拉取失败（设备离线/慢响应）：透出 device-error 供前端与日志定位。
+        emit(JSONObject().put("type", "device-error").put("id", key).put("hash", key.hashCode()))
+        return@execute
+      }
       if (generation != scanGeneration.get()) return@execute
       if (!xml.contains("MediaRenderer")) return@execute
       val name = Regex("(?is)<friendlyName[^>]*>(.*?)</friendlyName>").find(xml)
@@ -464,11 +484,50 @@ object DlnaCastBridge {
 
   // ---------------------------------------------------------------- LAN 代理
 
-  private fun firstLanIpv4(context: Context): String? = try {
-    val arr = JSONArray(LanNetworkBridge.getLanInterfacesJson(context))
-    if (arr.length() > 0) arr.getJSONObject(0).optString("ip", "").takeIf { it.isNotEmpty() } else null
-  } catch (_: Throwable) {
-    null
+  private fun firstLanIpv4(context: Context): String? {
+    val fallback: String? = try {
+      val arr = JSONArray(LanNetworkBridge.getLanInterfacesJson(context))
+      var picked: String? = null
+      for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val ip = o.optString("ip", "")
+        val name = o.optString("name", "")
+        if (ip.isEmpty()) continue
+        if (name.startsWith("p2p") || name.startsWith("tun") || name.startsWith("rmnet") ||
+          name.startsWith("ap") || name.startsWith("sw")) continue
+        if (o.optString("transport", "") == "wifi" && o.optBoolean("hasGateway")) return ip
+        if (picked == null) picked = ip
+      }
+      picked
+    } catch (_: Throwable) {
+      null
+    }
+    return fallback ?: lanIpv4FromNetworkInterfaces()
+  }
+
+  /** NetworkInterface 兜底：仅接受 up、非回环、非虚拟且站点内网的 IPv4。 */
+  private fun lanIpv4FromNetworkInterfaces(): String? {
+    return try {
+      val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
+      var result: String? = null
+      for (n in interfaces) {
+        if (result != null) break
+        try {
+          if (!n.isUp || n.isLoopback || n.isVirtual) continue
+          val addresses = n.inetAddresses
+          while (addresses.hasMoreElements()) {
+            val a = addresses.nextElement()
+            if (a is Inet4Address && !a.isLoopbackAddress && !a.isLinkLocalAddress && a.isSiteLocalAddress) {
+              result = a.hostAddress?.takeIf { it.isNotEmpty() }
+              if (result != null) break
+            }
+          }
+        } catch (_: Throwable) {}
+      }
+      result
+    } catch (_: Throwable) {
+      null
+    }
   }
 
   private fun ensureProxy(context: Context): String? = synchronized(proxyLock) {
