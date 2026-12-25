@@ -117,7 +117,6 @@ const POSITION_DRIFT_RESYNC_SECS = 1.5;
 const VOLUME_MUTE_EPSILON = 0.001;
 const VOLUME_DEBOUNCE_MS = 120;
 const RATE_DEBOUNCE_MS = 180;
-const BG_PAUSE_GRACE_MS = 4500;
 const INACTIVE_RELEASE_GRACE_MS = 300;
 const IOS_RECENT_PLAYING_WINDOW_MS = 2000;
 const IOS_UNMUTE_SYNC_TIMEOUT_MS = 450;
@@ -1492,7 +1491,11 @@ export function useMediaSession(options: UseMediaSessionOptions): void {
           && now - recentPlayingAtRef.current <= IOS_RECENT_PLAYING_WINDOW_MS;
         const isPlaying = Boolean(cur.playing || (video && !video.paused && !video.ended) || recentSystemPause);
         const isMuted = video ? isVideoEffectivelyMuted(video) : Boolean(cur.muted);
-        const keep = cur.active && (inPip || (cur.backgroundPlay && isPlaying && !(isIos && isMuted)));
+        // Android：媒体未播完即保留保活（含「前台已暂停再切后台」，通知以暂停态常驻）；
+        // iOS/其余平台仍要求有声在播（后台音频的底层限制，见子系统页）。
+        const keep = cur.active && (inPip || (cur.backgroundPlay && (isAndroid
+          ? (isPlaying || Boolean(video && !video.ended))
+          : (isPlaying && !(isIos && isMuted)))));
         bgKeepAliveRef.current = keep && cur.backgroundPlay;
         if (activeOwner?.ownerId === ownerId) {
           activeOwner.bgKeepAlive = bgKeepAliveRef.current;
@@ -1506,7 +1509,8 @@ export function useMediaSession(options: UseMediaSessionOptions): void {
           claimOwnerRef.current();
         }
         if (bgKeepAliveRef.current) {
-          syncNativeBgActive(true);
+          // 仅在真正播放时唤醒 WebView；暂停常驻只保会话，不空转渲染
+          if (isPlaying) syncNativeBgActive(true);
         }
         setBgKeepAlive(bgKeepAliveRef.current);
         if (!keep) {
@@ -1585,7 +1589,8 @@ export function useMediaSession(options: UseMediaSessionOptions): void {
         onPause: () => {
           recentPlayingAtRef.current = 0;
           latest.current.onPause();
-          if (typeof document !== "undefined" && document.hidden && !isInAnyPip(latest.current.getVideo())) {
+          // Android 后台暂停不再拆会话（通知保留暂停态可续播）；其余平台维持「隐藏时暂停=停止」旧行为
+          if (!isAndroid && typeof document !== "undefined" && document.hidden && !isInAnyPip(latest.current.getVideo())) {
             releaseBackgroundKeepAlive();
           }
         },
@@ -1892,20 +1897,13 @@ export function useMediaSession(options: UseMediaSessionOptions): void {
       if (hiddenNow && bgKeepAliveRef.current && !isInAnyPip(video)) {
         if (next.playing) {
           clearBgPauseTimer();
-        } else if (!isVideoPlayWanted(video)) {
+        } else if (video.ended || (!isAndroid && !isVideoPlayWanted(video))) {
+          // Android 后台暂停保留保活：通知维持暂停态，供通知栏/锁屏续播（不再要求重进 App）；
+          // 播完或其余平台失去播放意图时仍按旧行为立即拆除。
           releaseBackgroundKeepAlive();
           return;
-        } else if (bgPauseTimerRef.current === null && typeof window !== "undefined") {
-          bgPauseTimerRef.current = window.setTimeout(() => {
-            bgPauseTimerRef.current = null;
-            if (typeof document === "undefined" || !document.hidden) return;
-            const curVideo = latest.current.getVideo();
-            if (isInAnyPip(curVideo)) return;
-            const stillPlaying = curVideo ? (!curVideo.paused && !curVideo.ended) : Boolean(latest.current.playing);
-            if (!stillPlaying && bgKeepAliveRef.current) {
-              releaseBackgroundKeepAlive();
-            }
-          }, BG_PAUSE_GRACE_MS);
+        } else {
+          clearBgPauseTimer();
         }
       } else {
         clearBgPauseTimer();

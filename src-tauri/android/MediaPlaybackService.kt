@@ -367,7 +367,9 @@ class MediaPlaybackService : Service() {
         notifySafely(buildNotification(state))
         lastNotificationDigest = notificationDigest
       }
-      if (!pausedTeardownScheduled) {
+      // backgroundPlay 开启时暂停通知常驻（用户可再从通知栏续播），不再定时拆除；
+      // 未开启后台播放的暂停仍按旧行为延时清理，避免滞留通知。
+      if (!state.backgroundPlay && !pausedTeardownScheduled) {
         pausedTeardownScheduled = true
         mainHandler.removeCallbacks(pausedTeardownRunnable)
         mainHandler.postDelayed(pausedTeardownRunnable, PAUSED_SESSION_TEARDOWN_MS)

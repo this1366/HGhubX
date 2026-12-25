@@ -3,6 +3,7 @@ import type Hls from "hls.js";
 import { isBackgroundSessionActive, registerVideoPlayWanted } from "./mediaSession";
 import { ensureForegroundTransportListener } from "./mediaTransport";
 import { isNativePipActive, subscribeNativePip } from "./nativePip";
+import { isAndroid } from "../../shared/api/api";
 
 /** Delay before detaching HLS workers and hardware decoders while backgrounded without backgroundPlay/PiP. */
 export const BACKGROUND_SUSPEND_DELAY_MS = 30_000;
@@ -187,12 +188,17 @@ export function usePlaybackActivity(
       && !inPip(v)
       && latest.current.bgActive
     ) {
+      const hls = hlsRef.current;
+      if (hls?.levels.length) hls.stopLoad();
+      if (isAndroid) {
+        // Android：后台暂停保留保活会话（通知栏/锁屏可续播），仅停 HLS 拉流省电；
+        // 其余平台维持「隐藏时暂停=停止拆会话」旧行为
+        return;
+      }
       latest.current.bgActive = false;
       latest.current.bgKeepAlive = false;
       latest.current.active = false;
       setBgActive(false);
-      const hls = hlsRef.current;
-      if (hls?.levels.length) hls.stopLoad();
     }
   }, [videoRef, hlsRef]);
 
