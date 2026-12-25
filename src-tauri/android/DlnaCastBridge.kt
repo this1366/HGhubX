@@ -166,6 +166,9 @@ object DlnaCastBridge {
         }
         val lanIp = lan.first
         log("dlna.scan.start", "lanIp", lanIp, "ifaceName", lan.second)
+        // 网段单播探测与组播监听并行：部分 AP 开启「组播转单播」隔离后只放行单播，
+        // 国产投屏器（puffer2s/Mebox/无线投屏器）也常在收到直达本机的 M-SEARCH 时才回应。
+        workers.execute { subnetSweep(lanIp, generation) }
         try {
           val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE)
           if (wifi != null) {
@@ -338,59 +341,63 @@ object DlnaCastBridge {
       return false
     }
     synchronized(deviceLock) {
+      // 组播与网段单播并行时会同时命中同一台设备：先占位再抓描述，避免重复拉 XML。
       if (devices.containsKey(key)) {
         log("dlna.parse_filter", "loc", hash8(key), "kept", 0, "dropReason", "duplicate")
         return false
       }
+      devices[key] = JSONObject().put("name", "").put("controlUrl", "")
+    }
+    // 占位后任何失败路径都必须撤销占位，否则该设备在本轮内再也不会被重试。
+    fun drop(reason: String, deviceType: String? = null, e: Throwable? = null) {
+      synchronized(deviceLock) { devices.remove(key) }
+      val kv = mutableListOf<Any?>("loc", hash8(key), "kept", 0, "dropReason", reason)
+      if (deviceType != null) kv.addAll(listOf("deviceType", deviceType))
+      if (e != null) kv.addAll(errOf(e))
+      log("dlna.parse_filter", *kv.toTypedArray())
     }
     workers.execute {
       val xml = try {
         fetchText(key, MAX_DEVICE_XML_BYTES)
       } catch (e: Throwable) {
-        log("dlna.desc_http", "url", hostPath(key), *errOf(e))
-        null
-      }
-      if (xml == null) {
-        // 有应答但描述 XML 拉取失败（设备离线/慢响应）：透出 device-error 供前端与日志定位。
-        emit(JSONObject().put("type", "device-error").put("id", key).put("hash", key.hashCode()))
-        log("dlna.parse_filter", "loc", hash8(key), "kept", 0, "dropReason", "desc-fetch-fail")
+        drop("desc-fetch-error", e = e)
         return@execute
       }
-      if (generation != scanGeneration.get()) return@execute
+      if (xml == null) {
+        drop("desc-fetch-fail")
+        emit(JSONObject().put("type", "device-error").put("id", key).put("hash", key.hashCode()))
+        return@execute
+      }
+      if (generation != scanGeneration.get()) {
+        synchronized(deviceLock) { devices.remove(key) }
+        return@execute
+      }
       val deviceType = Regex("(?is)<deviceType[^>]*>(.*?)</deviceType>").find(xml)?.groupValues?.getOrNull(1)?.trim()?.take(80)
+      val control = findAvTransportControlUrl(xml)
+      if (control == null) {
+        // 无 AVTransport 服务即无法投屏，无论设备类型标签如何。
+        drop("no-avtransport", deviceType)
+        return@execute
+      }
       if (!xml.contains("MediaRenderer")) {
-        // 国产投屏器常声明为 MediaServer/dialreceiver 甚至缺 deviceType，但仍实现 AVTransport 可投屏。
-        // 故只要描述里存在 AVTransport 服务就继续尝试；纯 MediaServer 无 AVTransport 才丢弃。
-        if (findAvTransportControlUrl(xml) == null) {
-          log("dlna.parse_filter", "loc", hash8(key), "deviceType", deviceType, "kept", 0, "dropReason", "not-renderer")
-          return@execute
-        }
+        // 国产投屏器常声明为 MediaServer/dialreceiver 甚至缺 deviceType，但实现 AVTransport 仍可投屏。
         log("dlna.parse_filter", "loc", hash8(key), "deviceType", deviceType, "note", "non-renderer-with-avtransport")
       }
       val name = Regex("(?is)<friendlyName[^>]*>(.*?)</friendlyName>").find(xml)
         ?.groupValues?.getOrNull(1)?.trim()?.let { unescapeXml(it) }
         ?: "DLNA"
-      val control = findAvTransportControlUrl(xml)
-      if (control == null) {
-        log("dlna.parse_filter", "loc", hash8(key), "deviceType", deviceType, "kept", 0, "dropReason", "no-avtransport")
-        return@execute
-      }
       val controlUrl = resolveUrl(key, control)
       if (controlUrl == null) {
-        log("dlna.parse_filter", "loc", hash8(key), "kept", 0, "dropReason", "bad-control-url")
+        drop("bad-control-url")
         return@execute
       }
-      val detail = JSONObject()
-        .put("type", "device")
-        .put("id", key)
-        .put("name", name.take(80))
-        .put("controlUrl", controlUrl)
       synchronized(deviceLock) {
-        if (generation != scanGeneration.get()) return@execute
+        if (generation != scanGeneration.get()) { devices.remove(key); return@execute }
         devices[key] = JSONObject().put("name", name.take(80)).put("controlUrl", controlUrl)
       }
       log("dlna.parse_filter", "loc", hash8(key), "deviceType", deviceType, "kept", 1)
-      emit(detail)
+      emit(JSONObject().put("type", "device")
+        .put("id", key).put("name", name.take(80)).put("controlUrl", controlUrl))
     }
     return true
   }
@@ -643,8 +650,79 @@ object DlnaCastBridge {
 
   // ---------------------------------------------------------------- LAN 代理
 
-  private fun pickLanIpv4(context: Context): Pair<String, String?>? {
-    val fallback: Pair<String, String?>? = try {
+  /**
+   * 网段单播 M-SEARCH 探测（/24 共 254 台）。
+   *
+   * 为什么需要：大量家用 AP 默认开启「组播转单播」（IGMP snooping / multicast-to-unicast），
+   * 组播报文根本到不了手机；此时只有直发到设备 IP 的单播查询才会被应答。
+   * 腾讯「本地加速模式」正是此策略。并发 32 路、单包 1.2s 超时，整体约 10s 内完成。
+   */
+  private fun subnetSweep(lanIp: String, generation: Int) {
+    val prefix = lanIp.substringBeforeLast('.', missingDelimiterValue = "")
+    if (prefix.isEmpty()) return
+    val bx = ByteArray(16)
+    tokenRandom.nextBytes(bx)
+    val tid = "uuid:" + bx.joinToString("") { "%02x".format(it) }
+    val queries = listOf(
+      "urn:schemas-upnp-org:device:MediaRenderer:1",
+      "ssdp:all",
+    )
+    var probes = 0
+    var answered = 0
+    val pool = Executors.newFixedThreadPool(32)
+    val selfIp = lanIp
+    try {
+      for (host in 1..254) {
+        if (generation != scanGeneration.get()) break
+        val target = "$prefix.$host"
+        if (target == selfIp) continue
+        for (st in queries) {
+          pool.execute {
+            if (generation != scanGeneration.get()) return@execute
+            try {
+              DatagramSocket().use { s ->
+                s.soTimeout = 1200
+                val body = ("M-SEARCH * HTTP/1.1\r\n" +
+                  "HOST: $target:$SSDP_PORT\r\n" +
+                  "MAN: \"ssdp:discover\"\r\n" +
+                  "MX: 2\r\n" +
+                  "ST: $st\r\n" +
+                  "_USN: $tid\r\n\r\n").toByteArray(Charsets.US_ASCII)
+                s.send(DatagramPacket(body, body.size, InetSocketAddress(InetAddress.getByName(target), SSDP_PORT)))
+                val buf = ByteArray(4 * 1024)
+                val reply = DatagramPacket(buf, buf.size)
+                s.receive(reply)
+                val text = String(reply.data, 0, reply.length, Charsets.ISO_8859_1)
+                if (!text.contains("200 OK") && !text.contains("NOTIFY")) return@execute
+                val location = Regex("(?im)^LOCATION\\s*:\\s*(\\S+)").find(text)?.groupValues?.getOrNull(1)
+                  ?: return@execute
+                synchronized(probeStat) {
+                  ++probes
+                  ++answered
+                }
+                log("dlna.sweep.hit", "ip", target, "loc", hash8(location))
+                registerDevice(location.trim(), generation)
+              }
+            } catch (_: Throwable) {
+              // 单播探测对绝大多数无服务主机必然超时，属预期路径，不产生日志噪音。
+            }
+          }
+        }
+      }
+    } catch (e: Throwable) {
+      log("dlna.sweep", *errOf(e))
+    } finally {
+      pool.shutdown()
+      try {
+        pool.awaitTermination(14, TimeUnit.SECONDS)
+      } catch (_: Throwable) {}
+      log("dlna.sweep.done", "probes", probes, "answered", answered)
+    }
+  }
+
+  private val probeStat = Any()
+
+  private fun pickLanIpv4(context: Context): Pair<String, String?>? {    val fallback: Pair<String, String?>? = try {
       val arr = JSONArray(LanNetworkBridge.getLanInterfacesJson(context))
       var picked: Pair<String, String?>? = null
       for (i in 0 until arr.length()) {
