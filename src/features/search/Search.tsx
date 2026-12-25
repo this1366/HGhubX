@@ -19,7 +19,7 @@ import { useRankings, type RankKind } from "./useRankings";
 import { SearchTags } from "./SearchTags";
 import { SearchAuthors } from "../authors/SearchAuthors";
 import { SearchHistory } from "./SearchHistory";
-import { AggregateResults } from "./AggregateSearch";
+import { AggregateResults, consumeAggregateVisit } from "./AggregateSearch";
 import { useSourceOrganization } from "../../shared/model/useSourceOrganization";
 import { organizationEntry } from "../../shared/model/sourceOrganization";
 import { readSearchGroupId, readSearchMode, writeSearchGroupId, writeSearchMode, type SearchMode } from "../../shared/storage/storage";
@@ -64,6 +64,19 @@ export default function Search({ active, wide, scope, onBack }: {
   const [groupId, setGroupId] = useState<string | null>(() => readSearchGroupId());
   const [groupMenuOpen, setGroupMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  /* 点聚合结果进播放器会先切换激活源，搜索页随之整页重挂载：
+     回填关键词与搜索范围，聚合结果与滚动由 AggregateSearch 的快照命中回填，不重跑逐源请求。 */
+  const restoredVisitRef = useRef(false);
+  useEffect(() => {
+    if (restoredVisitRef.current) return;
+    restoredVisitRef.current = true;
+    const visit = consumeAggregateVisit();
+    if (!visit || !visit.keyword.trim()) return;
+    setQ(visit.keyword);
+    setSubmitted(visit.keyword);
+    setMode(visit.mode);
+    setGroupId(visit.groupId);
+  }, []);
   const results = useSearchResults();
   const { result, request, loading, error: err } = results;
   const items = result?.kind === "video" ? result.items as VideoCard[] : [];
@@ -406,7 +419,8 @@ export default function Search({ active, wide, scope, onBack }: {
 
       <div ref={scrollRef} {...tabSwipe} style={{ touchAction: "pan-y" }} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)} className="flex-1 scroll-y pt-2 pb-8">
         {searchingAll ? (
-          <AggregateResults keyword={q} active={active} wide={wide} sourceIds={aggregateSourceIds} />
+          <AggregateResults keyword={q} active={active} wide={wide} sourceIds={aggregateSourceIds}
+            scrollRef={scrollRef} mode={mode} groupId={groupId} />
         ) : !querying ? (
           <>
             {capabilities.catalog.rankings && (
