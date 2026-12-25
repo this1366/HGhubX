@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Button, SegmentedControl, Surface } from "../../shared/ui/ios/controls";
 import { Toggle } from "../../shared/ui/ui";
 import {
@@ -18,40 +18,26 @@ import SkipIntroOutroSetting from "../settings/SkipIntroOutroSetting";
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
 
-/** 长按阈值（ms）：超过则切换首页对应控件显隐，并抑制随后误触发的短按 onClick。 */
+/** 长按阈值（ms）：触屏长按抬起磁贴进入排序预备态（原地松手=切换首页对应控件显隐，继续拖动=排序）；鼠标长按=直接切换显隐。 */
 const TILE_LONG_PRESS_MS = 520;
+/** 拖拽判定阈值（px）：鼠标按下即拖；触屏需先长按抬起磁贴后移动才排序，未达长按阈值的移动视为滚动意图并取消显隐长按。 */
+const TILE_DRAG_SLOP_PX = 8;
 
-/** 播放设置面板磁贴：短按执行原有动作；对带 hideKey 的磁贴长按切换首页对应控件显隐。
- *  长按后松手不触发 onClick；隐藏态以降透明度+虚线边框+右上角「隐藏」角标区分。 */
-function QuickTileButton({ tile, hidden, onToggleHide }: {
-  tile: QuickTile; hidden: boolean; onToggleHide: (id: PlaybackButton) => void;
+/** 命中测试：返回指针下的磁贴 id（拖拽中的磁贴 `pointer-events:none`，不会挡住命中）。 */
+function hitTileAt(x: number, y: number): string | null {
+  if (typeof document === "undefined") return null;
+  const el = document.elementFromPoint(x, y);
+  const tile = el instanceof Element ? el.closest(".playback-quick-tile") : null;
+  return tile?.getAttribute("data-quick-action") || null;
+}
+
+/** 播放设置面板磁贴：短按执行原有动作；长按/拖拽（显隐切换与排序）由面板手势引擎统一处理。
+ *  隐藏态以降透明度+虚线边框+右上角「隐藏」角标区分；拖拽中的磁贴加 `is-dragging` 抬升态。 */
+function QuickTileButton({ tile, hidden, dragging, onPointerDown, onActivate }: {
+  tile: QuickTile; hidden: boolean; dragging: boolean;
+  onPointerDown: (tile: QuickTile, e: ReactPointerEvent<HTMLButtonElement>) => void;
+  onActivate: (tile: QuickTile) => void;
 }) {
-  const timerRef = useRef<number | null>(null);
-  const suppressRef = useRef(false);
-  const canHide = Boolean(tile.hideKey) && !tile.disabled;
-  const clearTimer = () => {
-    if (timerRef.current !== null && typeof window !== "undefined") {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  };
-  useEffect(() => clearTimer, []);
-  const onPointerDown = () => {
-    if (!canHide) return;
-    suppressRef.current = false;
-    clearTimer();
-    timerRef.current = window.setTimeout(() => {
-      timerRef.current = null;
-      suppressRef.current = true;
-      triggerHaptic("tap");
-      if (tile.hideKey) onToggleHide(tile.hideKey);
-    }, TILE_LONG_PRESS_MS);
-  };
-  const onPointerEnd = () => clearTimer();
-  const onClick = () => {
-    if (suppressRef.current) { suppressRef.current = false; return; }
-    tile.onClick();
-  };
   return (
     <Button
       type="button"
@@ -60,13 +46,10 @@ function QuickTileButton({ tile, hidden, onToggleHide }: {
       aria-busy={tile.busy}
       aria-pressed={tile.toggle ? tile.active : undefined}
       aria-label={tile.ariaLabel ?? tile.label}
-      onClick={onClick}
-      onPointerDown={onPointerDown}
-      onPointerUp={onPointerEnd}
-      onPointerLeave={onPointerEnd}
-      onPointerCancel={onPointerEnd}
-      onContextMenu={(e) => { if (canHide) e.preventDefault(); }}
-      className={`playback-quick-tile pressable${tile.active ? " is-on" : ""}${tile.tone ? ` is-${tile.tone}` : ""}${hidden ? " is-hidden-control" : ""}`}
+      onClick={() => onActivate(tile)}
+      onPointerDown={(e) => onPointerDown(tile, e)}
+      onContextMenu={(e) => { e.preventDefault(); }}
+      className={`playback-quick-tile pressable${tile.active ? " is-on" : ""}${tile.tone ? ` is-${tile.tone}` : ""}${hidden ? " is-hidden-control" : ""}${dragging ? " is-dragging" : ""}`}
     >
       <span className="playback-quick-tile-icon" aria-hidden="true">{tile.icon}</span>
       <span className="playback-quick-tile-label">{tile.label}</span>
@@ -156,15 +139,141 @@ export function PlaybackSettingsPanel({
   onReplay,
   onOpenHandoff, onClose,
 }: PlaybackSettingsPanelProps) {
-  const { hiddenPlaybackButtons, setHiddenPlaybackButtons } = usePreferences();
+  const { hiddenPlaybackButtons, setHiddenPlaybackButtons, playbackTileOrder, setPlaybackTileOrder } = usePreferences();
   const toggleHidden = useCallback((id: PlaybackButton) => {
     setHiddenPlaybackButtons(hiddenPlaybackButtons.includes(id)
       ? hiddenPlaybackButtons.filter((x) => x !== id)
       : [...hiddenPlaybackButtons, id]);
   }, [hiddenPlaybackButtons, setHiddenPlaybackButtons]);
+  // —— 磁贴拖拽排序：指针状态全部走 ref，监听器随手势创建/销毁，避免闭包过期 ——
+  const [dragId, setDragId] = useState<string | null>(null);
+  const suppressClickRef = useRef(false);
+  const orderRef = useRef<string[]>(playbackTileOrder);
+  orderRef.current = playbackTileOrder;
+  const toggleHiddenRef = useRef(toggleHidden);
+  toggleHiddenRef.current = toggleHidden;
+  const endGestureRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => endGestureRef.current?.(), []);
+
+  const beginTileGesture = useCallback((tile: QuickTile, e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (typeof window === "undefined") return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    endGestureRef.current?.();
+    // 上一手势可能残留抑制位（如 pointercancel 后无尾随 click），新 pointerdown 起手先复位
+    suppressClickRef.current = false;
+    const g = {
+      tile,
+      pointerId: e.pointerId,
+      pointerType: e.pointerType,
+      startX: e.clientX,
+      startY: e.clientY,
+      canHide: Boolean(tile.hideKey) && !tile.disabled,
+      armed: false,
+      dragging: false,
+      timer: null as number | null,
+    };
+    let ended = false;
+    const clearTimer = () => {
+      if (g.timer !== null) { window.clearTimeout(g.timer); g.timer = null; }
+    };
+    const finish = () => {
+      if (ended) return;
+      ended = true;
+      clearTimer();
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("touchmove", onTouchMove);
+      setDragId(null);
+      endGestureRef.current = null;
+    };
+    const movedFar = (x: number, y: number) =>
+      Math.hypot(x - g.startX, y - g.startY) > TILE_DRAG_SLOP_PX;
+    const trySwap = (x: number, y: number) => {
+      const hitId = hitTileAt(x, y);
+      if (!hitId || hitId === g.tile.id) return;
+      const next = orderRef.current.filter((id) => id !== g.tile.id);
+      const at = next.indexOf(hitId);
+      if (at < 0) return;
+      next.splice(at, 0, g.tile.id);
+      orderRef.current = next;
+      setPlaybackTileOrder(next);
+    };
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== g.pointerId) return;
+      if (!g.armed && !g.dragging) {
+        if (g.pointerType === "mouse") {
+          if (movedFar(ev.clientX, ev.clientY)) {
+            clearTimer();
+            g.dragging = true;
+            suppressClickRef.current = true;
+            setDragId(g.tile.id);
+          }
+        } else if (movedFar(ev.clientX, ev.clientY)) {
+          // 触屏未达长按阈值即移动：视为滚动意图，放弃本次手势（顺带修复旧版滚动中误触显隐）
+          finish();
+        }
+        return;
+      }
+      if (!g.dragging && movedFar(ev.clientX, ev.clientY)) g.dragging = true;
+      if (g.dragging) {
+        ev.preventDefault();
+        trySwap(ev.clientX, ev.clientY);
+      }
+    };
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== g.pointerId) return;
+      if (g.armed && !g.dragging && g.pointerType !== "mouse") {
+        // 长按原地松手：提交显隐切换，与旧版长按行为一致
+        suppressClickRef.current = true;
+        if (g.canHide && g.tile.hideKey) {
+          triggerHaptic("tap");
+          toggleHiddenRef.current(g.tile.hideKey);
+        }
+      } else if (g.dragging) {
+        suppressClickRef.current = true;
+      }
+      finish();
+    };
+    const onCancel = (ev: PointerEvent) => {
+      if (ev.pointerId !== g.pointerId) return;
+      if (g.armed || g.dragging) suppressClickRef.current = true;
+      finish();
+    };
+    // 触屏排序期间阻止浏览器滚动接管（touch-action 手势中途不可变更，只能非被动拦截 touchmove）
+    const onTouchMove = (ev: TouchEvent) => {
+      if (g.armed || g.dragging) ev.preventDefault();
+    };
+    g.timer = window.setTimeout(() => {
+      g.timer = null;
+      if (g.pointerType === "mouse") {
+        if (g.canHide && g.tile.hideKey) {
+          suppressClickRef.current = true;
+          triggerHaptic("tap");
+          toggleHiddenRef.current(g.tile.hideKey);
+        }
+        finish();
+        return;
+      }
+      g.armed = true;
+      suppressClickRef.current = true;
+      triggerHaptic("tap");
+      setDragId(g.tile.id);
+    }, TILE_LONG_PRESS_MS);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
+    endGestureRef.current = finish;
+  }, [setPlaybackTileOrder]);
+
+  const activateTile = useCallback((tile: QuickTile) => {
+    if (suppressClickRef.current) { suppressClickRef.current = false; return; }
+    tile.onClick();
+  }, []);
   // 「跳过头尾」磁贴短按打开的设置弹窗（受控），读写同一份 skipIntroSecs/skipOutroSecs 偏好。
   const [skipIntroOutroOpen, setSkipIntroOutroOpen] = useState(false);
-  // 每个功能槽构造为「有则给 tile、无则 null」；null 会被渲染为占位空格，保持 3×4 网格对齐。
+  // 每个功能磁贴构造为「有则给 tile、无则 null」；null 不参与排序渲染，按用户持久化顺序紧凑排布。
   const episodeTile: QuickTile | null =
     canEpisodes && onOpenEpisodes
       ? { id: "episodePicker", hideKey: "episodePicker", label: tr("common.episodes"), icon: <IList size={18} />, onClick: onOpenEpisodes }
@@ -237,7 +346,8 @@ export function PlaybackSettingsPanel({
         }
       : null;
 
-  // 固定 3 列 × 4 行网格（12 格），行主序。null → 占位空格，便于后续填槽而不破坏对齐。
+  // 面板磁贴按用户持久化顺序紧凑排布（3 列网格）：order 为规范键全量列表，
+  // 当前上下文缺位的磁贴跳过，新增磁贴按默认序补尾；「投送到其他设备」不在网格内，不参与排序。
   const fullscreenTile: QuickTile | null =
     onToggleFullscreen
       ? { id: "fullscreen", hideKey: "fullscreen", label: tr("common.fullscreen"), ariaLabel: tr("common.fullscreen"), icon: <IExpand size={18} />, active: fs, toggle: true, disabled: playbackDisabled, onClick: onToggleFullscreen }
@@ -255,14 +365,21 @@ export function PlaybackSettingsPanel({
     && hiddenPlaybackButtons.length === MINIMAL_HIDDEN_PLAYBACK_BUTTONS.length;
   const minimalTile: QuickTile =
     { id: "minimalView", label: isMinimalView ? tr("settings.restoreScreenButtons") : tr("settings.minimalView"), ariaLabel: isMinimalView ? tr("settings.restoreScreenButtons") : tr("settings.minimalView"), icon: isMinimalView ? <IRefresh size={18} /> : <IEyeOff size={18} />, active: isMinimalView, toggle: true, onClick: () => { triggerHaptic("tap"); setHiddenPlaybackButtons(isMinimalView ? [] : [...MINIMAL_HIDDEN_PLAYBACK_BUTTONS]); } };
-  const slots: (QuickTile | null)[] = [
-    episodeTile, swipeTile, replayTile,    // 第 1 行：选集 / 划切集 / 重播本集
-    muteTile, commentsTile, pipTile,       // 第 2 行：取消静音 / 弹幕 / 小窗播放（预留）
-    lockTile, likeTile, favoriteTile,      // 第 3 行：锁定屏幕 / 点赞 / 收藏
-    downloadTile, hdTile, fitTile,          // 第 4 行：下载 / 优先高清磁贴 / 画面尺寸磁贴
-    rateTile, skipTile, fullscreenTile,                   // 第 5 行：倍速磁贴 / 跳过本剧磁贴 / 全屏磁贴
-    skipIntroOutroTile, backgroundPlayTile, minimalTile,   // 第 6 行：跳过头尾 / 后台播放 / 极简画面切换
-  ];
+  const tilesById = new Map<string, QuickTile>();
+  for (const t of [episodeTile, swipeTile, replayTile, muteTile, commentsTile, pipTile,
+    lockTile, likeTile, favoriteTile, downloadTile, hdTile, fitTile,
+    rateTile, skipTile, fullscreenTile, skipIntroOutroTile, backgroundPlayTile, minimalTile]) {
+    if (t) tilesById.set(t.id, t);
+  }
+  const orderedTiles: QuickTile[] = [];
+  const placed = new Set<string>();
+  for (const id of playbackTileOrder) {
+    const t = tilesById.get(id);
+    if (t && !placed.has(id)) { placed.add(id); orderedTiles.push(t); }
+  }
+  for (const t of tilesById.values()) {
+    if (!placed.has(t.id)) orderedTiles.push(t);
+  }
 
   return <div className="playback-settings-sheet" data-sheet-body="">
     <header className="playback-settings-header">
@@ -270,19 +387,17 @@ export function PlaybackSettingsPanel({
       <Button aria-label={tr("feed.closePlaybackSettings")} className="ios-icon-button" onClick={onClose}><IClose size={18} /></Button>
     </header>
     <div className="playback-settings-list">
-      <div className="playback-quick-grid" data-tile-count={slots.length} role="group" aria-label={tr("feed.quickActions")}>
-        {slots.map((tile, i) =>
-          tile ? (
-            <QuickTileButton
-              key={tile.id}
-              tile={tile}
-              hidden={tile.hideKey ? hiddenPlaybackButtons.includes(tile.hideKey) : false}
-              onToggleHide={toggleHidden}
-            />
-          ) : (
-            <span key={`slot-empty-${i}`} data-quick-slot={i} aria-hidden="true" className="playback-quick-tile ios-button is-empty" />
-          )
-        )}
+      <div className="playback-quick-grid" data-tile-count={orderedTiles.length} role="group" aria-label={tr("feed.quickActions")}>
+        {orderedTiles.map((tile) => (
+          <QuickTileButton
+            key={tile.id}
+            tile={tile}
+            hidden={tile.hideKey ? hiddenPlaybackButtons.includes(tile.hideKey) : false}
+            dragging={dragId === tile.id}
+            onPointerDown={beginTileGesture}
+            onActivate={activateTile}
+          />
+        ))}
       </div>
       {hasMedia && (
         <Surface className="ios-setting-group playback-settings-group">

@@ -63,3 +63,41 @@ export function normalizeHiddenPlaybackButtons(raw: unknown): PlaybackButton[] {
       typeof value === "string" && playbackButtonIds.has(value) && !alwaysVisibleIds.has(value),
   ))];
 }
+
+/**
+ * 「播放设置」面板磁贴的规范键与默认排序（行主序，与 PlaybackSettingsPanel 槽位同源）。
+ * 用户长按拖拽后写入持久化偏好；「投送到其他设备」不在面板网格内，不参与排序。
+ */
+export const PLAYBACK_TILE_IDS = [
+  "episodePicker", "swipeEpisode", "replay",
+  "mute", "comments",
+  "lockControls", "like", "favorite",
+  "download", "preferHd", "portraitFit",
+  "rate", "skipSeries", "fullscreen",
+  "skipIntroOutro", "backgroundPlay", "minimalView",
+] as const;
+
+export type PlaybackTileId = (typeof PLAYBACK_TILE_IDS)[number];
+
+const playbackTileIds = new Set<string>(PLAYBACK_TILE_IDS);
+
+/** 归一化磁贴排序：只保留已知键并去重，缺失键按默认顺序补到末尾，保证列表恒为全量规范键。 */
+export function normalizePlaybackTileOrder(raw: unknown): PlaybackTileId[] {
+  const seen = new Set<PlaybackTileId>();
+  const order: PlaybackTileId[] = [];
+  if (Array.isArray(raw)) {
+    for (const value of raw) {
+      if (typeof value === "string" && playbackTileIds.has(value)) {
+        const id = value as PlaybackTileId;
+        if (!seen.has(id)) {
+          seen.add(id);
+          order.push(id);
+        }
+      }
+    }
+  }
+  for (const id of PLAYBACK_TILE_IDS) {
+    if (!seen.has(id)) order.push(id);
+  }
+  return order;
+}

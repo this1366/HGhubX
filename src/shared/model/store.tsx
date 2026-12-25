@@ -47,7 +47,7 @@ import {
   type SaveGuestOptions,
 } from "./accountData";
 import type { LanSourceLibraryBucket } from "../lan/types";
-import { normalizeHiddenPlaybackButtons, type PlaybackButton } from "./playbackControls";
+import { normalizeHiddenPlaybackButtons, normalizePlaybackTileOrder, type PlaybackButton } from "./playbackControls";
 import { runSilentSourceUpdate } from "./sourceAutoUpdate";
 import { tr } from "../i18n";
 
@@ -175,6 +175,8 @@ type Persist = GuestData & {
   holdSlowEnabled: boolean;
   /** Mobile Feed controls hidden from the on-screen chrome (`settings` is always visible). */
   hiddenPlaybackButtons: PlaybackButton[];
+  /** 「播放设置」面板磁贴的用户自定义排序（规范键全量列表，见 playbackControls）。 */
+  playbackTileOrder: string[];
   /** OLED burn-in protection: pixel shift on static UI and dimming when paused/idle. */
   oledGuard: boolean;
 };
@@ -185,7 +187,7 @@ const DEFAULTS: Persist = {
   muted: true, muteOnStartup: true, volume: 0.7, searchHist: [], swipeEp: true, preferHevc: true,
   balanceVolume: false, fsIdleSecs: 3, startupTab: "profile", ambientGlow: false, enhanceMode: "off", enhanceStrength: "standard",
   idleControlsTransparency: 60,
-  skipIntroSecs: 0, skipOutroSecs: 0, hlsAdFilter: false, holdSlowEnabled: false, hiddenPlaybackButtons: [], oledGuard: false,
+  skipIntroSecs: 0, skipOutroSecs: 0, hlsAdFilter: false, holdSlowEnabled: false, hiddenPlaybackButtons: [], playbackTileOrder: normalizePlaybackTileOrder(null), oledGuard: false,
 };
 
 function clampSkipSecs(raw: unknown): number {
@@ -307,6 +309,7 @@ function loadPersistWithMeta(): LoadedPersist {
     const hlsAdFilter = p.hlsAdFilter === true;
     const holdSlowEnabled = p.holdSlowEnabled === true;
     const hiddenPlaybackButtons = normalizeHiddenPlaybackButtons(p.hiddenPlaybackButtons);
+    const playbackTileOrder = normalizePlaybackTileOrder(p.playbackTileOrder);
     const oledGuard = p.oledGuard === true;
     const idleControlsTransparency = normalizeIdleControlsTransparency(p.idleControlsTransparency);
     // Drop removed playback-wheel keys on upgrade while preserving all user data and preferences.
@@ -339,12 +342,14 @@ function loadPersistWithMeta(): LoadedPersist {
       hlsAdFilter,
       holdSlowEnabled,
       hiddenPlaybackButtons,
+      playbackTileOrder,
       oledGuard,
       history: historyResult.items,
     };
     let changed = !savedObj
       || historyResult.changed
-      || !sameStringArray(savedObj.hiddenPlaybackButtons, hiddenPlaybackButtons);
+      || !sameStringArray(savedObj.hiddenPlaybackButtons, hiddenPlaybackButtons)
+      || !sameStringArray(savedObj.playbackTileOrder, playbackTileOrder);
     if (!changed && savedObj) {
       for (const droppedKey of DROPPED_PERSIST_KEYS) {
         if (Object.prototype.hasOwnProperty.call(savedObj, droppedKey)) {
@@ -359,7 +364,7 @@ function loadPersistWithMeta(): LoadedPersist {
           changed = true;
           break;
         }
-        if (key === "history" || key === "hiddenPlaybackButtons") continue;
+        if (key === "history" || key === "hiddenPlaybackButtons" || key === "playbackTileOrder") continue;
         if (key === "muted") {
           if (savedObj.muted !== normalized.muted && !(muteOnStartup && savedObj.muted === false)) {
             changed = true;
@@ -474,6 +479,7 @@ type Store = {
   hlsAdFilter: boolean; setHlsAdFilter: (on: boolean) => void;
   holdSlowEnabled: boolean; setHoldSlowEnabled: (on: boolean) => void;
   hiddenPlaybackButtons: PlaybackButton[]; setHiddenPlaybackButtons: (buttons: PlaybackButton[]) => void;
+  playbackTileOrder: string[]; setPlaybackTileOrder: (order: string[]) => void;
   oledGuard: boolean; setOledGuard: (on: boolean) => void;
   backgroundPlay: boolean; setBackgroundPlay: (on: boolean) => void;
   autoPip: boolean; setAutoPip: (on: boolean) => void;
@@ -609,6 +615,7 @@ export type PreferencesState = Pick<
   | "hlsAdFilter" | "setHlsAdFilter"
   | "holdSlowEnabled" | "setHoldSlowEnabled"
   | "hiddenPlaybackButtons" | "setHiddenPlaybackButtons"
+  | "playbackTileOrder" | "setPlaybackTileOrder"
   | "oledGuard" | "setOledGuard"
   | "backgroundPlay" | "setBackgroundPlay"
   | "autoPip" | "setAutoPip"
@@ -1496,6 +1503,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const hiddenPlaybackButtons = normalizeHiddenPlaybackButtons(buttons);
     setP((s) => ({ ...s, hiddenPlaybackButtons }));
   }, []);
+  const setPlaybackTileOrder = useCallback((order: string[]) => {
+    setP((s) => ({ ...s, playbackTileOrder: normalizePlaybackTileOrder(order) }));
+  }, []);
   const setOledGuard = useCallback((on: boolean) => {
     setP((s) => ({ ...s, oledGuard: on }));
   }, []);
@@ -1587,6 +1597,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     hlsAdFilter: p.hlsAdFilter, setHlsAdFilter,
     holdSlowEnabled: p.holdSlowEnabled, setHoldSlowEnabled,
     hiddenPlaybackButtons: p.hiddenPlaybackButtons, setHiddenPlaybackButtons,
+    playbackTileOrder: p.playbackTileOrder, setPlaybackTileOrder,
     oledGuard: p.oledGuard, setOledGuard,
     backgroundPlay, setBackgroundPlay,
     autoPip, setAutoPip,
@@ -1618,6 +1629,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     p.hlsAdFilter, setHlsAdFilter,
     p.holdSlowEnabled, setHoldSlowEnabled,
     p.hiddenPlaybackButtons, setHiddenPlaybackButtons,
+    p.playbackTileOrder, setPlaybackTileOrder,
     p.oledGuard, setOledGuard,
     backgroundPlay, setBackgroundPlay,
     autoPip, setAutoPip,
