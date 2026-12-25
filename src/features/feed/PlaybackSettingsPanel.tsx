@@ -201,12 +201,18 @@ export function PlaybackSettingsPanel({
     const trySwap = (x: number, y: number) => {
       const hitId = hitTileAt(x, y);
       if (!hitId || hitId === g.tile.id) return;
-      const next = orderRef.current.filter((id) => id !== g.tile.id);
-      const at = next.indexOf(hitId);
-      if (at < 0) return;
-      next.splice(at, 0, g.tile.id);
+      // 与目标磁贴「交换落位」（安卓桌面摆图标语义）：被拖磁贴永远落在手指所在格。
+      // 不用「插入到目标前」：那会在向右/向下（目标索引更大）时因先移除自身而原地不动或偏左一格，
+      // 上下往返时还会累积方向漂移。
+      const next = [...orderRef.current];
+      const i = next.indexOf(g.tile.id);
+      const j = next.indexOf(hitId);
+      if (i < 0 || j < 0) return;
+      next[i] = hitId;
+      next[j] = g.tile.id;
       orderRef.current = next;
       setPlaybackTileOrder(next);
+      triggerHaptic("tap");
     };
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== g.pointerId) return;
