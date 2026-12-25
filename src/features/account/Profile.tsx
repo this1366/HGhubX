@@ -1606,6 +1606,9 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     setSelectedIds(current => current.includes(key) ? current.filter(item => item !== key) : [...current, key]);
   }, []);
   const beginSelection = useCallback((key: string) => {
+    // 长按进入多选的瞬间给穿透的松手 click 一个父级兜底窗口：卡片被虚拟列表换实例重挂载时，
+    // 组件内的抑制标记会丢，这里保证仍然停在多选态、不会跳转播放页。
+    suppressOpenUntilRef.current = Date.now() + SUPPRESS_OPEN_AFTER_SELECTION_MS;
     setSelectedIds(current => current.includes(key) ? current : [...current, key]);
   }, []);
   const cardActionsRef = useRef({
@@ -1634,9 +1637,10 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   };
   const handleOpenPostCard = useCallback((id: number) => {
     const state = cardActionsRef.current;
-    if (state.selectionMode) { toggleSelection(curKey(id)); return; }
-    // 离选态瞬间（含移除后弹层即时消失）吞掉可能穿透到下方卡片的残留点击，避免误 push feed 跳首页/加载播放器。
+    // 进出多选态的瞬间（含移除后弹层即时消失）吞掉穿透的残留点击：既不跳转播放页，也不把
+    // 刚选中的条目又被这次点击取消掉。
     if (Date.now() < suppressOpenUntilRef.current) return;
+    if (state.selectionMode) { toggleSelection(curKey(id)); return; }
     const post = state.viewPostCache[id];
     const reason = post ? state.blockReason(post.tags) : null;
     if (reason) setBlockedPrompt({ id, kind: "post", reason, removableFav: true });
@@ -1644,8 +1648,8 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   }, [toggleSelection]);
   const handleOpenVideoCard = useCallback((id: number) => {
     const state = cardActionsRef.current;
-    if (state.selectionMode) { toggleSelection(curKey(id)); return; }
     if (Date.now() < suppressOpenUntilRef.current) return;
+    if (state.selectionMode) { toggleSelection(curKey(id)); return; }
     const card = state.viewVideoCache[id];
     if (!card) return;
     const reason = state.blockReason(card.tags);
@@ -1687,6 +1691,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const renderGlobalCard = useCallback((entry: GlobalEntry) => {
     const badges: CornerBadge[] = [{ label: entry.sourceName, tone: "new" }];
     const openOrToggle = () => {
+      if (Date.now() < suppressOpenUntilRef.current) return;
       if (selectionMode) { toggleSelection(entry.key); return; }
       void openGlobalEntry(entry);
     };

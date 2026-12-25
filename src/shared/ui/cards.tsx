@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, type ButtonHTMLAttributes } from "react";
+import { memo, useCallback, useEffect, useRef, type ButtonHTMLAttributes, type MouseEvent as ReactMouseEvent } from "react";
 import { fmt } from "../api/api";
 import { cardIdentityKey, isPostCard } from "../api/cardKind";
 import type { VideoCard } from "../api/types";
@@ -14,6 +14,17 @@ export { VirtualMediaGrid, MEDIA_GRID_VIRTUALIZE_THRESHOLD } from "./VirtualMedi
 
 const NEW_BADGE_WINDOW_SECONDS = 72 * 3600;
 const NEW_BADGE_CLOCK_SKEW_SECONDS = 600;
+
+/**
+ * 长按手势进入多选/菜单后，松手穿透的那次 click 必须被消费掉，否则会和「进入多选」同时
+ * 打开播放页。松手 click 与 pointerup 的任务派发次序在不同 WebView 上并不保证，所以抑制
+ * 既记在组件实例上，也记一个短时间窗：卡片被虚拟列表换实例重挂载时时间窗仍然有效。
+ */
+const LONG_PRESS_CLICK_SUPPRESS_MS = 600;
+let longPressSuppressUntil = 0;
+const markLongPressSuppressed = (durationMs: number) => { longPressSuppressUntil = Date.now() + durationMs; };
+const isSuppressedByLongPress = () => Date.now() < longPressSuppressUntil;
+const clearLongPressSuppression = () => { longPressSuppressUntil = 0; };
 
 export type CornerBadge = { label: string; tone: "original" | "hot" | "new" | "update" };
 
@@ -60,42 +71,67 @@ export const MediaCard = memo(function MediaCard({ title, cover, coverFallbacks,
   const pressTimer = useRef<number | undefined>(undefined);
   const pressStart = useRef<{ x: number; y: number } | null>(null);
   const suppressClick = useRef(false);
+  const suppressExpiry = useRef<number | undefined>(undefined);
   const clearPress = () => {
     window.clearTimeout(pressTimer.current);
     pressTimer.current = undefined;
     pressStart.current = null;
   };
-  useEffect(() => clearPress, []);
-  const open = () => {
-    if (suppressClick.current) { suppressClick.current = false; return; }
+  const clearSuppressExpiry = () => {
+    window.clearTimeout(suppressExpiry.current);
+    suppressExpiry.current = undefined;
+  };
+  const resetLongPressSuppression = () => {
+    suppressClick.current = false;
+    clearSuppressExpiry();
+    clearLongPressSuppression();
+  };
+  useEffect(() => () => { clearPress(); clearSuppressExpiry(); }, []);
+  const consumeLongPressClick = (event?: ReactMouseEvent<HTMLButtonElement>) => {
+    if (!suppressClick.current && !isSuppressedByLongPress()) return false;
+    resetLongPressSuppression();
+    event?.preventDefault();
+    event?.stopPropagation();
+    return true;
+  };
+  const open = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    if (consumeLongPressClick(event)) return;
     if (onOpenId && itemId !== undefined) onOpenId(itemId);
     else onOpen?.();
   };
   const hasLongPress = Boolean(onLongPress || (onLongPressId && itemId !== undefined));
-  const triggerLongPress = () => {
-    suppressClick.current = true;
+  const triggerLongPress = (holdClickSuppression: boolean) => {
     clearPress();
+    suppressClick.current = true;
+    markLongPressSuppressed(holdClickSuppression ? LONG_PRESS_CLICK_SUPPRESS_MS : 0);
+    clearSuppressExpiry();
+    // 触达型长按：抑制活到 click 真正到达（或时间窗到期），不在 pointerup 上提前解除。
+    if (holdClickSuppression) suppressExpiry.current = window.setTimeout(resetLongPressSuppression, LONG_PRESS_CLICK_SUPPRESS_MS);
+    else window.setTimeout(resetLongPressSuppression, 0);
     if (onLongPressId && itemId !== undefined) onLongPressId(itemId);
     else onLongPress?.();
   };
-  const releaseSuppressClick = () => { window.setTimeout(() => { suppressClick.current = false; }, 0); };
   const pressProps: ButtonHTMLAttributes<HTMLButtonElement> = hasLongPress ? {
     onPointerDown: event => {
       if (event.pointerType === "mouse" && event.button !== 0) return;
-      suppressClick.current = false;
+      // 新手势开始：清掉上一轮残留抑制，保证随后的正常单击不被吞。
+      resetLongPressSuppression();
       clearPress();
       pressStart.current = { x: event.clientX, y: event.clientY };
-      pressTimer.current = window.setTimeout(triggerLongPress, 550);
+      pressTimer.current = window.setTimeout(() => triggerLongPress(true), 550);
     },
     onPointerMove: event => {
       const start = pressStart.current;
-      if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) clearPress();
+      if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
+        clearPress();
+        resetLongPressSuppression();
+      }
     },
-    onPointerUp: () => { clearPress(); if (suppressClick.current) releaseSuppressClick(); },
-    onPointerCancel: () => { clearPress(); suppressClick.current = false; },
+    onPointerUp: () => clearPress(),
+    onPointerCancel: () => { clearPress(); resetLongPressSuppression(); },
     onContextMenu: event => {
       event.preventDefault();
-      if (!suppressClick.current) { triggerLongPress(); releaseSuppressClick(); }
+      if (!suppressClick.current) triggerLongPress(false);
     },
     onDragStart: event => event.preventDefault(),
   } : {};
