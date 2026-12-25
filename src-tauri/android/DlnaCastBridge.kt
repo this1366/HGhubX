@@ -99,6 +99,21 @@ object DlnaCastBridge {
     } catch (_: Throwable) {}
   }
 
+  /** 投屏诊断日志：经 hg:dlna 事件转发前端 logLine 进入应用内 debug.log（环形/轮转/导出复用现有上限）。
+   *  脱敏：不记录 token、Cookie、鉴权头与 URL 查询参数，只记录接口名、状态码、计数与位置哈希。 */
+  private fun log(event: String, vararg kv: Any?) {
+    val sb = StringBuilder("[dlna] ").append(event)
+    var i = 0
+    while (i + 1 < kv.size) {
+      val value = kv[i + 1]
+      if (value != null) sb.append(' ').append(kv[i]).append('=').append(value)
+      i += 2
+    }
+    emit(JSONObject().put("type", "log").put("msg", sb.toString().take(480)))
+  }
+
+  private fun hash8(raw: String): String = raw.hashCode().toUInt().toString(16)
+
   // ---------------------------------------------------------------- 扫描
 
   /** 从前端 JSON {limit?} 启动一轮 SSDP 扫描；设备经 {type:"device"} 事件回传。 */
@@ -108,44 +123,61 @@ object DlnaCastBridge {
     val generation = scanGeneration.incrementAndGet()
     synchronized(deviceLock) { devices.clear() }
     emit(JSONObject().put("type", "scan-started"))
+    log("scan-start", "gen", generation)
     workers.execute {
       var multicastLock: Any? = null
       try {
         val lanIp = firstLanIpv4(context) ?: run {
           emit(JSONObject().put("type", "scan-error").put("error", "no-lan"))
+          log("lan", "pick", "none")
           return@execute
         }
+        log("lan", "ip", lanIp)
         try {
           val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE)
           if (wifi != null) {
             // Android 16 stub 仅暴露 createMulticastLock(tag)，存量设备为 getMulticastLock：双通道反射获取。
             val lock = try {
-              wifi.javaClass.getMethod("createMulticastLock", String::class.java).invoke(wifi, "hghubx-ssdp")
-            } catch (_: Throwable) {
-              try { wifi.javaClass.getMethod("getMulticastLock").invoke(wifi) } catch (_: Throwable) { null }
+              wifi.javaClass.getMethod("createMulticastLock", String::class.java).invoke(wifi, "hghubx-ssdp") to "create"
+            } catch (e: Throwable) {
+              log("lock", "create-err", e.javaClass.simpleName)
+              try { wifi.javaClass.getMethod("getMulticastLock").invoke(wifi) to "legacy" }
+              catch (e2: Throwable) {
+                log("lock", "legacy-err", e2.javaClass.simpleName)
+                null
+              }
             }
             if (lock != null) {
-              try { lock.javaClass.getMethod("setReferenceCounted", Boolean::class.javaPrimitiveType).invoke(lock, false) } catch (_: Throwable) {}
-              try { lock.javaClass.getMethod("acquire", Int::class.javaPrimitiveType).invoke(lock, 30_000) }
-              catch (_: Throwable) { try { lock.javaClass.getMethod("acquire").invoke(lock) } catch (_: Throwable) {} }
-              multicastLock = lock
+              val target = lock.first
+              try { target.javaClass.getMethod("setReferenceCounted", Boolean::class.javaPrimitiveType).invoke(target, false) } catch (_: Throwable) {}
+              val acquired = try { target.javaClass.getMethod("acquire", Int::class.javaPrimitiveType).invoke(target, 30_000); true }
+              catch (_: Throwable) { try { target.javaClass.getMethod("acquire").invoke(target); true } catch (_: Throwable) { false } }
+              multicastLock = target
+              log("lock", "mode", lock.second, "acquired", if (acquired) 1 else 0)
             } else {
               emit(JSONObject().put("type", "scan-error").put("error", "lock"))
               // 部分 ROM 隐藏开关兜底：独立 try/catch，失败不阻断后续扫描。
-              try { wifi.javaClass.getMethod("setMulticastEnabled", Boolean::class.javaPrimitiveType).invoke(wifi, true) } catch (_: Throwable) {}
+              try { wifi.javaClass.getMethod("setMulticastEnabled", Boolean::class.javaPrimitiveType).invoke(wifi, true); log("lock", "fallback", "mcast-enabled") }
+              catch (e: Throwable) { log("lock", "fallback-err", e.javaClass.simpleName) }
             }
           }
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+          log("lock", "err", e.javaClass.simpleName)
           emit(JSONObject().put("type", "scan-error").put("error", "lock"))
         }
         val socket = try {
           val s = DatagramSocket(0, InetAddress.getByName(lanIp))
           s.setSoTimeout(1000)
+          log("bind", "ok", 1)
           s
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+          log("bind", "err", e.javaClass.simpleName)
           emit(JSONObject().put("type", "scan-error").put("error", "bind"))
           return@execute
         }
+        var sends = 0
+        var received = 0
+        var hits = 0
         try {
           val query = ("M-SEARCH * HTTP/1.1\r\n" +
             "HOST: $SSDP_MULTICAST:$SSDP_PORT\r\n" +
@@ -156,27 +188,29 @@ object DlnaCastBridge {
           val packet = DatagramPacket(query, query.size, InetSocketAddress(group, SSDP_PORT))
           val buf = ByteArray(8 * 1024)
           val deadline = System.currentTimeMillis() + SCAN_WINDOW_MS
-          var sends = 0
           while (System.currentTimeMillis() < deadline) {
             if (generation != scanGeneration.get()) return@execute
             if (sends < 2 && System.currentTimeMillis() - (deadline - SCAN_WINDOW_MS) > sends * 2_500L) {
-              try { socket.send(packet) } catch (_: Throwable) {}
+              try { socket.send(packet); log("send", "n", sends + 1) } catch (e: Throwable) { log("send", "err", e.javaClass.simpleName) }
               ++sends
             }
             val reply = DatagramPacket(buf, buf.size)
             try {
               socket.receive(reply)
+              ++received
             } catch (_: Throwable) {
               continue
             }
             val text = String(reply.data, 0, reply.length, Charsets.ISO_8859_1)
             if (!text.contains("200 OK")) continue
             val location = Regex("(?im)^LOCATION\\s*:\\s*(\\S+)").find(text)?.groupValues?.getOrNull(1) ?: continue
+            ++hits
             registerDevice(location.trim(), generation)
           }
         } finally {
           try { socket.close() } catch (_: Throwable) {}
           try { multicastLock?.let { it.javaClass.getMethod("release").invoke(it) } } catch (_: Throwable) {}
+          log("scan-window", "received", received, "locations", hits, "sent", sends)
         }
       } catch (_: Throwable) {
       } finally {
@@ -216,6 +250,7 @@ object DlnaCastBridge {
       if (xml == null) {
         // 有应答但描述 XML 拉取失败（设备离线/慢响应）：透出 device-error 供前端与日志定位。
         emit(JSONObject().put("type", "device-error").put("id", key).put("hash", key.hashCode()))
+        log("desc", "id", hash8(key), "state", "fail")
         return@execute
       }
       if (generation != scanGeneration.get()) return@execute
@@ -234,6 +269,7 @@ object DlnaCastBridge {
         if (generation != scanGeneration.get()) return@execute
         devices[key] = JSONObject().put("name", name.take(80)).put("controlUrl", controlUrl)
       }
+      log("dev", "id", hash8(key), "ok", 1)
       emit(detail)
     }
   }
@@ -317,11 +353,13 @@ object DlnaCastBridge {
           "<InstanceID>0</InstanceID><CurrentURI>" + escapeXml(proxiedUrl) + "</CurrentURI>" +
             "<CurrentURIMetadata>" + didl + "</CurrentURIMetadata>")
         soap(session.controlUrl, "Play", "<InstanceID>0</InstanceID><Speed>1</Speed>")
-      } catch (_: Throwable) {
+      } catch (e: Throwable) {
         error = "cast-failed"
+        log("cast-soap", "err", e.javaClass.simpleName)
       }
       if (!session.alive.get()) return@execute
       val ok = error == null
+      log("cast", "sid", sessionId, "ok", if (ok) 1 else 0)
       emit(JSONObject().put("type", "cast-result").put("sessionId", sessionId).put("ok", ok)
         .put("deviceName", session.deviceName).let { if (error != null) it.put("error", error) else it })
       if (ok) pollLoop(session) else {
@@ -545,6 +583,7 @@ object DlnaCastBridge {
     proxyServer = server
     proxyToken = token
     proxyBase = "http://$ip:${server.localPort}/$token"
+    log("proxy", "start", server.localPort)
     val thread = Thread({ acceptLoop(server, token) }, "hghubx-dlna-proxy")
     thread.isDaemon = true
     proxyThread = thread
@@ -760,13 +799,15 @@ object DlnaCastBridge {
     val code = conn.responseCode
     if (code !in 200..299) {
       conn.disconnect()
+      log("desc-http", "code", code)
       null
     } else {
       val text = conn.inputStream.use { String(readLimited(it, maxBytes), Charsets.UTF_8) }
       conn.disconnect()
       text
     }
-  } catch (_: Throwable) {
+  } catch (e: Throwable) {
+    log("desc-http", "err", e.javaClass.simpleName)
     null
   }
 

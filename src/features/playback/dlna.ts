@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { logLine } from "../../shared/api/api";
 import type { PlayHeaders } from "../../shared/api/types";
 
 /**
@@ -81,7 +82,10 @@ function bindEvents() {
   window.addEventListener("hg:dlna", (event) => {
     const detail = (event as CustomEvent).detail as Record<string, unknown> | undefined;
     const type = detail?.type;
-    if (type === "device") {
+    if (type === "log") {
+      const msg = String(detail?.msg ?? "");
+      if (msg.startsWith("[dlna] ")) void logLine(msg.slice(0, 480));
+    } else if (type === "device") {
       const id = String(detail?.id ?? "");
       const name = String(detail?.name ?? "DLNA");
       if (!id || deviceIds.has(id)) return;
