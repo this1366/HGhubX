@@ -140,6 +140,7 @@ export type LanSourceOrgEntry = {
   group?: string | null;
   note?: string | null;
   pinned?: boolean;
+  archived?: boolean;
 };
 
 export type LanSyncContentPrefs = {

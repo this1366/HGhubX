@@ -323,18 +323,21 @@ function normalizeOrgEntry(entry: LanSourceOrgEntry | null | undefined): LanSour
   const group = normalizeOrgGroup(entry.group);
   const note = normalizeOrgNote(entry.note);
   const pinned = entry.pinned === true;
-  if (!alias && !group && !note && !pinned) return null;
+  const archived = entry.archived === true;
+  if (!alias && !group && !note && !pinned && !archived) return null;
   return {
     ...(alias ? { alias } : {}),
     ...(group ? { group } : {}),
     ...(note ? { note } : {}),
     ...(pinned ? { pinned: true } : {}),
+    ...(archived ? { archived: true } : {}),
   };
 }
 
 /**
- * Non-destructive merge of source organization metadata (`alias` / `group` / `note` / `pinned`) per `sourceId`.
- * Local non-empty `alias`/`group`/`note` wins; incoming fills missing fields; `pinned` uses logical OR.
+ * Non-destructive merge of source organization metadata (`alias` / `group` / `note` / `pinned` / `archived`)
+ * per `sourceId`. Local non-empty `alias`/`group`/`note` wins; incoming fills missing fields; `pinned` and
+ * `archived` use logical OR (与本地存储一致：归档只表示「默认不在快切器与搜索中出现」，不改动源本身)。
  * When `installedSourceIds` is provided, incoming entries for uninstalled sources are ignored.
  */
 export function mergeSourceOrganization(
@@ -368,13 +371,15 @@ export function mergeSourceOrganization(
     const group = cur.group || inc.group || undefined;
     const note = cur.note || inc.note || undefined;
     const pinned = cur.pinned === true || inc.pinned === true;
+    const archived = cur.archived === true || inc.archived === true;
     const merged: LanSourceOrgEntry = {
       ...(alias ? { alias } : {}),
       ...(group ? { group } : {}),
       ...(note ? { note } : {}),
       ...(pinned ? { pinned: true } : {}),
+      ...(archived ? { archived: true } : {}),
     };
-    if (merged.alias || merged.group || merged.note || merged.pinned) {
+    if (merged.alias || merged.group || merged.note || merged.pinned || merged.archived) {
       result[sid] = merged;
     }
   }
@@ -383,7 +388,7 @@ export function mergeSourceOrganization(
 }
 
 type StoredSourceOrgGroup = { id: string; name: string };
-type StoredSourceOrgEntry = { pinned: boolean; alias?: string; note: string; groupId: string | null };
+type StoredSourceOrgEntry = { pinned: boolean; archived?: boolean; alias?: string; note: string; groupId: string | null };
 type StoredSourceOrg = {
   version: 1;
   groups: StoredSourceOrgGroup[];
@@ -461,6 +466,8 @@ function readStoredSourceOrganization(): StoredSourceOrg | null {
       const alias = normalizeOrgAlias(entry.alias);
       entries[id] = {
         pinned: entry.pinned,
+        // 旧版存储没有该字段，缺省按未归档处理，不得因此判定整份存储损坏。
+        archived: entry.archived === true,
         ...(alias ? { alias } : {}),
         note: entry.note,
         groupId: entry.groupId,
@@ -492,6 +499,7 @@ export function exportSourceOrganizationMap(
       group,
       note: entry.note,
       pinned: entry.pinned,
+      archived: entry.archived === true,
     });
     if (norm) out[sid] = norm;
   }
@@ -519,6 +527,7 @@ export function applyIncomingSourceOrganization(
       group,
       note: entry.note,
       pinned: entry.pinned,
+      archived: entry.archived === true,
     });
     if (norm) localMap[sid] = norm;
   }
@@ -547,9 +556,11 @@ export function applyIncomingSourceOrganization(
     const alias = normalizeOrgAlias(entry.alias);
     const note = entry.note ?? "";
     const pinned = entry.pinned === true;
-    if (pinned || alias || note || groupId !== null) {
+    const archived = entry.archived === true;
+    if (pinned || archived || alias || note || groupId !== null) {
       nextEntries[sid] = {
         pinned,
+        archived,
         ...(alias ? { alias } : {}),
         note,
         groupId,
