@@ -24,7 +24,7 @@ import { Avatar, ConfirmDialog, Empty, Img, Modal, PosterGridSkeleton, Sheet } f
 import { ActiveSourcePill } from "../../shared/ui/ActiveSourcePill";
 import { LocalSearchInput } from "../../shared/ui/LocalSearchInput";
 import { ScrollEdgeButtons } from "../../shared/ui/ScrollEdgeButtons";
-import { MediaCard, VirtualMediaGrid } from "../../shared/ui/cards";
+import { MediaCard, VirtualMediaGrid, armMediaLongPressSuppression, isMediaLongPressSuppressed } from "../../shared/ui/cards";
 import { logPullRefresh } from "../../shared/diagnostics/coverDiagnostics";
 import type { CornerBadge } from "../../shared/ui/cards";
 import { computeGlobalLibrary, type GlobalEntry } from "./globalLibrary";
@@ -35,6 +35,9 @@ const PROFILE_PENDING_TAB_KEY = "***";
 const setProfilePendingTab = (v: "fav" | "history") => { try { sessionStorage.setItem(PROFILE_PENDING_TAB_KEY, v); } catch { /* ignore */ } };
 const clearProfilePendingTab = () => { try { sessionStorage.removeItem(PROFILE_PENDING_TAB_KEY); } catch { /* ignore */ } };
 const SUPPRESS_OPEN_AFTER_SELECTION_MS = 400;
+/* 长按进入多选后拦截止手穿透 click 的窗口：Android WebView 的长按顺序是
+   contextmenu -> pointercancel -> 松手合成 click，落到相邻卡片时也要拦得住。 */
+const SUPPRESS_OPEN_AFTER_LONG_PRESS_MS = 900;
 const consumeProfilePendingTab = (): "fav" | "history" | null => {
   try {
     const v = sessionStorage.getItem(PROFILE_PENDING_TAB_KEY);
@@ -1606,9 +1609,10 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     setSelectedIds(current => current.includes(key) ? current.filter(item => item !== key) : [...current, key]);
   }, []);
   const beginSelection = useCallback((key: string) => {
-    // 长按进入多选的瞬间给穿透的松手 click 一个父级兜底窗口：卡片被虚拟列表换实例重挂载时，
-    // 组件内的抑制标记会丢，这里保证仍然停在多选态、不会跳转播放页。
-    suppressOpenUntilRef.current = Date.now() + SUPPRESS_OPEN_AFTER_SELECTION_MS;
+    // 长按进入多选的瞬间置位两道抑制：卡片内的消费标记会随实例重挂载丢失，这里在页面侧再记
+    // 一份父级窗口，并武装卡片组件的共享短窗，保证停在多选态、不跳转播放页。
+    armMediaLongPressSuppression();
+    suppressOpenUntilRef.current = Date.now() + SUPPRESS_OPEN_AFTER_LONG_PRESS_MS;
     setSelectedIds(current => current.includes(key) ? current : [...current, key]);
   }, []);
   const cardActionsRef = useRef({
@@ -2304,7 +2308,14 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
           </div>
         </div>}
 
-        <div data-favorite-refresh-region className="mt-3 flex-1" aria-busy={loading || syncingFavorites}>
+        <div data-favorite-refresh-region className="mt-3 flex-1" aria-busy={loading || syncingFavorites}
+          onClickCapture={event => {
+            // 最外层兜底：长按后落在此区域内的穿透 click（含多选条插入使卡片换位后落到相邻卡片的那次）
+            // 在捕获阶段直接吞掉，既不跳转播放页，也不会把刚选中的条目又被这次 click 取消。
+            if (!isMediaLongPressSuppressed()) return;
+            event.preventDefault();
+            event.stopPropagation();
+          }}>
           {tab === "offline" ? (
             <OfflinePanel />
           ) : favoriteSyncFailed ? (

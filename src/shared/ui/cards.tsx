@@ -16,15 +16,27 @@ const NEW_BADGE_WINDOW_SECONDS = 72 * 3600;
 const NEW_BADGE_CLOCK_SKEW_SECONDS = 600;
 
 /**
- * 长按手势进入多选/菜单后，松手穿透的那次 click 必须被消费掉，否则会和「进入多选」同时
- * 打开播放页。松手 click 与 pointerup 的任务派发次序在不同 WebView 上并不保证，所以抑制
- * 既记在组件实例上，也记一个短时间窗：卡片被虚拟列表换实例重挂载时时间窗仍然有效。
+ * 长按手势进入多选/菜单后，紧随的松手 click 必须被消费掉，否则会同时打开播放页。
+ * 该抑制同时记在两处：组件实例上的消费标记，以及下面的短时窗——短窗跨卡片实例生效，
+ * 覆盖两类真实设备行为：进入多选会让粘性工具条插入、卡片在触点下换位，松手 click 可能落到
+ * 另一张卡片；Android WebView 长按还会先派 contextmenu 再派 pointercancel，最后才合成 click。
+ * 调用方（页面容器）可用同一对 API 在最外层再做一道 capture 阶段拦截。
  */
-const LONG_PRESS_CLICK_SUPPRESS_MS = 600;
-let longPressSuppressUntil = 0;
-const markLongPressSuppressed = (durationMs: number) => { longPressSuppressUntil = Date.now() + durationMs; };
-const isSuppressedByLongPress = () => Date.now() < longPressSuppressUntil;
-const clearLongPressSuppression = () => { longPressSuppressUntil = 0; };
+const MEDIA_LONG_PRESS_SUPPRESS_MS = 900;
+let mediaLongPressUntil = 0;
+
+/** 武装一次长按抑制窗；下一次指针按下或到期自动失效，不会吞掉后续正常单击。 */
+export function armMediaLongPressSuppression(durationMs = MEDIA_LONG_PRESS_SUPPRESS_MS): void {
+  mediaLongPressUntil = Date.now() + durationMs;
+}
+
+export function isMediaLongPressSuppressed(): boolean {
+  return Date.now() < mediaLongPressUntil;
+}
+
+export function clearMediaLongPressSuppression(): void {
+  mediaLongPressUntil = 0;
+}
 
 export type CornerBadge = { label: string; tone: "original" | "hot" | "new" | "update" };
 
@@ -71,6 +83,7 @@ export const MediaCard = memo(function MediaCard({ title, cover, coverFallbacks,
   const pressTimer = useRef<number | undefined>(undefined);
   const pressStart = useRef<{ x: number; y: number } | null>(null);
   const suppressClick = useRef(false);
+  const longPressFired = useRef(false);
   const suppressExpiry = useRef<number | undefined>(undefined);
   const clearPress = () => {
     window.clearTimeout(pressTimer.current);
@@ -83,13 +96,20 @@ export const MediaCard = memo(function MediaCard({ title, cover, coverFallbacks,
   };
   const resetLongPressSuppression = () => {
     suppressClick.current = false;
+    longPressFired.current = false;
     clearSuppressExpiry();
-    clearLongPressSuppression();
+    clearMediaLongPressSuppression();
   };
+  /* 手势被打断时只在「长按还没触发」的前提下解除抑制：Android WebView 的长按会由系统接管，
+     顺序是 contextmenu -> pointercancel -> 松手后合成 click，若在 pointercancel 上清标记，
+     紧随的 click 就会跳进播放页。 */
+  const releaseUnlessFired = () => { if (!longPressFired.current) resetLongPressSuppression(); };
   useEffect(() => () => { clearPress(); clearSuppressExpiry(); }, []);
   const consumeLongPressClick = (event?: ReactMouseEvent<HTMLButtonElement>) => {
-    if (!suppressClick.current && !isSuppressedByLongPress()) return false;
-    resetLongPressSuppression();
+    if (!suppressClick.current && !isMediaLongPressSuppressed()) return false;
+    suppressClick.current = false;
+    longPressFired.current = false;
+    clearSuppressExpiry();
     event?.preventDefault();
     event?.stopPropagation();
     return true;
@@ -100,14 +120,20 @@ export const MediaCard = memo(function MediaCard({ title, cover, coverFallbacks,
     else onOpen?.();
   };
   const hasLongPress = Boolean(onLongPress || (onLongPressId && itemId !== undefined));
-  const triggerLongPress = (holdClickSuppression: boolean) => {
+  const triggerLongPress = () => {
+    // 同一次手势里计时器与 contextmenu 可能都到，只放行第一次，避免重复进入多选。
+    if (longPressFired.current) return;
     clearPress();
+    longPressFired.current = true;
     suppressClick.current = true;
-    markLongPressSuppressed(holdClickSuppression ? LONG_PRESS_CLICK_SUPPRESS_MS : 0);
     clearSuppressExpiry();
-    // 触达型长按：抑制活到 click 真正到达（或时间窗到期），不在 pointerup 上提前解除。
-    if (holdClickSuppression) suppressExpiry.current = window.setTimeout(resetLongPressSuppression, LONG_PRESS_CLICK_SUPPRESS_MS);
-    else window.setTimeout(resetLongPressSuppression, 0);
+    // 不在 pointerup 上提前解除：抑制活到 click 真正到达并被消费，或时间窗到期。
+    armMediaLongPressSuppression();
+    suppressExpiry.current = window.setTimeout(() => {
+      suppressExpiry.current = undefined;
+      suppressClick.current = false;
+      longPressFired.current = false;
+    }, MEDIA_LONG_PRESS_SUPPRESS_MS);
     if (onLongPressId && itemId !== undefined) onLongPressId(itemId);
     else onLongPress?.();
   };
@@ -118,20 +144,20 @@ export const MediaCard = memo(function MediaCard({ title, cover, coverFallbacks,
       resetLongPressSuppression();
       clearPress();
       pressStart.current = { x: event.clientX, y: event.clientY };
-      pressTimer.current = window.setTimeout(() => triggerLongPress(true), 550);
+      pressTimer.current = window.setTimeout(triggerLongPress, 550);
     },
     onPointerMove: event => {
       const start = pressStart.current;
       if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) {
         clearPress();
-        resetLongPressSuppression();
+        releaseUnlessFired();
       }
     },
     onPointerUp: () => clearPress(),
-    onPointerCancel: () => { clearPress(); resetLongPressSuppression(); },
+    onPointerCancel: () => { clearPress(); releaseUnlessFired(); },
     onContextMenu: event => {
       event.preventDefault();
-      if (!suppressClick.current) triggerLongPress(false);
+      triggerLongPress();
     },
     onDragStart: event => event.preventDefault(),
   } : {};
