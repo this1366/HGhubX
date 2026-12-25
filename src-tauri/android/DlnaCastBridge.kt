@@ -928,7 +928,20 @@ object DlnaCastBridge {
 
   private fun buildProxyUrl(target: String): String? = synchronized(proxyLock) {
     if (proxyServer?.isClosed != false || proxyToken.isEmpty()) null
-    else proxyBase + "/u/" + java.net.URLEncoder.encode(target, "UTF-8")
+    else {
+      // 部分渲染器（Mebox 类）对无扩展名 URI 直接回 501 Action Failed，
+      // 在代理路径末尾补上与内容一致的扩展名。
+      val path = target.substringBefore('#').substringBefore('?').lowercase()
+      val ext = when {
+        path.endsWith(".m3u8") || path.endsWith(".m3u") -> ".m3u8"
+        path.endsWith(".mp4") || path.endsWith(".m4v") -> ".mp4"
+        path.endsWith(".mkv") -> ".mkv"
+        path.endsWith(".ts") -> ".ts"
+        path.endsWith(".flv") -> ".flv"
+        else -> ".mp4"
+      }
+      proxyBase + "/u/" + java.net.URLEncoder.encode(target, "UTF-8") + ext
+    }
   }
 
   private fun acceptLoop(server: ServerSocket, token: String) {
@@ -970,6 +983,7 @@ object DlnaCastBridge {
           return
         }
         val encoded = path.substring(expectedPrefix.length).substringBefore("?")
+          .replace(Regex("\\.(?:m3u8|m3u|mp4|m4v|mkv|ts|flv)$", RegexOption.IGNORE_CASE), "")
         val target = try {
           java.net.URLDecoder.decode(encoded, "UTF-8")
         } catch (_: Throwable) {
