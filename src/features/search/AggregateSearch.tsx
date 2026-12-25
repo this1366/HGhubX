@@ -14,24 +14,34 @@ import { ISearch } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import type { SearchMode } from "../../shared/storage/storage";
 
-/** 并发上限：同时最多向这么多个源发起聚合搜索，其余排队（保护 QuickJS 池与上游，避免手机端并发拖卡）。 */
-const AGGREGATE_CONCURRENCY = 4;
+/** 并发上限：有界并发池同时最多向这么多个源发起聚合搜索，其余排队（保护 QuickJS 池与上游）。 */
+const AGGREGATE_CONCURRENCY = 8;
 /** 每个源首屏取几条（聚合首屏，宁少而快）。 */
 const PER_SOURCE_SIZE = 8;
-/** 输入防抖：停止输入这么久后才扇出跨源搜索（500ms）。 */
-const AGGREGATE_DEBOUNCE_MS = 500;
-/** 单源超时：超过即判定该源失败并继续渲染其它源，晚到的结果丢弃。 */
-const AGGREGATE_SOURCE_TIMEOUT_MS = 9000;
+/** 输入防抖：停止输入这么久后才扇出跨源搜索。 */
+const AGGREGATE_DEBOUNCE_MS = 400;
+/** 单源硬超时：超过即中止该请求并判定失败，不自动重试；晚到结果丢弃。 */
+const AGGREGATE_SOURCE_TIMEOUT_MS = 5000;
+/** 软上限：单次最多自动搜索这么多有效源，其余留给「继续搜索剩余源」。 */
+const AGGREGATE_SOFT_SOURCE_LIMIT = 40;
+/** 软上限：聚合条目达到该数即自动暂停，避免整屏无谓扇出。 */
+const AGGREGATE_SOFT_ITEM_LIMIT = 200;
 /** 聚合快照最多保留几组访问（LRU 淘汰只限内存占用，不作为失效条件）。 */
 const AGGREGATE_SNAPSHOT_LIMIT = 6;
 
-/** 带超时的请求：超时抛错，由调用方标记该源失败。底层请求的晚到结果由 settled 守卫丢弃。 */
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+/**
+ * 带硬超时与中止的请求：超时或 `signal` 中止即抛错，由调用方判定该源失败，绝不自动重试。
+ * 底层为 Tauri IPC，无宿主级取消通道，故中止后晚到的响应一律由 settled 守卫丢弃。
+ */
+function withTimeout<T>(promise: Promise<T>, ms: number, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = window.setTimeout(() => reject(new Error("timeout")), ms);
+    if (signal.aborted) { reject(new Error("aborted")); return; }
+    const onAbort = () => { window.clearTimeout(timer); reject(new Error("aborted")); };
+    const timer = window.setTimeout(() => { signal.removeEventListener("abort", onAbort); reject(new Error("timeout")); }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
     promise.then(
-      value => { window.clearTimeout(timer); resolve(value); },
-      err => { window.clearTimeout(timer); reject(err); },
+      value => { window.clearTimeout(timer); signal.removeEventListener("abort", onAbort); resolve(value); },
+      err => { window.clearTimeout(timer); signal.removeEventListener("abort", onAbort); reject(err); },
     );
   });
 }
@@ -58,6 +68,8 @@ type AggregateSnapshot = {
   items: Aggregated[];
   statuses: SourceStatus[];
   scrollTop: number;
+  /** 中止（停止按钮 / 进播放器 / 退后台 / 命中软上限）后为真：返回时只回填不自动续跑。 */
+  paused: boolean;
 };
 
 const aggregateSnapshots = new Map<string, AggregateSnapshot>();
@@ -127,9 +139,13 @@ export function useAggregateSearch(
   const [items, setItems] = useState<Aggregated[]>([]);
   const [statuses, setStatuses] = useState<SourceStatus[]>([]);
   const [running, setRunning] = useState(false);
+  // 已停止（手动停止 / 进播放页 / 退后台 / 命中软上限）：保留结果，等显式继续。
+  const [paused, setPaused] = useState(false);
   // 用户主动刷新的计数：仅它 + 关键词 / 范围变化会触发重跑。
   const [runNonce, setRunNonce] = useState(0);
   const seqRef = useRef(0);
+  const controllerRef = useRef<AbortController | null>(null);
+  const pausedRef = useRef(false);
   const mergedRef = useRef(new Map<string, Aggregated>());
   const orderRef = useRef<string[]>([]);
   const statusesRef = useRef<SourceStatus[]>([]);
@@ -175,28 +191,47 @@ export function useAggregateSearch(
     const next = liveItems();
     setItems(next);
     setStatuses([...statusesRef.current]);
+    setPaused(pausedRef.current);
     writeAggregateSnapshot(keyRef.current ?? "", {
       items: next,
       statuses: [...statusesRef.current],
       scrollTop: scrollRefHolder.current?.current?.scrollTop ?? 0,
+      paused: pausedRef.current,
     });
   }, [liveItems]);
 
+  /** 中止在途请求：保留已得结果与进度，晚到响应由 settled / seq 守卫丢弃，不自动重试。 */
+  const abortLive = useCallback(() => {
+    seqRef.current++;
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    inFlightRef.current = new Set();
+  }, []);
+
   const resetLive = useCallback(() => {
+    abortLive();
     mergedRef.current = new Map();
     orderRef.current = [];
     statusesRef.current = [];
     settledRef.current = new Set();
-    inFlightRef.current = new Set();
+    pausedRef.current = false;
     setItems([]);
     setStatuses([]);
     setRunning(false);
-  }, []);
+    setPaused(false);
+  }, [abortLive]);
 
   /** 扇出到尚未落地的源；已 settled 或仍在途的源不会被重复请求。 */
   const runFanOut = useCallback((sources: InstalledSourceSummary[], q: string, key: string) => {
+    // 软上限（源数）：单轮最多自动搜索 AGGREGATE_SOFT_SOURCE_LIMIT 个源，其余留待显式继续。
+    const batch = sources.slice(0, AGGREGATE_SOFT_SOURCE_LIMIT);
+    if (!batch.length) return;
+    abortLive();
+    const controller = new AbortController();
+    controllerRef.current = controller;
     const seq = ++seqRef.current;
-    const queue = [...sources];
+    pausedRef.current = false;
+    const queue = [...batch];
     const ingest = (sourceId: string, sourceName: string, cards: AggregateVideoCard[], unsupported: boolean, failed: boolean) => {
       inFlightRef.current.delete(sourceId);
       if (seq !== seqRef.current || keyRef.current !== key || settledRef.current.has(sourceId)) return;
@@ -217,7 +252,15 @@ export function useAggregateSearch(
           }
         }
       }
-      setRunning(statusesRef.current.some((s) => s.state === "pending"));
+      // 软上限（条目数）：达到即清空待办、中止在途请求并转入「已停止」态。
+      if (orderRef.current.length >= AGGREGATE_SOFT_ITEM_LIMIT) {
+        queue.length = 0;
+        pausedRef.current = true;
+        abortLive();
+        setRunning(false);
+      } else {
+        setRunning(inFlightRef.current.size > 0 || statusesRef.current.some((s) => s.state === "pending"));
+      }
       publish();
     };
 
@@ -230,34 +273,47 @@ export function useAggregateSearch(
           const res = await withTimeout(
             api.aggregateSearchSource(src.id, q, 1, PER_SOURCE_SIZE),
             AGGREGATE_SOURCE_TIMEOUT_MS,
+            controller.signal,
           );
           ingest(src.id, src.name, Array.isArray(res.items) ? res.items : [], !!res.unsupported, false);
         } catch {
-          // 超时或报错：判定该源失败，不阻塞其它源流式渲染。
-          ingest(src.id, src.name, [], false, true);
+          if (controller.signal.aborted) {
+            // 主动中止：该源回到未搜索态，等用户「继续搜索剩余源」，不自动重试。
+            inFlightRef.current.delete(src.id);
+            return;
+          }
+          // 硬超时或报错：判定该源失败并继续其它源，绝不自动重试。
+          if (seq === seqRef.current && keyRef.current === key) ingest(src.id, src.name, [], false, true);
         }
       }
     };
     void Promise.all(
-      Array.from({ length: Math.min(AGGREGATE_CONCURRENCY, queue.length) }, () => worker()),
+      Array.from({ length: Math.min(AGGREGATE_CONCURRENCY, batch.length) }, () => worker()),
     ).finally(() => {
       if (seq !== seqRef.current || keyRef.current !== key) return;
-      setRunning(statusesRef.current.some((s) => s.state === "pending"));
+      setRunning(!pausedRef.current && (inFlightRef.current.size > 0 || statusesRef.current.some((s) => s.state === "pending")));
     });
-  }, [publish]);
+  }, [abortLive, publish]);
 
   // 关键词 / 可见性 / 源集合变化：命中快照先回填，否则按新 Key 重新扇出。
   useEffect(() => {
     const q = debounced;
     const key = snapshotKey;
     if (!q || !key || searchSources.length === 0) {
-      seqRef.current++;
       cursorRef.current = null;
       resetLive();
       return;
     }
-    // 被覆盖时只停止发起新的单源请求，保留已返回结果与进度。
-    if (!active) return;
+    if (!active) {
+      // 进播放页 / 被覆盖：立刻中止未完成请求并保留结果与进度快照，返回时只回填不自动续跑。
+      if (cursorRef.current === key && inFlightRef.current.size > 0) {
+        abortLive();
+        pausedRef.current = true;
+        setRunning(false);
+        publish();
+      }
+      return;
+    }
     if (cursorRef.current !== key) {
       cursorRef.current = key;
       const snapshot = readAggregateSnapshot(key);
@@ -272,10 +328,15 @@ export function useAggregateSearch(
         statusesRef.current = snapshot.statuses.map((s) => ({ ...s }));
         settledRef.current = new Set(snapshot.statuses.filter((s) => s.state !== "pending").map((s) => s.id));
         inFlightRef.current = new Set();
+        pausedRef.current = snapshot.paused !== false;
         setItems([...snapshot.items]);
         setStatuses([...statusesRef.current]);
+        setRunning(false);
+        setPaused(pausedRef.current);
         const scroller = scrollRefHolder.current?.current;
         if (scroller && snapshot.scrollTop > 0) scroller.scrollTop = snapshot.scrollTop;
+        // 快照一律带「已停止」标记：返回时只回填，剩余源由「继续搜索剩余源」显式触发。
+        return;
       } else {
         // Key 变化（关键词、分组 / 源集合变化，或用户主动刷新）：按新范围重开。
         invalidateAggregateSnapshot(key);
@@ -283,7 +344,8 @@ export function useAggregateSearch(
         statusesRef.current = searchSources.map((s) => ({ id: s.id, name: s.name, state: "pending", count: 0 }));
       }
     }
-    // 只补跑既未落地也未在途的源：返回时不重跑逐源请求；仍有在途请求时保持「进行中」态。
+    if (pausedRef.current) { setRunning(false); return; }
+    // 只补跑既未落地的源：返回时不重跑逐源请求；仍有在途请求时保持「进行中」态。
     const todo = searchSources.filter((s) => !settledRef.current.has(s.id) && !inFlightRef.current.has(s.id));
     if (!todo.length) {
       setRunning(inFlightRef.current.size > 0 || statusesRef.current.some((s) => s.state === "pending"));
@@ -292,16 +354,31 @@ export function useAggregateSearch(
     setRunning(true);
     runFanOut(todo, q, key);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debounced, active, searchSources, snapshotKey, runNonce, resetLive, runFanOut]);
+  }, [debounced, active, searchSources, snapshotKey, runNonce, resetLive, runFanOut, abortLive, publish]);
 
   // 卸载（含切源重挂载、离开搜索页）时把当前结果与进度写入快照，供返回时回填。
   useEffect(() => () => {
+    abortLive();
     writeAggregateSnapshot(keyRef.current ?? "", {
       items: liveItems(),
       statuses: [...statusesRef.current],
       scrollTop: scrollRefHolder.current?.current?.scrollTop ?? 0,
+      paused: true,
     });
-  }, [liveItems]);
+  }, [abortLive, liveItems]);
+
+  // 退后台：立刻中止未完成请求并保留已得结果，回到前台不自动续跑。
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState !== "hidden" || inFlightRef.current.size === 0) return;
+      abortLive();
+      pausedRef.current = true;
+      setRunning(false);
+      publish();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [abortLive, publish]);
 
   /** 用户主动刷新：失效当前 Key 的快照并重跑逐源。 */
   const refresh = useCallback(() => {
@@ -313,9 +390,37 @@ export function useAggregateSearch(
     setRunNonce((n) => n + 1);
   }, [resetLive]);
 
+  /** 停止：中止在途请求，保留已搜到的结果与进度。 */
+  const stop = useCallback(() => {
+    if (pausedRef.current && inFlightRef.current.size === 0) return;
+    abortLive();
+    pausedRef.current = true;
+    setPaused(true);
+    setRunning(false);
+    publish();
+  }, [abortLive, publish]);
+
+  /** 继续搜索剩余源：从未落地的源接着跑，已完成的源不重发。 */
+  const continueRemaining = useCallback(() => {
+    const q = debounced;
+    const key = keyRef.current;
+    if (!q || !key) return;
+    pausedRef.current = false;
+    setPaused(false);
+    const todo = searchSources.filter((s) => !settledRef.current.has(s.id) && !inFlightRef.current.has(s.id));
+    if (!todo.length) return;
+    setRunning(true);
+    runFanOut(todo, q, key);
+  }, [debounced, runFanOut, searchSources]);
+
   const hasResults = items.length > 0;
   const failedCount = statuses.filter(s => s.state === "failed").length;
-  return { results: items, statuses, running, hasResults, failedCount, sourceCount: searchSources.length, refresh };
+  const remainingCount = statuses.filter(s => s.state === "pending").length;
+  return {
+    results: items, statuses, running, hasResults, failedCount,
+    sourceCount: searchSources.length, remainingCount, paused,
+    refresh, stop, continueRemaining,
+  };
 }
 
 /** 「全部源 / 分组」聚合搜索结果视图：增量渲染卡片，来源标签复用 subtitle，多源标角。 */
@@ -329,7 +434,7 @@ export function AggregateResults({ keyword, active, wide, sourceIds, scrollRef, 
   mode: SearchMode;
   groupId: string | null;
 }) {
-  const { results, statuses, running, hasResults, failedCount, sourceCount } = useAggregateSearch(keyword, active, sourceIds, scrollRef);
+  const { results, statuses, running, hasResults, failedCount, sourceCount, remainingCount, paused, stop, continueRemaining } = useAggregateSearch(keyword, active, sourceIds, scrollRef);
   const { push } = useNavigationActions();
   const { activeSource, refreshSourceState } = useSourceState();
   const switchingRef = useRef(false);
@@ -416,14 +521,28 @@ export function AggregateResults({ keyword, active, wide, sourceIds, scrollRef, 
       ) : (
         <Empty icon={<ISearch size={26} />} title={tr("aggregate.enterToSearchAllSources")} sub={tr("search.tryAnotherKeyword")} />
       )}
-      {keyword.trim() && doneCount > 0 && (failedCount > 0 || running) && (
-        <p role="status" className="text-[12px] text-mut mt-3 text-center">
-          {running
-            ? tr("aggregate.sourceProgress", doneCount, sourceCount)
-            : failedCount > 0
-              ? tr("aggregate.sourcesFailed", failedCount, sourceCount)
-              : null}
-        </p>
+      {keyword.trim() && (running || paused || failedCount > 0) && (
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-center">
+          <p role="status" className="text-[12px] text-mut">
+            {running
+              ? tr("aggregate.sourceProgress", doneCount, sourceCount)
+              : paused && remainingCount > 0
+                ? tr("aggregate.searchStoppedKeepingResults", remainingCount)
+                : failedCount > 0
+                  ? tr("aggregate.sourcesFailed", failedCount, sourceCount)
+                  : null}
+          </p>
+          {running && (
+            <Button onClick={stop} aria-label={tr("aggregate.stopSearch")} className="px-3 min-h-9 inline-flex items-center text-primary pressable">
+              {tr("aggregate.stopSearch")}
+            </Button>
+          )}
+          {paused && remainingCount > 0 && (
+            <Button onClick={continueRemaining} className="px-3 min-h-9 inline-flex items-center text-primary pressable">
+              {tr("aggregate.continueRemainingSources", remainingCount)}
+            </Button>
+          )}
+        </div>
       )}
       {switching && (
         <div className="fixed inset-0 z-[260] grid place-items-center bg-black/45">
