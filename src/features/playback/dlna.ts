@@ -270,6 +270,7 @@ export function sendCastCommand(op: "play" | "pause" | "seek" | "stop", position
     b.dlnaCommand(JSON.stringify(op === "seek" ? { sessionId: current.sessionId, op, positionMs: Math.max(0, Math.round(positionMs ?? 0)) } : { sessionId: current.sessionId, op }));
     if (op === "play") session = { ...current, state: "playing" };
     else if (op === "pause") session = { ...current, state: "paused" };
+    else if (op === "seek") session = { ...current, positionMs: Math.max(0, Math.round(positionMs ?? 0)) };
     else if (op === "stop") { userStoppedPending = true; session = null; }
     notify();
   } catch {

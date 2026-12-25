@@ -81,6 +81,7 @@ object DlnaCastBridge {
     var lastState: String = "",
     var positionMs: Long = 0L,
     var durationMs: Long = 0L,
+    @Volatile var lastSeekAt: Long = 0L,
   )
 
   fun attach(context: Context, dispatch: (String) -> Unit) {
@@ -436,15 +437,22 @@ object DlnaCastBridge {
    * 同步返回 {ok, sessionId}；SetAVTransportURI + Play 的结果经 {type:"cast-result"} 事件回传。
    */
   fun cast(json: String): String {
-    val obj = try { JSONObject(json) } catch (_: Throwable) { return JSONObject().put("ok", false).toString() }
-    val context = appContext ?: return JSONObject().put("ok", false).toString()
+    val obj = try { JSONObject(json) } catch (e: Throwable) {
+      log("dlna.cast.sync", "reason", "bad-json", *errOf(e)); return JSONObject().put("ok", false).toString()
+    }
+    val context = appContext ?: run {
+      log("dlna.cast.sync", "reason", "no-ctx"); return JSONObject().put("ok", false).toString()
+    }
     val deviceId = obj.optString("deviceId", "")
     val url = obj.optString("url", "").trim()
     if (deviceId.isEmpty() || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+      log("dlna.cast.sync", "reason", "bad-url", "dev", hash8(deviceId)); return JSONObject().put("ok", false).toString()
+    }
+    val device = synchronized(deviceLock) { devices[deviceId] } ?: run {
+      // 常见成因：新一轮 scan-started 已清空注册表（点按与扫描竞态），或该设备占位失败。
+      log("dlna.cast.sync", "reason", "no-device", "dev", hash8(deviceId), "known", devices.size)
       return JSONObject().put("ok", false).toString()
     }
-    val device = synchronized(deviceLock) { devices[deviceId] }
-      ?: return JSONObject().put("ok", false).toString()
     val headers = HashMap<String, String>()
     val rawHeaders = obj.optJSONObject("headers")
     if (rawHeaders != null) {
@@ -453,8 +461,12 @@ object DlnaCastBridge {
         if (value.isNotEmpty() && value.length <= 1024) headers[key] = value
       }
     }
-    val proxyBase = ensureProxy(context) ?: return JSONObject().put("ok", false).toString()
-    val proxiedUrl = buildProxyUrl(url) ?: return JSONObject().put("ok", false).toString()
+    val proxyBase = ensureProxy(context) ?: run {
+      log("dlna.cast.sync", "reason", "proxy-start-fail"); return JSONObject().put("ok", false).toString()
+    }
+    val proxiedUrl = buildProxyUrl(url) ?: run {
+      log("dlna.cast.sync", "reason", "proxy-url-fail"); return JSONObject().put("ok", false).toString()
+    }
     val sessionId = sessionSeq.incrementAndGet()
     val prefix = url.substringBefore('#').substringBefore('?').substringBeforeLast('/') + "/"
     if (headers.isNotEmpty()) {
@@ -489,6 +501,8 @@ object DlnaCastBridge {
         soap(session.controlUrl, "SetAVTransportURI",
           "<InstanceID>0</InstanceID><CurrentURI>" + escapeXml(proxiedUrl) + "</CurrentURI>" +
             "<CurrentURIMetadata>" + didl + "</CurrentURIMetadata>")
+        // 部分设备（Mebox 类）在 SetAVTransportURI 后立刻 Play 会回 701，需要短暂落位间隔。
+        TimeUnit.MILLISECONDS.sleep(400)
         soap(session.controlUrl, "Play", "<InstanceID>0</InstanceID><Speed>1</Speed>")
       } catch (e: Throwable) {
         error = "cast-failed"
@@ -524,12 +538,24 @@ object DlnaCastBridge {
       }
       "seek" -> {
         val positionMs = obj.optLong("positionMs", -1L)
-        if (positionMs >= 0) workers.execute {
-          runCatching {
-            soap(session.controlUrl, "Seek",
-              "<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>" + formatTime(positionMs) + "</Target>")
+        if (positionMs < 0) {
+          log("dlna.seek", "ok", 0, "reason", "bad-pos")
+        } else {
+          // 乐观更新：立即把进度推到目标并开启 4s 防回退窗，避免轮询旧位置把进度条拽回去。
+          session.positionMs = positionMs
+          session.lastSeekAt = System.currentTimeMillis()
+          emit(JSONObject().put("type", "status").put("sessionId", session.id)
+            .put("state", session.lastState).put("positionMs", positionMs).put("durationMs", session.durationMs))
+          workers.execute {
+            try {
+              soap(session.controlUrl, "Seek",
+                "<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>" + formatTime(positionMs) + "</Target>")
+              log("dlna.seek", "ok", 1, "targetMs", positionMs)
+            } catch (e: Throwable) {
+              log("dlna.seek", "ok", 0, *errOf(e))
+            }
+            refreshStatus(session)
           }
-          refreshStatus(session)
         }
       }
       "stop" -> workers.execute {
@@ -594,7 +620,7 @@ object DlnaCastBridge {
         ?: session.lastState
       val position = parseTimeMs(Regex("(?is)<CurrentPosition>([^<]+)</CurrentPosition>").find(body)?.groupValues?.getOrNull(1))
       val duration = parseTimeMs(Regex("(?is)<TrackDuration>([^<]+)</TrackDuration>").find(body)?.groupValues?.getOrNull(1))
-      if (position != null) session.positionMs = position
+      if (position != null && !inSeekGrace(session, position)) session.positionMs = position
       if (duration != null && duration > 0) session.durationMs = duration
       val changed = state != session.lastState
       session.lastState = state
@@ -624,7 +650,7 @@ object DlnaCastBridge {
     val state = Regex("(?is)<TransportState>([^<]+)</TransportState>").find(body)?.groupValues?.getOrNull(1)?.trim()
       ?: session.lastState
     val position = parseTimeMs(Regex("(?is)<CurrentPosition>([^<]+)</CurrentPosition>").find(body)?.groupValues?.getOrNull(1))
-    if (position != null) session.positionMs = position
+    if (position != null && !inSeekGrace(session, position)) session.positionMs = position
     session.lastState = state
     emit(JSONObject().put("type", "status").put("sessionId", session.id)
       .put("state", state).put("positionMs", session.positionMs).put("durationMs", session.durationMs))
@@ -656,8 +682,13 @@ object DlnaCastBridge {
     val stream = if (code in 200..299) conn.inputStream else conn.errorStream ?: conn.inputStream
     val body = stream?.use { readLimited(it, 64 * 1024) } ?: ByteArray(0)
     conn.disconnect()
-    if (code !in 200..299) throw java.io.IOException("soap-$code")
-    return String(body, Charsets.UTF_8)
+    val bodyText = String(body, Charsets.UTF_8)
+    if (code !in 200..299) {
+      val upnp = Regex("(?is)<errorCode>(\\d+)</errorCode>").find(bodyText)?.groupValues?.getOrNull(1)
+      val desc = Regex("(?is)<errorDescription>([^<]+)</errorDescription>").find(bodyText)?.groupValues?.getOrNull(1)?.trim()?.take(60)
+      throw java.io.IOException(("soap-$code upnp=" + (upnp ?: "?") + " " + (desc ?: "")).trim())
+    }
+    return bodyText
   }
 
   // ---------------------------------------------------------------- LAN 代理
@@ -1124,12 +1155,16 @@ object DlnaCastBridge {
     }
   }
 
+  /** Seek 宽限期：设备落位前的旧位置回报不得覆盖乐观位置（回退超过 15s 视为设备拒绝跳转）。 */
+  private fun inSeekGrace(session: Session, reportedMs: Long): Boolean =
+    System.currentTimeMillis() - session.lastSeekAt < 4_000L && reportedMs < session.positionMs - 15_000L
+
   private fun formatTime(ms: Long): String {
     val totalSeconds = ms / 1000
     val hours = totalSeconds / 3600
     val minutes = (totalSeconds % 3600) / 60
     val seconds = totalSeconds % 60
-    return "%d:%02d:%02d".format(hours, minutes, seconds)
+    return "%02d:%02d:%02d.%03d".format(hours, minutes, seconds, ms % 1000)
   }
 
   private fun parseTimeMs(raw: String?): Long? {
