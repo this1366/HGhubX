@@ -401,9 +401,18 @@ object DlnaCastBridge {
         drop("bad-control-url")
         return@execute
       }
+      // 先探测该设备 SCPD 声明的参数拼写再登记：脆弱固件（Mebox/ZTE）对错误拼写
+      // 回一次 501 后服务即失联，必须首发命中。探测失败保持标准小写。
+      var metaArg = "CurrentURIMetadata"
+      val scpd = findAvTransportScpdUrl(xml)
+      if (scpd != null) {
+        val detected = detectMetaArg(resolveUrl(key, scpd) ?: scpd)
+        if (detected != null) metaArg = detected
+      }
+      log("dlna.meta.arg", "loc", hash8(key), "arg", if (metaArg == "CurrentURIMetaData") "Data" else "data")
       synchronized(deviceLock) {
         if (generation != scanGeneration.get()) { devices.remove(key); return@execute }
-        devices[key] = JSONObject().put("name", name.take(80)).put("controlUrl", controlUrl)
+        devices[key] = JSONObject().put("name", name.take(80)).put("controlUrl", controlUrl).put("metaArg", metaArg)
       }
       log("dlna.parse_filter", "loc", hash8(key), "deviceType", deviceType, "kept", 1)
       emit(JSONObject().put("type", "device")
@@ -428,6 +437,27 @@ object DlnaCastBridge {
       }
     }
     return null
+  }
+
+  private fun findAvTransportScpdUrl(xml: String): String? {
+    val serviceRe = Regex("(?is)<service[^>]*>(.*?)</service>")
+    for (match in serviceRe.findAll(xml)) {
+      val block = match.groupValues[1]
+      if (block.contains("urn:schemas-upnp-org:service:AVTransport")) {
+        return Regex("(?is)<SCPDURL[^>]*>(.*?)</SCPDURL>").find(block)?.groupValues?.getOrNull(1)?.trim()
+      }
+    }
+    return null
+  }
+
+  /** 从服务 SCPD 读取 SetAVTransportURI 的 metadata 参数拼写（大写 D / 小写 d）。
+   *  中兴 INMPR03 等脆弱固件对错误拼写只给一次机会（501 后服务即失联），必须首发命中。 */
+  private fun detectMetaArg(scpdUrl: String): String? = try {
+    val xml = fetchText(scpdUrl, MAX_DEVICE_XML_BYTES)
+    if (xml == null) null
+    else Regex("(?is)<name>(CurrentURIMeta[Dd]ata)</name>").find(xml)?.groupValues?.getOrNull(1)
+  } catch (_: Throwable) {
+    null
   }
 
   // ---------------------------------------------------------------- 投屏会话
@@ -520,8 +550,10 @@ object DlnaCastBridge {
         // 国产设备（中兴 INMPR03 机顶盒、无线投屏器-570 等）的 SCPD 把参数名定义为
         // CurrentURIMetaData（大写 D），SOAP 参数区分大小写，严格固件对标准小写写法直接回
         // 501/400。实测两台设备 SCPD 均为大写 D，故每种元数据都先试标准拼写再试大写 D 拼写。
+        val deviceArg = try { device.optString("metaArg", "CurrentURIMetadata") } catch (_: Throwable) { "CurrentURIMetadata" }
+        val argOrder = if (deviceArg == "CurrentURIMetaData") listOf("CurrentURIMetaData", "CurrentURIMetadata") else listOf("CurrentURIMetadata", "CurrentURIMetaData")
         for ((name, meta) in variants) {
-          for (argName in listOf("CurrentURIMetadata", "CurrentURIMetaData")) {
+          for (argName in argOrder) {
             try {
               soap(session.controlUrl, "SetAVTransportURI",
                 "<InstanceID>0</InstanceID><CurrentURI>" + uriXml + "</CurrentURI>" +
@@ -649,6 +681,8 @@ object DlnaCastBridge {
   }
 
   private fun pollLoop(session: Session) {
+    var pollErrs = 0
+    var pollLogged = false
     while (session.alive.get() && sessions.containsKey(session.id)) {
       try {
         TimeUnit.MILLISECONDS.sleep(POLL_INTERVAL_MS)
@@ -658,7 +692,10 @@ object DlnaCastBridge {
       if (!session.alive.get() || !sessions.containsKey(session.id)) return
       val body = try {
         soapResult(session.controlUrl, "GetPositionInfo", "<InstanceID>0</InstanceID>")
-      } catch (_: Throwable) {
+      } catch (e: Throwable) {
+        // 轮询失败限频记录：前 3 次与此后每 20 次一条，避免刷屏又不至于静默。
+        if (pollErrs < 3 || pollErrs % 20 == 0) log("dlna.poll.err", "sid", session.id, "n", pollErrs, *errOf(e))
+        pollErrs++
         continue
       }
       val state = Regex("(?is)<TransportState>([^<]+)</TransportState>").find(body)?.groupValues?.getOrNull(1)?.trim()
@@ -670,6 +707,10 @@ object DlnaCastBridge {
       if (duration != null && duration > 0) session.durationMs = duration
       val changed = state != session.lastState
       session.lastState = state
+      if (!pollLogged && (position != null || state.isNotEmpty())) {
+        pollLogged = true
+        log("dlna.poll.ok", "sid", session.id, "state", state, "posMs", session.positionMs, "durMs", session.durationMs)
+      }
       if (changed || position != null) {
         emit(JSONObject().put("type", "status").put("sessionId", session.id)
           .put("state", state).put("positionMs", session.positionMs).put("durationMs", session.durationMs))
