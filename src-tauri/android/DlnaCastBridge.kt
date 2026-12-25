@@ -719,7 +719,8 @@ object DlnaCastBridge {
     } catch (e: java.net.ProtocolException) {
       // 廉价投屏器常回畸形状态行（HTTP/0.0 400/200），HttpURLConnection 直接抛异常。
       // 改用裸 socket 收发，只解析状态码与 body，绕开严格协议校验。
-      log("dlna.soap.raw", "action", action, "reason", "protocol-exception")
+      log("dlna.soap.raw", "action", action, "reason", "protocol-exception",
+        "errClass", e.javaClass.simpleName, "errMsg", (e.message ?: "").replace('\n', ' ').take(100))
       soapViaRawSocket(controlUrl, action, envelope)
     }
   }
@@ -743,11 +744,15 @@ object DlnaCastBridge {
       sock.soTimeout = SOAP_TIMEOUT_MS
       // 注意：输出流绝不能 use{}——关闭输出流会连带关闭 socket，
       // 导致随后 getInputStream 报 "Socket is closed"。只写不关，读完由外层 use 统一关闭。
+      log("dlna.soap.raw.send", "action", action, "path", path.take(64),
+        "headBytes", head.size, "bodyBytes", bytes.size, "host", host, "port", port)
       val out = sock.getOutputStream()
       out.write(head)
       out.write(bytes)
       out.flush()
       val raw = sock.getInputStream().use { String(readLimited(it, 64 * 1024), Charsets.ISO_8859_1) }
+      log("dlna.soap.raw.recv", "action", action, "bytes", raw.length,
+        "first", raw.lineSequence().firstOrNull()?.take(40) ?: "")
       val code = Regex("^HTTP/[\\d.]*\\s+(\\d{3})").find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
       val body = raw.substringAfter("\r\n\r\n", "")
       if (code !in 200..299) {
@@ -1232,22 +1237,37 @@ object DlnaCastBridge {
     else -> "Status"
   }
 
+  /**
+   * 解析 device description 内的相对 controlURL。
+   *
+   * 注意：国内设备的 controlURL 常写成 `_urn:schemas-upnp-org:service:AVTransport_control`
+   * 这种以 `_` 开头的形式，`_` 是合法 scheme 起始字符，Java 的 URI.resolve 会把它当成
+   * scheme 并抛 IllegalArgumentException（实测 570/Mebox 均如此）；早先的兜底拼接又会生成
+   * `//_urn...` 双斜杠路径，设备直接回 400。这里统一按 RFC 3986 语义手工拼接：
+   * 以 `/` 开头取绝对路径，否则相对 description 所在目录解析，并折叠多余斜杠。
+   */
   private fun resolveUrl(base: String, ref: String): String? = try {
+    val trimmed = ref.trim()
     when {
-      ref.startsWith("http://") || ref.startsWith("https://") -> ref
-      else -> URI(base).resolve(ref).toString()
+      trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
+      else -> {
+        val baseUri = URI(base)
+        val basePath = baseUri.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
+        val joined = if (trimmed.startsWith("/")) {
+          trimmed
+        } else {
+          val dir = basePath.substringBeforeLast('/', "")   // "/description.xml" -> ""
+          "$dir/$trimmed"
+        }
+        // 折叠重复斜杠（保留 scheme 后的 "//"）
+        val normalized = joined.replace(Regex("/{2,}"), "/")
+        val defaultPort = when (baseUri.scheme) { "http" -> 80; "https" -> 443; else -> -1 }
+        val portPart = if (baseUri.port > 0 && baseUri.port != defaultPort) ":" + baseUri.port else ""
+        "${baseUri.scheme}://${baseUri.host}$portPart$normalized"
+      }
     }
   } catch (_: Throwable) {
-    try {
-      val baseUri = URI(base)
-      val path = baseUri.path ?: "/"
-      val dir = path.substringBeforeLast('/', "")
-      val joined = if (ref.startsWith("/")) ref.drop(1) else "$dir/${ref.substringAfter("./", ref)}"
-      val defaultPort = when (baseUri.scheme) { "http" -> 80; "https" -> 443; else -> -1 }
-      "${baseUri.scheme}://${baseUri.host}${if (baseUri.port > 0 && baseUri.port != defaultPort) ":" + baseUri.port else ""}/$joined"
-    } catch (_: Throwable) {
-      null
-    }
+    null
   }
 
   private fun guessMime(url: String): String {
