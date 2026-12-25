@@ -513,6 +513,8 @@ object DlnaCastBridge {
           "minimal" to minimalDidl,
           "none" to "",
         )
+        // 个别设备（Mebox 类）连空 CurrentURIMetadata 参数都拒绝，最后试完全不带该参数。
+        val bareArgs = "<InstanceID>0</InstanceID><CurrentURI>" + uriXml + "</CurrentURI>"
         var lastErr: Throwable? = null
         var accepted = false
         for ((name, meta) in variants) {
@@ -526,6 +528,16 @@ object DlnaCastBridge {
           } catch (e: Throwable) {
             lastErr = e
             log("dlna.cast.uri", "sid", sessionId, "variant", name, "ok", 0, *errOf(e))
+          }
+        }
+        if (!accepted) {
+          try {
+            soap(session.controlUrl, "SetAVTransportURI", bareArgs)
+            log("dlna.cast.uri", "sid", sessionId, "variant", "bare", "ok", 1)
+            accepted = true
+          } catch (e: Throwable) {
+            lastErr = e
+            log("dlna.cast.uri", "sid", sessionId, "variant", "bare", "ok", 0, *errOf(e))
           }
         }
         if (!accepted) throw lastErr ?: java.io.IOException("set-uri-all-failed")
@@ -723,11 +735,12 @@ object DlnaCastBridge {
     return java.net.Socket().use { sock ->
       sock.connect(java.net.InetSocketAddress(host, port), SOAP_TIMEOUT_MS)
       sock.soTimeout = SOAP_TIMEOUT_MS
-      sock.getOutputStream().use { out ->
-        out.write(head)
-        out.write(bytes)
-        out.flush()
-      }
+      // 注意：输出流绝不能 use{}——关闭输出流会连带关闭 socket，
+      // 导致随后 getInputStream 报 "Socket is closed"。只写不关，读完由外层 use 统一关闭。
+      val out = sock.getOutputStream()
+      out.write(head)
+      out.write(bytes)
+      out.flush()
       val raw = sock.getInputStream().use { String(readLimited(it, 64 * 1024), Charsets.ISO_8859_1) }
       val code = Regex("^HTTP/[\\d.]*\\s+(\\d{3})").find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
       val body = raw.substringAfter("\r\n\r\n", "")
