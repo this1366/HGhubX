@@ -16,26 +16,32 @@ const NEW_BADGE_WINDOW_SECONDS = 72 * 3600;
 const NEW_BADGE_CLOCK_SKEW_SECONDS = 600;
 
 /**
- * 长按手势进入多选/菜单后，紧随的松手 click 必须被消费掉，否则会同时打开播放页。
- * 该抑制同时记在两处：组件实例上的消费标记，以及下面的短时窗——短窗跨卡片实例生效，
- * 覆盖两类真实设备行为：进入多选会让粘性工具条插入、卡片在触点下换位，松手 click 可能落到
- * 另一张卡片；Android WebView 长按还会先派 contextmenu 再派 pointercancel，最后才合成 click。
- * 调用方（页面容器）可用同一对 API 在最外层再做一道 capture 阶段拦截。
+ * 长按进入多选/菜单后，紧随的松手 click 必须被消费掉，否则会同时打开播放页。
+ * 这里用跨实例的「待消费」状态位，而不是时间窗：进入多选会让粘性工具条插入、卡片在触点下换位，
+ * 松手 click 可能落到另一张卡片；Android WebView 的长按还会先派 contextmenu、再派
+ * pointercancel，最后才合成 click。真实单击一律以 pointerdown 开头，下一次按下即复位该状态位，
+ * 因此既不需要猜时长，也不会吞掉后续正常点击。调用方可用同一组 API 在容器最外层再拦一道。
  */
-const MEDIA_LONG_PRESS_SUPPRESS_MS = 900;
-let mediaLongPressUntil = 0;
+let mediaLongPressClickPending = false;
 
-/** 武装一次长按抑制窗；下一次指针按下或到期自动失效，不会吞掉后续正常单击。 */
-export function armMediaLongPressSuppression(durationMs = MEDIA_LONG_PRESS_SUPPRESS_MS): void {
-  mediaLongPressUntil = Date.now() + durationMs;
-}
+/** 长按已触发：把这一次手势随后合成的 click 记为待消费。 */
+export function armMediaLongPressClick(): void { mediaLongPressClickPending = true; }
 
-export function isMediaLongPressSuppressed(): boolean {
-  return Date.now() < mediaLongPressUntil;
-}
+/** 新手势开始或已消费：复位待消费标记。 */
+export function clearMediaLongPressClick(): void { mediaLongPressClickPending = false; }
 
-export function clearMediaLongPressSuppression(): void {
-  mediaLongPressUntil = 0;
+export function hasMediaLongPressClick(): boolean { return mediaLongPressClickPending; }
+
+/**
+ * 命中待消费标记就吞掉这次 click（阻断默认与冒泡）。键盘激活产生的 click 其 detail 为 0，
+ * 不属于松手穿透，照常放行，保证回车与空格仍能正常打开条目。
+ */
+export function consumeMediaLongPressClick(event: { detail: number; preventDefault(): void; stopPropagation(): void }): boolean {
+  if (!mediaLongPressClickPending || event.detail === 0) return false;
+  mediaLongPressClickPending = false;
+  event.preventDefault();
+  event.stopPropagation();
+  return true;
 }
 
 export type CornerBadge = { label: string; tone: "original" | "hot" | "new" | "update" };
@@ -84,32 +90,27 @@ export const MediaCard = memo(function MediaCard({ title, cover, coverFallbacks,
   const pressStart = useRef<{ x: number; y: number } | null>(null);
   const suppressClick = useRef(false);
   const longPressFired = useRef(false);
-  const suppressExpiry = useRef<number | undefined>(undefined);
   const clearPress = () => {
     window.clearTimeout(pressTimer.current);
     pressTimer.current = undefined;
     pressStart.current = null;
   };
-  const clearSuppressExpiry = () => {
-    window.clearTimeout(suppressExpiry.current);
-    suppressExpiry.current = undefined;
-  };
   const resetLongPressSuppression = () => {
     suppressClick.current = false;
     longPressFired.current = false;
-    clearSuppressExpiry();
-    clearMediaLongPressSuppression();
+    clearMediaLongPressClick();
   };
   /* 手势被打断时只在「长按还没触发」的前提下解除抑制：Android WebView 的长按会由系统接管，
      顺序是 contextmenu -> pointercancel -> 松手后合成 click，若在 pointercancel 上清标记，
      紧随的 click 就会跳进播放页。 */
   const releaseUnlessFired = () => { if (!longPressFired.current) resetLongPressSuppression(); };
-  useEffect(() => () => { clearPress(); clearSuppressExpiry(); }, []);
+  useEffect(() => clearPress, []);
   const consumeLongPressClick = (event?: ReactMouseEvent<HTMLButtonElement>) => {
-    if (!suppressClick.current && !isMediaLongPressSuppressed()) return false;
-    suppressClick.current = false;
-    longPressFired.current = false;
-    clearSuppressExpiry();
+    if (suppressClick.current) {
+      resetLongPressSuppression();
+    } else if (!event || !consumeMediaLongPressClick(event)) {
+      return false;
+    }
     event?.preventDefault();
     event?.stopPropagation();
     return true;
@@ -126,14 +127,8 @@ export const MediaCard = memo(function MediaCard({ title, cover, coverFallbacks,
     clearPress();
     longPressFired.current = true;
     suppressClick.current = true;
-    clearSuppressExpiry();
-    // 不在 pointerup 上提前解除：抑制活到 click 真正到达并被消费，或时间窗到期。
-    armMediaLongPressSuppression();
-    suppressExpiry.current = window.setTimeout(() => {
-      suppressExpiry.current = undefined;
-      suppressClick.current = false;
-      longPressFired.current = false;
-    }, MEDIA_LONG_PRESS_SUPPRESS_MS);
+    // 不在 pointerup 上提前解除：抑制活到松手 click 真正到达并被消费。
+    armMediaLongPressClick();
     if (onLongPressId && itemId !== undefined) onLongPressId(itemId);
     else onLongPress?.();
   };

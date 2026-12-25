@@ -24,7 +24,7 @@ import { Avatar, ConfirmDialog, Empty, Img, Modal, PosterGridSkeleton, Sheet } f
 import { ActiveSourcePill } from "../../shared/ui/ActiveSourcePill";
 import { LocalSearchInput } from "../../shared/ui/LocalSearchInput";
 import { ScrollEdgeButtons } from "../../shared/ui/ScrollEdgeButtons";
-import { MediaCard, VirtualMediaGrid, armMediaLongPressSuppression, isMediaLongPressSuppressed } from "../../shared/ui/cards";
+import { MediaCard, VirtualMediaGrid, armMediaLongPressClick, consumeMediaLongPressClick, hasMediaLongPressClick } from "../../shared/ui/cards";
 import { logPullRefresh } from "../../shared/diagnostics/coverDiagnostics";
 import type { CornerBadge } from "../../shared/ui/cards";
 import { computeGlobalLibrary, type GlobalEntry } from "./globalLibrary";
@@ -35,9 +35,6 @@ const PROFILE_PENDING_TAB_KEY = "***";
 const setProfilePendingTab = (v: "fav" | "history") => { try { sessionStorage.setItem(PROFILE_PENDING_TAB_KEY, v); } catch { /* ignore */ } };
 const clearProfilePendingTab = () => { try { sessionStorage.removeItem(PROFILE_PENDING_TAB_KEY); } catch { /* ignore */ } };
 const SUPPRESS_OPEN_AFTER_SELECTION_MS = 400;
-/* 长按进入多选后拦截止手穿透 click 的窗口：Android WebView 的长按顺序是
-   contextmenu -> pointercancel -> 松手合成 click，落到相邻卡片时也要拦得住。 */
-const SUPPRESS_OPEN_AFTER_LONG_PRESS_MS = 900;
 const consumeProfilePendingTab = (): "fav" | "history" | null => {
   try {
     const v = sessionStorage.getItem(PROFILE_PENDING_TAB_KEY);
@@ -1605,14 +1602,17 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     }
   };
 
+  /* 长按进入多选时同步记下被按条目的 key：随后的松手 click 只消费、不反选，判据不依赖渲染时序
+     也不依赖时长猜测。 */
+  const pendingLongPressKeyRef = useRef<string | null>(null);
   const toggleSelection = useCallback((key: string) => {
     setSelectedIds(current => current.includes(key) ? current.filter(item => item !== key) : [...current, key]);
   }, []);
   const beginSelection = useCallback((key: string) => {
-    // 长按进入多选的瞬间置位两道抑制：卡片内的消费标记会随实例重挂载丢失，这里在页面侧再记
-    // 一份父级窗口，并武装卡片组件的共享短窗，保证停在多选态、不跳转播放页。
-    armMediaLongPressSuppression();
-    suppressOpenUntilRef.current = Date.now() + SUPPRESS_OPEN_AFTER_LONG_PRESS_MS;
+    // 长按进入多选的瞬间置位两道抑制：卡片实例内的消费标记会随重挂载丢失，这里在页面侧同步记下
+    // 被按 key 并武装跨实例的待消费标记，保证停在多选态、不跳转播放页。
+    armMediaLongPressClick();
+    pendingLongPressKeyRef.current = key;
     setSelectedIds(current => current.includes(key) ? current : [...current, key]);
   }, []);
   const cardActionsRef = useRef({
@@ -1641,10 +1641,15 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   };
   const handleOpenPostCard = useCallback((id: number) => {
     const state = cardActionsRef.current;
-    // 进出多选态的瞬间（含移除后弹层即时消失）吞掉穿透的残留点击：既不跳转播放页，也不把
-    // 刚选中的条目又被这次点击取消掉。
+    const key = curKey(id);
+    // 长按后松手穿透的残留 click：只消费、不反选，也不跳转播放页；判据取同步状态位，不等渲染。
+    if (hasMediaLongPressClick() && pendingLongPressKeyRef.current === key) {
+      pendingLongPressKeyRef.current = null;
+      return;
+    }
+    if (state.selectionMode) { toggleSelection(key); return; }
+    // 退出多选态的瞬间（含移除后弹层即时消失）仍吞掉可能穿透到下方卡片的残留点击。
     if (Date.now() < suppressOpenUntilRef.current) return;
-    if (state.selectionMode) { toggleSelection(curKey(id)); return; }
     const post = state.viewPostCache[id];
     const reason = post ? state.blockReason(post.tags) : null;
     if (reason) setBlockedPrompt({ id, kind: "post", reason, removableFav: true });
@@ -1652,8 +1657,13 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   }, [toggleSelection]);
   const handleOpenVideoCard = useCallback((id: number) => {
     const state = cardActionsRef.current;
+    const key = curKey(id);
+    if (hasMediaLongPressClick() && pendingLongPressKeyRef.current === key) {
+      pendingLongPressKeyRef.current = null;
+      return;
+    }
+    if (state.selectionMode) { toggleSelection(key); return; }
     if (Date.now() < suppressOpenUntilRef.current) return;
-    if (state.selectionMode) { toggleSelection(curKey(id)); return; }
     const card = state.viewVideoCache[id];
     if (!card) return;
     const reason = state.blockReason(card.tags);
@@ -1695,8 +1705,12 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const renderGlobalCard = useCallback((entry: GlobalEntry) => {
     const badges: CornerBadge[] = [{ label: entry.sourceName, tone: "new" }];
     const openOrToggle = () => {
-      if (Date.now() < suppressOpenUntilRef.current) return;
+      if (hasMediaLongPressClick() && pendingLongPressKeyRef.current === entry.key) {
+        pendingLongPressKeyRef.current = null;
+        return;
+      }
       if (selectionMode) { toggleSelection(entry.key); return; }
+      if (Date.now() < suppressOpenUntilRef.current) return;
       void openGlobalEntry(entry);
     };
     if (entry.kind === "post") {
@@ -2311,10 +2325,8 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
         <div data-favorite-refresh-region className="mt-3 flex-1" aria-busy={loading || syncingFavorites}
           onClickCapture={event => {
             // 最外层兜底：长按后落在此区域内的穿透 click（含多选条插入使卡片换位后落到相邻卡片的那次）
-            // 在捕获阶段直接吞掉，既不跳转播放页，也不会把刚选中的条目又被这次 click 取消。
-            if (!isMediaLongPressSuppressed()) return;
-            event.preventDefault();
-            event.stopPropagation();
+            // 在捕获阶段直接消费掉，既不跳转播放页，也不会把刚选中的条目又被这次 click 取消。
+            consumeMediaLongPressClick(event);
           }}>
           {tab === "offline" ? (
             <OfflinePanel />
