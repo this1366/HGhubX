@@ -180,6 +180,7 @@
     "account.userProfileUnavailable": "使用者資料暫不可用",
     "account.userWorks": "使用者作品",
     "account.username": "賬號",
+    "account.videoIdFallback": "影片 #{0}",
     "account.videosYouWatchWillAppearHere": "看過的影片會出現在這裡",
     "account.watchHistory": "觀看歷史",
     "account.playHistory": "播放歷史",

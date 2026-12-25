@@ -1279,8 +1279,8 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const hasCrossHits = (showingPosts
     ? (globalLib?.postFavOthers.filter((e) => !!e.post) ?? [])
     : tab === "history"
-      ? (globalLib?.historyOthers.filter((e) => !!e.detail) ?? [])
-      : (globalLib?.favOthers.filter((e) => !!e.detail) ?? [])).filter(matchesGlobalQuery).length > 0;
+      ? (globalLib?.historyOthers ?? [])
+      : (globalLib?.favOthers ?? [])).filter(matchesGlobalQuery).length > 0;
   const hasActiveFavItems = (showingPosts ? postFavs.length > 0 : favs.length > 0)
     || (globalLib?.favOthers.length ?? 0) > 0 || (globalLib?.postFavOthers.length ?? 0) > 0;
   /* 最近一条未看完的观看记录：先读本地快照/内存缓存秒显，再对未覆盖在当前列表里的单条记录后台重验封面与标题。 */
@@ -1722,7 +1722,15 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
         onOpen={openOrToggle} />;
     }
     const d = entry.detail;
-    if (!d) return null;
+    // 快照缺失（如 LAN 同步行、旧数据）不再吞条目：渲染占位卡，点开即切源播放；
+    // 徽标计数与列表口径保持一致（未知不是空）。
+    if (!d) {
+      return <MediaCard title={tr("account.videoIdFallback", entry.id)} cover="" coverCache coverCacheTab="global"
+        progress={entry.kind === "history" && entry.row ? tr("feed.ep", entry.row.ep) : undefined}
+        cornerBadges={badges}
+        selectionMode={selectionMode} selected={selectedSet.has(entry.key)} onLongPress={() => beginSelection(entry.key)}
+        onOpen={openOrToggle} />;
+    }
     const latest = detailEpisodeCount(d);
     return <MediaCard title={d.title} cover={d.cover} coverFallbacks={d.cover_fallbacks} coverCache coverCacheTab="global" score={d.score}
       subtitle={d.tags?.slice(0, 2).join(" · ")}
@@ -2406,8 +2414,8 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
             const items = (showingPosts
               ? (globalLib?.postFavOthers.filter((e) => !!e.post) ?? [])
               : tab === "history"
-                ? (globalLib?.historyOthers.filter((e) => !!e.detail) ?? [])
-                : (globalLib?.favOthers.filter((e) => !!e.detail) ?? [])).filter(matchesGlobalQuery);
+                ? (globalLib?.historyOthers ?? [])
+                : (globalLib?.favOthers ?? [])).filter(matchesGlobalQuery);
             if (!items.length) return null;
             return (
               <div className="mt-5">

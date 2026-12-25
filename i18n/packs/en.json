@@ -180,6 +180,7 @@
     "account.userProfileUnavailable": "User profile unavailable",
     "account.userWorks": "User Works",
     "account.username": "Username",
+    "account.videoIdFallback": "Video #{0}",
     "account.videosYouWatchWillAppearHere": "Videos you watch will appear here",
     "account.watchHistory": "Watch History",
     "account.playHistory": "Playback History",
