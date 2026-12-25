@@ -206,6 +206,26 @@ const artworkCache = new Map<string, CapturedArtwork>();
 const duckedVolumes = new WeakMap<HTMLVideoElement, number>();
 const videoPlayWantedGetters = new WeakMap<HTMLVideoElement, () => boolean>();
 
+/**
+ * 后台「点播放→立刻又停」死循环的守卫窗口。
+ *
+ * 通知栏/锁屏点播放后，`video.play()` 是异步的，而 owner.playing 与 playWanted 都要等
+ * 下一轮状态同步才收敛。此前 `bgActive` 仅看 `(owner.playing || playWanted)`，
+ * 在这个空窗里恒为 false，同步给原生的 `setBackgroundPlayActive(false)` 会让
+ * MainActivity 立刻暂停 WebView，系统随即 pause 掉 <video>，界面回到「停止」，
+ * 用户再点又重复一次。这里记录最近一次显式播放意图时刻，窗口内一律保活。
+ */
+const BG_PLAY_INTENT_GRACE_MS = 5_000;
+let lastPlayIntentAt = 0;
+
+function markPlayIntent(): void {
+  lastPlayIntentAt = Date.now();
+}
+
+function withinPlayIntentGrace(): boolean {
+  return lastPlayIntentAt > 0 && Date.now() - lastPlayIntentAt < BG_PLAY_INTENT_GRACE_MS;
+}
+
 /** Register a playback-intent reader for a `<video>` element so mobile background audio guards respect explicit pauses. */
 export function registerVideoPlayWanted(video: HTMLVideoElement | null, getter: () => boolean): () => void {
   if (!video) return () => {};
@@ -531,6 +551,7 @@ function dispatchActionToActiveOwner(detail: NativeMediaActionDetail): void {
         // 恢复播放前先解除静音，让视频以有声状态续播。
         const v = owner.handlers.getVideo();
         if (v && typeof document !== "undefined" && document.hidden && v.muted) v.muted = false;
+        markPlayIntent();
         owner.handlers.onPlay();
         break;
       }
@@ -539,6 +560,7 @@ function dispatchActionToActiveOwner(detail: NativeMediaActionDetail): void {
           lastIosSyncDigest = "";
           iosPlaybackApplied = false;
         }
+        lastPlayIntentAt = 0;
         owner.handlers.onPause();
         break;
       case "toggle":
@@ -546,6 +568,7 @@ function dispatchActionToActiveOwner(detail: NativeMediaActionDetail): void {
           const vt = owner.handlers.getVideo();
           if (vt && typeof document !== "undefined" && document.hidden && vt.muted) vt.muted = false;
         }
+        if (!owner.playing) markPlayIntent();
         if (owner.handlers.onToggle) owner.handlers.onToggle();
         else if (owner.playing) owner.handlers.onPause();
         else owner.handlers.onPlay();
@@ -592,6 +615,7 @@ function dispatchActionToActiveOwner(detail: NativeMediaActionDetail): void {
           && !(isIos && isVideoEffectivelyMuted(video))
           && isVideoPlayWanted(video)
         ) {
+          markPlayIntent();
           owner.handlers.onPlay();
         }
         break;
@@ -949,7 +973,7 @@ function syncNativeSession(owner: OwnerState, immediate: boolean, forcePosition 
   const video = owner.handlers.getVideo();
   const playWanted = Boolean(video && !video.ended && isVideoPlayWanted(video));
   // Never keep Android WebView resumed in background once playback is paused and not wanted.
-  const bgActive = owner.backgroundPlay && (owner.playing || playWanted);
+  const bgActive = owner.backgroundPlay && (owner.playing || playWanted || withinPlayIntentGrace());
   syncNativeBgActive(bgActive);
   const hasAndroidBridge = typeof bridge?.updateMediaSession === "function";
   const useHarmonyIpc = !hasAndroidBridge && isHarmony && hasTauriInvoke();
