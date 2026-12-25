@@ -52,7 +52,7 @@ import { DuoSeatedDeckContext, HomeNavIdleContext, type HomeNavIdle } from "../f
 import { Empty, ToastHost } from "../shared/ui/ui";
 import ErrorBoundary from "../shared/ui/ErrorBoundary";
 import { tracePlayback } from "../shared/diagnostics/playbackDiagnostics";
-import { IGrid, IGridF, IHome, IHomeF, ISearch, ISearchF, IUser, IUserF } from "../shared/ui/icons";
+import { IGrid, IGridF, IHome, IHomeF, IUser, IUserF } from "../shared/ui/icons";
 import { useAndroidMd3Enabled } from "../shared/lib/dynamicColor";
 import { isNativePipActive, subscribeNativePip } from "../features/playback/nativePip";
 import { ensureOfflineDownloadKeepAlive } from "../features/offline/downloadKeepAlive";
@@ -128,7 +128,6 @@ const isSelectableText = (target: EventTarget | null) => {
 function useAvailableTabs(): readonly Tab[] {
   const { capabilities, activeSource } = useSourceState();
   const canHome = capabilities.home;
-  const canSearch = capabilities.search;
   const canCategory = capabilities.catalog.categories
     || capabilities.catalog.tags
     || capabilities.catalog.rankings
@@ -138,11 +137,10 @@ function useAvailableTabs(): readonly Tab[] {
   return useMemo<readonly Tab[]>(() => {
     const tabs: Tab[] = [];
     if (canHome) tabs.push("home");
-    if (canSearch) tabs.push("search");
     if (canCategory) tabs.push("category");
     tabs.push("profile");
     return tabs;
-  }, [canHome, canSearch, canCategory]);
+  }, [canHome, canCategory]);
 }
 
 type TabSwipeVisual = {
@@ -202,14 +200,11 @@ const TabBar = memo(function TabBar({ swipe, homeIdle, duoEdge = "bottom", navRa
   const availableTabs = useAvailableTabs();
   const allItems = [
     { key: "home", label: tr("nav.home"), Icon: IHome, Active: IHomeF },
-    { key: "search", label: tr("common.search"), Icon: ISearch, Active: ISearchF },
     { key: "category", label: tr("nav.categories"), Icon: IGrid, Active: IGridF },
     { key: "profile", label: tr("nav.profile"), Icon: IUser, Active: IUserF },
   ] as const;
   const duoVertical = duoEdge === "right" || duoEdge === "left";
-  const allAvailable = allItems.filter(item => availableTabs.includes(item.key));
-  const searchItem = duoVertical ? allAvailable.find(item => item.key === "search") : undefined;
-  const items = searchItem ? allAvailable.filter(item => item.key !== "search") : allAvailable;
+  const items = allItems.filter(item => availableTabs.includes(item.key));
   const tabKeys = items.map(item => item.key);
   const activeIndex = items.findIndex(item => item.key === tab);
   const index = Math.max(0, activeIndex);
@@ -500,12 +495,6 @@ const TabBar = memo(function TabBar({ swipe, homeIdle, duoEdge = "bottom", navRa
                 window.dispatchEvent(new Event("hg:home-refresh"));
                 return;
               }
-              /* Re-tapping the active Search tab returns to the search landing state;
-                 the input clear button is hard to reach on tall screens. */
-              if (key === "search" && tab === "search") {
-                window.dispatchEvent(new Event("hg:search-reset"));
-                return;
-              }
               if (key === "profile" && tab === "profile") {
                 window.dispatchEvent(new Event("hg:profile-reset"));
                 return;
@@ -524,19 +513,6 @@ const TabBar = memo(function TabBar({ swipe, homeIdle, duoEdge = "bottom", navRa
         })}
       </div>
     </div>
-    {searchItem && (
-      <Button className="ios-duo-search-orb" aria-label={searchItem.label} aria-current={tab === "search" ? "page" : undefined}
-        onClick={() => {
-          if (tab === "search") {
-            window.dispatchEvent(new Event("hg:search-reset"));
-            return;
-          }
-          swipe.clearSuppress();
-          setTab("search");
-        }}>
-        <ISearch size={20} />
-      </Button>
-    )}
   </nav>;
 });
 
@@ -558,7 +534,7 @@ const StackPage = memo(function StackPage(props: Parameters<typeof StackPageCont
 function StackPageContent({ page, onBack, wide, top, bottomInset, overlayOpen }: {
   page: Page; onBack: () => void; wide: boolean; top: boolean; bottomInset: number; overlayOpen: boolean;
 }) {
-  const { capabilities, accountFeatures } = useSourceState();
+  const { capabilities, accountFeatures, activeSource } = useSourceState();
   const unsupported = <Empty icon={<IGrid size={26} />} title={tr("app.currentSourceDoesNotSupportThis")} action={tr("common.back")} onAction={onBack} />;
   if (page.kind === "feed") {
     return (
@@ -568,6 +544,12 @@ function StackPageContent({ page, onBack, wide, top, bottomInset, overlayOpen }:
     );
   }
   if (page.kind === "channel") return <ChannelPage cate={page.cate} name={page.name} onBack={onBack} wide={wide} />;
+  if (page.kind === "search") {
+    return capabilities.search
+      ? <Search active={top && !overlayOpen} wide={wide} scope={page.scope} onBack={onBack}
+          key={activeSource ? `${activeSource.id}@${activeSource.version}@${activeSource.installedAt}` : ""} />
+      : unsupported;
+  }
   if (page.kind === "ranks") return capabilities.catalog.rankings
     ? <RankPage active={top && !overlayOpen} onBack={onBack} wide={wide} /> : unsupported;
   if (page.kind === "settings") return <SettingsPage onBack={onBack} wide={wide} initialSection={page.section} />;
@@ -686,22 +668,6 @@ const HomeTabPane = memo(function HomeTabPane({ sourceScope, active, bottomInset
   return (
     <ErrorBoundary name="tab:home" edition="standard" resetKeys={resetKeys} onHome={onHome}>
       <Home key={sourceScope} active={active} bottomInset={bottomInset} />
-    </ErrorBoundary>
-  );
-});
-
-const SearchTabPane = memo(function SearchTabPane({ sourceScope, active, wide, onHome }: {
-  sourceScope: string;
-  active: boolean;
-  wide: boolean;
-  /** Passed by MainTabs so React.memo re-renders on locale switches. */
-  locale: string;
-  onHome?: () => void;
-}) {
-  const resetKeys = useMemo(() => [sourceScope], [sourceScope]);
-  return (
-    <ErrorBoundary name="tab:search" edition="standard" resetKeys={resetKeys} onHome={onHome}>
-      <Suspense fallback={<PageLoading />}><Search key={sourceScope} active={active} wide={wide} /></Suspense>
     </ErrorBoundary>
   );
 });
@@ -877,7 +843,7 @@ const MainTabs = memo(function MainTabs({ wide, pageActive, covered, bottomInset
   useLayoutEffect(() => {
     const inSwipe = swiping ? swipeVisual.visibleTabs : [];
     const panes = localPaneElsRef.current;
-    for (const key of ["home", "search", "category", "profile"] as const) {
+    for (const key of ["home", "category", "profile"] as const) {
       const el = panes[key];
       if (!el) continue;
       const shouldBeInert = covered || (tab !== key && !warmTabsRef.current.has(key) && !inSwipe.includes(key));
@@ -944,7 +910,6 @@ const MainTabs = memo(function MainTabs({ wide, pageActive, covered, bottomInset
 
   const paneRefs = useMemo<Record<Tab, (node: HTMLDivElement | null) => void>>(() => ({
     home: (node) => { localPaneElsRef.current.home = node; if (swipeRef.current) swipeRef.current.panesRef.current.home = node; },
-    search: (node) => { localPaneElsRef.current.search = node; if (swipeRef.current) swipeRef.current.panesRef.current.search = node; },
     category: (node) => { localPaneElsRef.current.category = node; if (swipeRef.current) swipeRef.current.panesRef.current.category = node; },
     profile: (node) => { localPaneElsRef.current.profile = node; if (swipeRef.current) swipeRef.current.panesRef.current.profile = node; },
   }), []);
@@ -975,7 +940,6 @@ const MainTabs = memo(function MainTabs({ wide, pageActive, covered, bottomInset
   return (
     <LayerBox hidden={covered} inert={covered} ariaHidden={covered} className="absolute inset-0">
       <div ref={paneRefs.home} data-tab-pane="home" data-visited={visited.has("home") ? "true" : undefined} className={paneClass("home")} inert={covered || (tab !== "home" && !isWarmPane("home"))} aria-hidden={!pageActive || tab !== "home"}>{mounted("home") && <HomeTabPane sourceScope={sourceScope} active={pageActive && tab === "home" && !swiping} bottomInset={bottomInset} locale={locale} onHome={defaultTab !== "home" ? goDefaultTab : undefined} />}</div>
-      <div ref={paneRefs.search} data-tab-pane="search" data-visited={visited.has("search") ? "true" : undefined} className={`${paneClass("search")} duo-page-safe-pad`} inert={covered || (tab !== "search" && !isWarmPane("search"))} aria-hidden={!pageActive || tab !== "search"}>{mounted("search") && <SearchTabPane sourceScope={sourceScope} active={pageActive && tab === "search" && !swiping} wide={wide} locale={locale} onHome={defaultTab !== "search" ? goDefaultTab : undefined} />}</div>
       <div ref={paneRefs.category} data-tab-pane="category" data-visited={visited.has("category") ? "true" : undefined} className={`${paneClass("category")} duo-page-safe-pad`} inert={covered || (tab !== "category" && !isWarmPane("category"))} aria-hidden={!pageActive || tab !== "category"}>{mounted("category") && <CategoryTabPane sourceScope={sourceScope} active={pageActive && tab === "category" && !swiping} wide={wide} locale={locale} onHome={defaultTab !== "category" ? goDefaultTab : undefined} />}</div>
       <div ref={paneRefs.profile} data-tab-pane="profile" data-visited={visited.has("profile") ? "true" : undefined} className={`${paneClass("profile")} duo-page-safe-pad`} inert={covered || (tab !== "profile" && !isWarmPane("profile"))} aria-hidden={!pageActive || tab !== "profile"}>{mounted("profile") && <ProfileTabPane sourceScope={sourceScope} active={pageActive && tab === "profile" && !swiping} wide={wide} locale={locale} onHome={defaultTab !== "profile" ? goDefaultTab : undefined} />}</div>
     </LayerBox>
@@ -986,7 +950,7 @@ const AppBody = memo(function AppBody({ sourceOverlayOpen, onOpenSourceSwitcher 
   sourceOverlayOpen: boolean;
   onOpenSourceSwitcher?: () => void;
 }) {
-  const { tab, setTab, stack, pop } = useNavigation();
+  const { tab, setTab, stack, pop, push } = useNavigation();
   const { fs, setFs, clean, locked } = usePlaybackChrome();
   const { loginOpen, setLoginOpen } = useLoginModal();
   const { activeSource, capabilities, sourceStateStatus } = useSourceState();
@@ -1139,7 +1103,11 @@ const AppBody = memo(function AppBody({ sourceOverlayOpen, onOpenSourceSwitcher 
       if (loginOpen) { if (e.key === "Escape") setLoginOpen(false); return; }
       if (e.key === "Escape") { if (runBack()) return; if (sourceOverlayOpen) { closeQuickOverlay(); return; } if (fs) { setFs(false); return; } if (getFullscreenElement()) { void exitDocumentFullscreen().catch(() => {}); return; } if (stack.length) pop(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
-      if (e.key === "/" && availableTabs.includes("search")) { e.preventDefault(); setTab("search"); return; }
+      if (e.key === "/" && capabilities.search) {
+        e.preventDefault();
+        if (stack[stack.length - 1]?.kind !== "search") push({ kind: "search" });
+        return;
+      }
       if (["1", "2", "3", "4"].includes(e.key) && !e.repeat) {
         const next = availableTabs[Number(e.key) - 1];
         if (next) setTab(next);
@@ -1147,7 +1115,7 @@ const AppBody = memo(function AppBody({ sourceOverlayOpen, onOpenSourceSwitcher 
     };
     window.addEventListener("keydown", fn);
     return () => window.removeEventListener("keydown", fn);
-  }, [stack.length, pop, setTab, loginOpen, setLoginOpen, sourceOverlayOpen, fs, setFs, availableTabs]);
+  }, [stack, pop, push, setTab, loginOpen, setLoginOpen, sourceOverlayOpen, fs, setFs, availableTabs, capabilities.search]);
 
   const pageActive = stack.length === 0 && !loginOpen && !sourceOverlayOpen;
   const duoSideNav = duo.active && duo.barEdge !== "bottom";
@@ -1321,7 +1289,6 @@ const ShellInner = memo(function ShellInner({ collapsed, theater, portraitDocked
   const { fs, setFs, setTheater, clean, locked } = usePlaybackChrome();
   const { loginOpen, setLoginOpen } = useLoginModal();
   const { activeSource, capabilities } = useSourceState();
-  const availableTabs = useAvailableTabs();
   const canCategory = capabilities.catalog.categories || capabilities.catalog.tags || capabilities.catalog.rankings || capabilities.catalog.authors || capabilities.posts || Boolean(activeSource?.catalog?.channels?.some((c) => (c.kind === "post" ? capabilities.posts : capabilities.catalog.categories)));
   const topStackKind = stack[stack.length - 1]?.kind;
   const mainRef = useRef<HTMLDivElement>(null);
@@ -1356,7 +1323,11 @@ const ShellInner = memo(function ShellInner({ collapsed, theater, portraitDocked
       }
       if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.isComposing) return;
       if (sourceOverlayOpen || t?.closest?.('[role="dialog"], [role="menu"]')) return;
-      if (e.key === "/" && availableTabs.includes("search")) { e.preventDefault(); setTab("search"); return; }
+      if (e.key === "/" && capabilities.search) {
+        e.preventDefault();
+        if (stack[0]?.kind !== "search" || stack.length > 1) openRootPage({ kind: "search" });
+        return;
+      }
       if (["1", "2", "3", "4"].includes(e.key) && !e.repeat) {
         if (stack.length > 0 && topStackKind === "feed") return;
         const targets: (() => void)[] = [];
@@ -1377,7 +1348,7 @@ const ShellInner = memo(function ShellInner({ collapsed, theater, portraitDocked
     };
     window.addEventListener("keydown", fn);
     return () => window.removeEventListener("keydown", fn);
-  }, [stack, topStackKind, pop, setTab, openRootPage, loginOpen, setLoginOpen, sourceOverlayOpen, fs, setFs, theater, setTheater, availableTabs, capabilities.home, capabilities.catalog.rankings, canCategory]);
+  }, [stack, topStackKind, pop, setTab, openRootPage, loginOpen, setLoginOpen, sourceOverlayOpen, fs, setFs, theater, setTheater, capabilities.search, capabilities.home, capabilities.catalog.rankings, canCategory]);
 
   const pageActive = stack.length === 0 && !loginOpen && !sourceOverlayOpen;
   const showDemoBanner = isDemoOfflineSource(activeSource) && !fs && !clean && !locked;

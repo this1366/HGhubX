@@ -33,7 +33,7 @@ import {
   syncNativeSystemBarTheme,
 } from "../lib/systemTheme";
 import type { User } from "../api/types";
-import { clearHomePagesForSource, pruneRecentSourceIds, readAutoPip, readBackgroundPlay, readStorage, recordRecentSourceId, STORAGE_KEYS, writeAutoPip, writeBackgroundPlay } from "../storage/storage";
+import { clearHomePagesForSource, pruneRecentSourceIds, readAutoPip, readBackgroundPlay, readStorage, recordRecentSourceId, STORAGE_KEYS, writeAutoPip, writeBackgroundPlay, type SearchMode } from "../storage/storage";
 import {
   getHistorySnapshot,
   pickGuestData,
@@ -56,7 +56,8 @@ export { getHistorySnapshot, useHistory };
 export type Platform = "android" | "ios" | "windows" | "macos" | "linux" | "harmony";
 export type Theme = "dark" | "light";
 export type ThemePreference = Theme | "system";
-export type Tab = "home" | "search" | "category" | "profile";
+/** 底栏三个等宽入口；搜索改为覆盖页（`Page` 的 `search`），不再占用底栏槽位。 */
+export type Tab = "home" | "category" | "profile";
 
 /** 播放页上下文：ids 是来源列表，index 是当前条目。 */
 export type FeedContext = {
@@ -76,6 +77,7 @@ export type Page =
   | FeedContext
   | { kind: "channel"; key: string; cate: string; name: string }
   | { kind: "ranks"; key: string }
+  | { kind: "search"; key: string; scope?: SearchMode }
   | { kind: "settings"; key: string; section?: "content" }
   | { kind: "posts"; key: string }
   | { kind: "post"; key: string; id: number }
@@ -91,6 +93,7 @@ export type PageInput =
   | { kind: "feed"; videoIds: number[]; index: number; title: string; source?: string; feedKind?: "video" | "post"; startEp?: number; startTime?: number }
   | { kind: "channel"; cate: string; name: string }
   | { kind: "ranks" }
+  | { kind: "search"; scope?: SearchMode }
   | { kind: "settings"; section?: "content" }
   | { kind: "posts" }
   | { kind: "post"; id: number }
@@ -299,7 +302,7 @@ function loadPersistWithMeta(): LoadedPersist {
       }
     } catch { /* ignore */ }
     const fsIdleSecs = [0, 3, 5, 10].includes(p.fsIdleSecs) ? p.fsIdleSecs : DEFAULTS.fsIdleSecs;
-    const startupTab: Tab = (["home", "search", "category", "profile"] as Tab[]).includes(p.startupTab) ? p.startupTab : "profile";
+    const startupTab: Tab = (["home", "category", "profile"] as Tab[]).includes(p.startupTab) ? p.startupTab : "profile";
     const ambientGlow = p.ambientGlow === true;
     const balanceVolume = p.balanceVolume === true;
     const enhanceMode = normalizeEnhanceMode(p.enhanceMode) ?? "off";
@@ -1474,7 +1477,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setP((s) => ({ ...s, idleControlsTransparency: normalizeIdleControlsTransparency(percent) }));
   }, []);
   const setStartupTab = useCallback((t: Tab) => {
-    setP((s) => ({ ...s, startupTab: (["home", "search", "category", "profile"] as Tab[]).includes(t) ? t : "home" }));
+    setP((s) => ({ ...s, startupTab: (["home", "category", "profile"] as Tab[]).includes(t) ? t : "home" }));
   }, []);
   const setAmbientGlow = useCallback((on: boolean) => {
     setP((s) => ({ ...s, ambientGlow: on }));

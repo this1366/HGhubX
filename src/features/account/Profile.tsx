@@ -2406,7 +2406,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
               action={capabilities.catalog.rankings || capabilities.home || capabilities.search || capabilities.catalog.categories ? tr("account.explore") : undefined}
               onAction={capabilities.catalog.rankings ? () => push({ kind: "ranks" })
                 : capabilities.home ? () => setAppTab("home")
-                : capabilities.search ? () => setAppTab("search")
+                : capabilities.search ? () => push({ kind: "search" })
                 : capabilities.catalog.categories ? () => setAppTab("category")
                 : undefined} />
           )}

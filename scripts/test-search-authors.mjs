@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { allocLoopbackPort } from "./fixtures/vite-port.mjs";
 import { chromium } from "playwright-core";
-import { installFixture } from "./fixtures/app-ui.mjs";
+import { installFixture, openSearchOverlay } from "./fixtures/app-ui.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = fileURLToPath(new URL("../test-results/search-authors", import.meta.url));
@@ -42,7 +42,7 @@ try {
     return route.abort();
   });
   await page.goto(new URL("/tests/search-nav-reset.html", origin).href, { waitUntil: "domcontentloaded" });
-  await page.locator(".hg-tabbar .ios-mobile-nav-item").filter({ hasText: "搜索" }).click();
+  await openSearchOverlay(page);
 
   const region = page.getByRole("region", { name: "热门作者" });
   await region.getByRole("button", { name: "全部作者 ›" }).waitFor({ timeout: 8000 });
@@ -134,7 +134,7 @@ try {
   assert.equal(await region.getByRole("button", { name: "刷新作者" }).count(), 1, "the hot-authors refresh button remains after returning");
 
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.locator(".hg-tabbar .ios-mobile-nav-item").filter({ hasText: "搜索" }).click();
+  await openSearchOverlay(page);
   const reloadedRegion = page.getByRole("region", { name: "热门作者" });
   await reloadedRegion.getByRole("button", { name: "全部作者 ›" }).waitFor({ timeout: 8000 });
   await reloadedRegion.locator("button[data-author-id]").first().waitFor();

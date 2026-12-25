@@ -112,9 +112,9 @@
    `swipeEp`、`preferHevc`），用 `DEFAULTS` 合并并经 `normalizeHistoryWithChanged()` 升级旧的 `number[]`
    观看记录；通过结构化字段与已移除旧键检查判断原始记录是否已与规范化结果一致（含 `muteOnStartup` 导致的启动静音归一，无需在冷启动期执行冗余 `JSON.stringify`），规范时首挂不再重复写回 `hghubx_app_v1`，仅在旧键或字段迁移时立即落盘；运行期离散偏好变更经序列化去重后同步落盘，高频音量拖动走 400ms 防抖并在 `pagehide`/`beforeunload`/`visibilitychange`（隐藏）时同步落盘。`swipeEp` 有一个一次性迁移：旧配置的 `false` 是旧默认，不视为用户显式关闭；
    迁移标记写入 `STORAGE_KEYS.swipeEp` 后才不再改用户后来选择的 `false`。`startupTab`
-   只接受 `home`/`search`/`category`/`profile`，缺失或非法回退 `home`；启动时以它初始化
+    只接受 `home`/`category`/`profile`（底栏已收敛为三 Tab，历史值 `search` 视同非法走既有回退）；启动时以它初始化
    当前标签页，修改后下次启动生效（#180-1）。「设置 → 通用 → 启动时打开的页面」只显示标题
-   与视频源支持的页面选项（「首页/搜索/分类/我的」），不另加副标题；移动端对 4–5 档设置选项（启动页、缓存上限、日志上限）使用可折行的 `>=44px` 胶囊组（`SettingsOptionPicker`），桌面端继续保留 `SegmentedControl`。
+   与视频源支持的页面选项（「首页/分类/我的」），不另加副标题；移动端对 3–5 档设置选项（启动页、缓存上限、日志上限）使用可折行的 `>=44px` 胶囊组（`SettingsOptionPicker`），桌面端继续保留 `SegmentedControl`。
    `hghubx_app_v1` 中 `enhanceMode`/`enhanceStrength` 与 `hghubx_tv_playback_v1` 中 `pictureEnhancement` 的 UI 开关与设置搜索项在 WebKit 宿主（`isLinuxWebKit`、`isIos`、`isMacosWebKit`）上通过 `isPictureEnhanceSupported()` 隐藏，已写入本地存储的旧偏好值保留不删。
    `idleControlsTransparency` 保存淡化阶段的整数透明百分比（10–90，默认 60），旧记录缺字段时取默认。
    `hiddenPlaybackButtons` 保存全移动端（Android、iOS 与非 PC HarmonyOS）隐藏的画面按钮 ID（[`playbackControls.ts`](../../src/shared/model/playbackControls.ts)），读取与写入时均经 `normalizeHiddenPlaybackButtons` 过滤无效 ID 并强制剔除常驻不可隐藏的 `settings`（「更多」）。旧版本遗留的 `playbackWheel*` 轮盘配置键在 `loadPersistWithMeta()` 升级读取时静默剥离，不影响其他用户数据与偏好。

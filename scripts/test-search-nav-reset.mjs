@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { allocLoopbackPort } from "./fixtures/vite-port.mjs";
 import { chromium } from "playwright-core";
-import { installFixture } from "./fixtures/app-ui.mjs";
+import { installFixture, openSearchOverlay, closeSearchOverlay } from "./fixtures/app-ui.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = new URL("../test-results/search-nav-reset/", import.meta.url);
@@ -40,8 +40,10 @@ try {
   await page.goto(new URL("/tests/search-nav-reset.html", origin).href, { waitUntil: "networkidle" });
   await page.locator(".hg-tabbar").waitFor();
 
-  const searchNav = page.locator(".hg-tabbar .ios-mobile-nav-item").filter({ hasText: "搜索" });
-  await searchNav.click();
+  assert.equal(await page.locator(".hg-tabbar .ios-mobile-nav-item").count(), 3, "bottom nav converges to home/category/profile");
+  report.checks.push("bottom nav keeps three equal-width tabs without a search slot");
+
+  await openSearchOverlay(page);
   const input = page.getByRole("textbox", { name: "搜索视频、帖子、题材…" });
   await input.waitFor();
   const historyHeading = page.getByRole("heading", { name: "搜索历史", exact: true });
@@ -51,8 +53,8 @@ try {
   assert.match(await historyHeading.locator("svg").getAttribute("class") ?? "", /text-primary/, "history icon uses the section accent color");
   await page.screenshot({ path: fileURLToPath(new URL("search-history-heading.png", output)), animations: "disabled" });
   report.checks.push("search history heading uses the same red 15px icon as the other search sections");
-  assert.equal(await searchNav.getAttribute("aria-current"), "page");
-  report.checks.push("bottom nav opens the Search tab");
+  assert.equal(await page.locator(".hg-tabbar").count(), 0, "the search overlay page must not keep the bottom TabBar");
+  report.checks.push("search opens as an overlay route without the bottom bar");
 
   await input.fill("仙侠");
   await input.press("Enter");
@@ -63,17 +65,13 @@ try {
   await page.screenshot({ path: fileURLToPath(new URL("search-nav-reset-before.png", output)), animations: "disabled" });
   report.checks.push("query submits and renders results with full episode totals for completed shows");
 
-  await searchNav.click();
-  await page.waitForFunction(() => {
-    const field = document.querySelector('input[aria-label="搜索视频、帖子、题材…"]');
-    return field instanceof HTMLInputElement && field.value === "";
-  });
-  assert.equal(await segmented.count(), 0, "query result type switch must be removed");
+  await closeSearchOverlay(page);
+  assert.equal(await page.locator('input[aria-label^="搜索"]').count(), 0, "search overlay unmounts on back");
+  await openSearchOverlay(page);
+  assert.equal(await segmented.count(), 0, "query result type switch must be removed on a fresh visit");
   await page.locator('[aria-label="热搜榜"]').waitFor();
-  assert.equal(await searchNav.getAttribute("aria-current"), "page", "Search tab must stay active");
-  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), null, "input must blur so the mobile keyboard closes");
   await page.screenshot({ path: fileURLToPath(new URL("search-nav-reset-after.png", output)), animations: "disabled" });
-  report.checks.push("re-tapping Search resets the current search and keeps the tab active");
+  report.checks.push("back restores the bottom bar and re-entering search lands on the trending state");
 
   await input.fill("仙侠");
   await input.press("Enter");

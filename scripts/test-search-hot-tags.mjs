@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { allocLoopbackPort } from "./fixtures/vite-port.mjs";
 import { chromium } from "playwright-core";
-import { installFixture } from "./fixtures/app-ui.mjs";
+import { installFixture, openSearchOverlay } from "./fixtures/app-ui.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = fileURLToPath(new URL("../test-results/hot-tags-batch", import.meta.url));
@@ -64,7 +64,7 @@ try {
     return route.abort();
   });
   await page.goto(new URL("/tests/search-nav-reset.html", origin).href, { waitUntil: "networkidle" });
-  await page.locator(".hg-tabbar .ios-mobile-nav-item").filter({ hasText: "搜索" }).click();
+  await openSearchOverlay(page);
   const region = page.getByRole("region", { name: "热门题材" });
   await region.getByRole("button", { name: "都市" }).waitFor({ timeout: 8000 });
   const hotSearch = page.getByRole("region", { name: "热搜榜" });

@@ -188,7 +188,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
   const canCategory = capabilities.catalog.categories || capabilities.catalog.tags || capabilities.catalog.rankings || capabilities.catalog.authors || capabilities.posts || Boolean(activeSource?.catalog?.channels?.some((c) => (c.kind === "post" ? capabilities.posts : capabilities.catalog.categories)));
   const startupTabs = ([
     ...(capabilities.home ? [["home", tr("nav.home")] as const] : []),
-    ...(capabilities.search ? [["search", tr("common.search")] as const] : []),
     ...(canCategory ? [["category", tr("nav.categories")] as const] : []),
     ["profile", tr("nav.profile")] as const,
   ]);

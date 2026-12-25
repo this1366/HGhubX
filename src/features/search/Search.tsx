@@ -40,7 +40,14 @@ function renderSearchLoadedSummary(keyword: string, count: number, total: number
 const getSearchPostKey = (post: Post) => post.id;
 const BROWSER_SEARCH_STAY_MS = 450;
 
-export default function Search({ active, wide }: { active: boolean; wide: boolean }) {
+export default function Search({ active, wide, scope, onBack }: {
+  active: boolean;
+  wide: boolean;
+  /** 入口指定的初始搜索范围；缺省沿用持久化偏好。 */
+  scope?: SearchMode;
+  /** 覆盖页返回；搜索页不再有底栏，必须给出返回出口。 */
+  onBack?: () => void;
+}) {
   const { push } = useNavigationActions();
   const handleOpenPost = useCallback((id: number) => push({ kind: "post", id }), [push]);
   const renderSearchPostCard = useCallback((post: Post) => (
@@ -54,7 +61,7 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
   const [q, setQ] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [tab, setTab] = useState<"video" | "post">("video");
-  const [mode, setMode] = useState<SearchMode>(() => readSearchMode());
+  const [mode, setMode] = useState<SearchMode>(() => scope ?? readSearchMode());
   const [groupId, setGroupId] = useState<string | null>(() => readSearchGroupId());
   const [groupMenuOpen, setGroupMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -66,7 +73,6 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
   const inputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
-  const resetSearchRef = useRef<(focus?: boolean) => void>(() => {});
   const deferDiscovery = activeSource?.networkMode === "browser";
   const accountRevision = accountGeneration();
   const hotScope = JSON.stringify([
@@ -127,11 +133,6 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
     traceRequest(`search:${tab}`, "parsed", ms);
     traceSkeleton(`search:${tab}`, ms);
   }, [loading, request?.page, tab]);
-  useEffect(() => {
-    const reset = () => resetSearchRef.current(false);
-    window.addEventListener("hg:search-reset", reset);
-    return () => window.removeEventListener("hg:search-reset", reset);
-  }, []);
 
   /* 移动端进入搜索页不自动聚焦：iOS 会立刻弹键盘遮住内容（#20）。
      桌面端没有软键盘，聚焦便于直接打字。 */
@@ -210,7 +211,6 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
     else inputRef.current?.blur();
     scrollRef.current?.scrollTo({ top: 0 });
   };
-  resetSearchRef.current = resetSearch;
 
   const searchingAll = mode === "all" && q.trim().length > 0;
   const organization = useSourceOrganization();
@@ -332,7 +332,12 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
     <div className="ios-page absolute inset-0 bg-bg flex flex-col">
       <div className={`ios-page-heading shrink-0 ${scrolled ? "is-scrolled" : ""}`}>
         <div className="flex items-center justify-between gap-3">
-          {!isMobile && <h1 className="ios-page-title">{tr("common.search")}</h1>}
+          <div className="flex min-w-0 items-center gap-2">
+            {onBack && (
+              <Button aria-label={tr("common.back")} onClick={onBack} className="ios-nav-btn"><IBack size={20} /></Button>
+            )}
+            {!isMobile && <h1 className="ios-page-title">{tr("common.search")}</h1>}
+          </div>
           {isMobile && <ActiveSourcePill className="ios-profile-source-pill" />}
         </div>
         {/* 搜索栏 */}
@@ -397,7 +402,7 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
         )}
       </div>
 
-      <div ref={scrollRef} {...tabSwipe} style={{ touchAction: "pan-y" }} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)} className={`flex-1 scroll-y pt-2 ${isMobile ? "pb-24" : "pb-8"}`}>
+      <div ref={scrollRef} {...tabSwipe} style={{ touchAction: "pan-y" }} onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 4)} className="flex-1 scroll-y pt-2 pb-8">
         {searchingAll ? (
           <AggregateResults keyword={q} active={active} wide={wide} sourceIds={aggregateSourceIds} />
         ) : !querying ? (
@@ -513,7 +518,7 @@ export default function Search({ active, wide }: { active: boolean; wide: boolea
           </>
         )}
       </div>
-      <ScrollEdgeButtons target={scrollRef} inset="tab" active={active && querying && count > 0} />
+      <ScrollEdgeButtons target={scrollRef} inset="page" active={active && querying && count > 0} />
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { allocLoopbackPort } from "./fixtures/vite-port.mjs";
 import { chromium } from "playwright-core";
-import { installFixture } from "./fixtures/app-ui.mjs";
+import { installFixture, openSearchOverlay, closeSearchOverlay } from "./fixtures/app-ui.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = new URL("../test-results/profile-nav-reset/", import.meta.url);
@@ -49,7 +49,6 @@ try {
   await page.locator(".hg-tabbar").waitFor();
 
   const profileNav = page.locator(".hg-tabbar .ios-mobile-nav-item").filter({ hasText: "我的" });
-  const searchNav = page.locator(".hg-tabbar .ios-mobile-nav-item").filter({ hasText: "搜索" });
   const homeNav = page.locator(".hg-tabbar .ios-mobile-nav-item").filter({ hasText: "首页" });
   const categoryNav = page.locator(".hg-tabbar .ios-mobile-nav-item").filter({ hasText: "分类" });
   await profileNav.click();
@@ -104,16 +103,21 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event("hg:profile-reset")));
   await page.waitForFunction(() => document.querySelector("[data-favorite-filter-trigger]")?.getAttribute("aria-pressed") === "false");
   await page.evaluate(() => { window.__VIDEO_CALLS__ = []; });
-  for (const nav of [homeNav, categoryNav, searchNav]) {
-    await nav.click();
-    await page.waitForTimeout(250);
+  for (const away of ["home", "category", "search"]) {
+    if (away === "search") {
+      await openSearchOverlay(page);
+      await closeSearchOverlay(page);
+    } else {
+      await (away === "home" ? homeNav : categoryNav).click();
+      await page.waitForTimeout(250);
+    }
     await profileNav.click();
     await page.waitForFunction(() => document.querySelector('[data-tab-pane="profile"]')?.getAttribute("aria-hidden") === "false");
     await page.waitForTimeout(500);
     assert.equal(await page.evaluate(() => window.__VIDEO_CALLS__.length), 0,
       "switching away and back must not revalidate favorite details");
   }
-  report.checks.push("home/category/search tab switches do not revalidate favorite details");
+  report.checks.push("tab switches and a search overlay round-trip do not revalidate favorite details");
   report.checks.push("profile reset event is idempotent on the default page");
 
   assert.deepEqual(report.errors, []);

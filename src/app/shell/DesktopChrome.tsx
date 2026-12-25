@@ -30,7 +30,7 @@ function IHelpCircle({ size = 17, strokeWidth = 1.7 }: { size?: number; strokeWi
 
 export const DesktopTitleBar = memo(function DesktopTitleBar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const { theme, setTheme } = usePreferences();
-  const { setTab } = useNavigationActions();
+  const { push } = useNavigationActions();
   const { theater, setTheater } = usePlaybackChrome();
   const { capabilities } = useSourceState();
   const portraitDock = usePortraitDock();
@@ -78,7 +78,7 @@ export const DesktopTitleBar = memo(function DesktopTitleBar({ collapsed, onTogg
                   className="win-caption-tool"
                   aria-label={tr("common.search")}
                   title={`${tr("common.search")} (/)`}
-                  onClick={() => setTab("search")}
+                  onClick={() => push({ kind: "search" })}
                 >
                   <ISearch size={17} strokeWidth={1.7} />
                 </Button>
@@ -115,12 +115,15 @@ export const DesktopRail = memo(function DesktopRail({ collapsed, onOpenSourceSw
     allowContextMenu: false,
     allowKeyboardMenu: true,
   });
-  /* 从侧栏进入的栈页（排行榜 / 设置）接管高亮，否则「我的」会一直亮着，看起来不像独立页面 */
+  /* 从侧栏进入的栈页（搜索 / 排行榜 / 设置）接管高亮，否则「我的」会一直亮着，看起来不像独立页面 */
   const root = stack[0];
-  const railPage: "ranks" | "settings" | null =
-    root?.kind === "settings" ? "settings" : root?.kind === "ranks" ? "ranks" : null;
-  const onTab = (key: Tab | "search") => !stack.length && tab === key;
-  const onOriginTab = (key: Tab | "search") => stack.length > 0 && railPage === null && tab === key;
+  const railPage: "search" | "ranks" | "settings" | null =
+    root?.kind === "settings" ? "settings"
+      : root?.kind === "ranks" ? "ranks"
+        : root?.kind === "search" ? "search"
+          : null;
+  const onTab = (key: Tab) => !stack.length && tab === key;
+  const onOriginTab = (key: Tab) => stack.length > 0 && railPage === null && tab === key;
   const canCategory = capabilities.catalog.categories || capabilities.catalog.tags || capabilities.catalog.rankings || capabilities.catalog.authors || capabilities.posts || Boolean(activeSource?.catalog?.channels?.some((c) => (c.kind === "post" ? capabilities.posts : capabilities.catalog.categories)));
   const items: { key: Tab; label: string; Icon: typeof IHome; Filled: typeof IHomeF }[] = [
     ...(capabilities.home ? [{ key: "home" as const, label: tr("nav.home"), Icon: IHome, Filled: IHomeF }] : []),
@@ -138,8 +141,9 @@ export const DesktopRail = memo(function DesktopRail({ collapsed, onOpenSourceSw
         {capabilities.search && (
           <Button
             data-tab="search"
-            className={`win-search-launch ${onTab("search") ? "is-selected" : onOriginTab("search") ? "is-ancestor" : ""}`}
-            onClick={() => setTab("search")}
+            className={`win-search-launch ${railPage === "search" ? "is-selected" : ""}`}
+            aria-current={railPage === "search" ? "page" : undefined}
+            onClick={() => { if (railPage !== "search" || stack.length > 1) openRootPage({ kind: "search" }); }}
             aria-label={tr("common.search")}
             title={`${tr("common.search")} (/)`}
           >

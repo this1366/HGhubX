@@ -345,3 +345,17 @@ export function installFixture({ theme, titles, metrics = [], metricPages = 1, m
     },
   };
 }
+
+/**
+ * Opens the Search overlay page (no bottom TabBar) from the mobile shell.
+ * Kept in one place so the routing contract can change without touching every case.
+ */
+export async function openSearchOverlay(page) {
+  await page.keyboard.press("/");
+  await page.locator('input[aria-label^="搜索"]').first().waitFor();
+}
+
+export async function closeSearchOverlay(page) {
+  await page.keyboard.press("Escape");
+  await page.locator(".hg-tabbar").waitFor();
+}
