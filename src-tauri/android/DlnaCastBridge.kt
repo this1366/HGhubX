@@ -114,7 +114,10 @@ object DlnaCastBridge {
       if (value != null) sb.append(' ').append(kv[i]).append('=').append(value)
       i += 2
     }
-    emit(JSONObject().put("type", "log").put("msg", sb.toString().take(480)))
+    val line = sb.toString().take(480)
+    // 同时写系统日志：便于 adb/shizuku 侧直接抓取，不依赖前端导出。
+    try { android.util.Log.i("HGDLNA", line) } catch (_: Throwable) {}
+    emit(JSONObject().put("type", "log").put("msg", line))
   }
 
   /** 异常标准化输出：类名 + 截断单行消息，杜绝静默吞异常。 */
@@ -215,30 +218,21 @@ object DlnaCastBridge {
           log("dlna.lock", "stage", "outer", *errOf(e))
           emit(JSONObject().put("type", "scan-error").put("error", "lock"))
         }
+        // 关键修复：绝不能 bind(1900)。
+        // 实测该设备上被腾讯/系统投屏服务等 12 个 socket 共享 1900（SO_REUSEADDR），
+        // 内核只把组播报文投给其中一部分，我们的 socket 收不到 → 表现为「发出去了但 0 应答」。
+        // 标准做法：用临时端口发 M-SEARCH，设备会把应答单播回我们的源端口，彻底绕开端口争用。
         val socket = try {
-          // 关键：必须加入 239.255.255.250:1900 组播组才能收到设备主动发出的 NOTIFY 通告。
-          // 国产投屏器（puffer2s/Mebox/无线投屏器）多数不回应单播 M-SEARCH，只发 NOTIFY 或仅回 ssdp:all。
-          val s = MulticastSocket(null)
+          val s = DatagramSocket(null)
           s.reuseAddress = true
-          s.bind(InetSocketAddress(SSDP_PORT))
-          s.timeToLive = 4
-          s.joinGroup(InetSocketAddress(InetAddress.getByName(SSDP_MULTICAST), SSDP_PORT), null)
+          s.bind(InetSocketAddress(0))
           s.soTimeout = 1_000
-          log("dlna.bind", "boundIp", lanIp, "port", s.localPort, "group", SSDP_MULTICAST, "joined", 1)
+          log("dlna.bind", "boundIp", lanIp, "port", s.localPort, "mode", "ephemeral")
           s
         } catch (e: Throwable) {
-          log("dlna.bind", "boundIp", lanIp, "group", SSDP_MULTICAST, "joined", 0, *errOf(e))
-          // 组播组加入失败（端口被占用/系统限制）时退回普通 DatagramSocket，仍可收单播应答。
-          try {
-            val s = DatagramSocket(0, InetAddress.getByName(lanIp))
-            s.setSoTimeout(1_000)
-            log("dlna.bind", "boundIp", lanIp, "port", s.localPort, "fallback", "unicast")
-            s
-          } catch (e2: Throwable) {
-            log("dlna.bind", "boundIp", lanIp, *errOf(e2))
-            emit(JSONObject().put("type", "scan-error").put("error", "bind"))
-            return@execute
-          }
+          log("dlna.bind", "boundIp", lanIp, *errOf(e))
+          emit(JSONObject().put("type", "scan-error").put("error", "bind"))
+          return@execute
         }
         var sends = 0
         var received = 0
@@ -309,9 +303,6 @@ object DlnaCastBridge {
             if (registerDevice(location.trim(), generation)) ++kept
           }
         } finally {
-          try {
-            (socket as? MulticastSocket)?.leaveGroup(InetSocketAddress(InetAddress.getByName(SSDP_MULTICAST), SSDP_PORT), null)
-          } catch (e: Throwable) { log("dlna.bind", "stage", "leave", *errOf(e)) }
           try { socket.close() } catch (e: Throwable) { log("dlna.bind", "stage", "close", *errOf(e)) }
           try { multicastLock?.let { it.javaClass.getMethod("release").invoke(it) } } catch (e: Throwable) { log("dlna.lock", "stage", "release", *errOf(e)) }
           log("dlna.scan.done", "sent", sends, "received", received, "locations", hits, "kept", kept,
