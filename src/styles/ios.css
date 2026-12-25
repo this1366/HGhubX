@@ -711,9 +711,8 @@ html.theme-light .ios-sort-menu button[aria-checked=true] { color:color-mix(in s
 :is(.plat-android,.plat-harmony,.plat-ios) .ios-skip-seconds-entry { width:82px; }
 
 .ios-category-heading-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 10px; }
-.ios-category-heading-title { display:flex; flex-direction:column; gap:2px; min-width:0; }
 .ios-category-source-pill.ios-source-pill.ios-button { flex-shrink:0; max-width:100%; }
-/* 分类页移动端顶部栏去掉大号标题后收紧上下内边距，使「X 个频道」与视频源胶囊居中的单行栏高紧凑，并与下方首个分类栏目保持清爽间距 */
+/* 分类页移动端顶部栏不显示大号标题与频道计数，只留左侧视频源胶囊与右侧搜索按钮的单行紧凑栏高，并与下方首个分类栏目保持清爽间距 */
 .ios-page-heading.ios-category-heading-compact { padding-top:calc(var(--sat,0px) + 12px); padding-bottom:10px; }
 .ios-profile-heading { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px 10px; }
 .ios-profile-heading-actions { grid-column:2; grid-row:1; display:flex; align-items:center; gap:8px; }
@@ -724,10 +723,8 @@ html.theme-light .ios-sort-menu button[aria-checked=true] { color:color-mix(in s
 .ios-page-heading.is-tab-heading { padding-top:calc(var(--sat,0px) + 10px); padding-bottom:10px; }
 .ios-page-heading.is-tab-heading .ios-category-heading-row { min-height:56px; }
 .ios-page-heading.is-tab-heading.ios-profile-heading { grid-template-rows:minmax(56px,auto); align-content:center; }
-.ios-category-heading-row > .ios-category-heading-title { flex:1 1 auto; }
 .ios-tab-heading-search.ios-icon-button { width:40px; height:40px; min-width:40px; min-height:40px; padding:0; flex-shrink:0; border-radius:12px; }
 @container (min-width:460px) {
-  .ios-category-heading-title { flex-direction:row; align-items:baseline; gap:10px; }
   .ios-category-source-pill.ios-source-pill.ios-button { max-width:min(220px,36vw); }
   .ios-profile-heading { grid-template-columns:minmax(0,1fr) auto; }
   .ios-profile-source-pill.ios-source-pill.ios-button { grid-column:1; grid-row:1; justify-self:start; min-width:0; max-width:min(260px,60vw); }

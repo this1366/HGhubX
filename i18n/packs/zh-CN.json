@@ -295,7 +295,6 @@
     "authors.unfollowed": "已取消关注 {0}",
     "category.allCategories": "全部分类",
     "category.allChannelsShown": "— 已展示全部频道 —",
-    "category.channels": "{0} 个频道",
     "category.contentPreview": "{0}内容预览",
     "category.refreshSuccess": "内容已更新",
     "category.refreshNoNew": "已是最新，暂无新内容",

@@ -266,7 +266,6 @@
     "authors.shuffle": "สุ่ม",
     "authors.unfollowed": "เลิกติดตาม {0} แล้ว",
     "category.allChannelsShown": "— แสดงช่องทั้งหมด —",
-    "category.channels": "{0} ช่อง",
     "category.contentPreview": "ตัวอย่างเนื้อหา {0}",
     "category.refreshSuccess": "อัปเดตเนื้อหาแล้ว",
     "category.refreshNoNew": "เป็นเวอร์ชันล่าสุด ไม่มีเนื้อหาใหม่",

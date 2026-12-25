@@ -469,7 +469,6 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
 
   const isDeferred = (key: string, preview?: PreviewEntry) => paused && (!preview || preview.loading || gate.has(key));
   const defaultPostPreview = previewFor("__posts__");
-  const totalChannels = channels.length + (showDefaultPosts ? 1 : 0);
   const hasShortcuts = declaredShortcuts.length > 0 || capabilities.catalog.topics || capabilities.catalog.tags || capabilities.catalog.authors;
   const [scrolled, setScrolled] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -479,10 +478,7 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
       <div className={`ios-page-heading ${isMobile ? "ios-category-heading-compact is-tab-heading" : ""} shrink-0 ${scrolled ? "is-scrolled" : ""}`}>
         <div className="ios-category-heading-row">
           {isMobile && <ActiveSourcePill className="ios-profile-source-pill" />}
-          <div className="ios-category-heading-title">
-            {!isMobile && <h1 className="ios-page-title text-on shrink-0">{tr("nav.categories")}</h1>}
-            <span className="text-[13px] font-medium text-mut whitespace-nowrap">{tr("category.channels", totalChannels)}</span>
-          </div>
+          {!isMobile && <h1 className="ios-page-title text-on shrink-0">{tr("nav.categories")}</h1>}
           {capabilities.search && (
             <Button className="ios-icon-button ios-tab-heading-search" data-search-entry="category"
               aria-label={tr("common.search")}

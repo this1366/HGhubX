@@ -295,7 +295,6 @@
     "authors.unfollowed": "Unfollowed {0}",
     "category.allCategories": "All Categories",
     "category.allChannelsShown": "— All channels shown —",
-    "category.channels": "{0} channels",
     "category.contentPreview": "{0} Content Preview",
     "category.refreshSuccess": "Content updated",
     "category.refreshNoNew": "Up to date, no new content",
