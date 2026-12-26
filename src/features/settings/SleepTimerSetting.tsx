@@ -6,9 +6,13 @@ import { isAndroid } from "../../shared/api/api";
 import { formatSleepRemaining, startSleepTimer, stopSleepTimer, useSleepTimer } from "../../shared/model/sleepTimer";
 import { SLEEP_TIMER_MAX_MINUTES } from "../../shared/storage/storage";
 
-const QUICK_MINUTES = [0, 30, 60, 90] as const;
-const MIN = 1;
+/** 快捷档只留 30 / 60 / 90 分钟；关闭定时由右上「重置」或把滑杆拖到 0 完成，不再重复提供「关闭」档。 */
+const QUICK_MINUTES = [30, 60, 90] as const;
+const MIN = 0;
+const MAX = SLEEP_TIMER_MAX_MINUTES;
 const STEP = 5;
+/** 从快捷档切到自定义时的起始分钟数。 */
+const CUSTOM_FALLBACK = 15;
 
 function clampMinutes(raw: number): number {
   return Number.isFinite(raw) ? Math.max(0, Math.min(SLEEP_TIMER_MAX_MINUTES, Math.round(raw))) : 0;
@@ -23,13 +27,13 @@ export default function SleepTimerSetting({ open, onClose }: { open: boolean; on
   const { running, remainingMs, minutes } = useSleepTimer();
   const [draft, setDraft] = useState(minutes);
   const sliderId = useId();
-  const inputId = useId();
 
   useEffect(() => {
     if (open) setDraft(minutes);
   }, [open, minutes]);
 
-  const pct = draft <= 0 ? 0 : Math.round((Math.min(draft, SLEEP_TIMER_MAX_MINUTES) * 100) / SLEEP_TIMER_MAX_MINUTES);
+  const inQuick = (QUICK_MINUTES as readonly number[]).includes(draft);
+  const pct = MAX > 0 ? Math.round((Math.min(Math.max(draft, 0), MAX) * 100) / MAX) : 0;
 
   const handleSave = () => {
     startSleepTimer(draft);
@@ -65,36 +69,34 @@ export default function SleepTimerSetting({ open, onClose }: { open: boolean; on
               key={value}
               type="button"
               aria-pressed={draft === value}
-              className="ios-filter-pill shrink-0"
+              className="ios-filter-pill shrink-0 min-w-[68px] justify-center"
               onClick={() => setDraft(value)}
             >
-              {value === 0 ? tr("settings.sleepTimerOff") : tr("settings.sleepTimerMinutes", value)}
+              {value}
             </Button>
           ))}
+          <Button
+            type="button"
+            aria-pressed={!inQuick}
+            className="ios-filter-pill shrink-0 min-w-[68px] justify-center"
+            onClick={() => setDraft(inQuick ? CUSTOM_FALLBACK : draft)}
+          >
+            {tr("settings.sleepTimerCustom")}
+          </Button>
         </div>
         <div className="ios-settings-slider">
           <div className="ios-settings-slider-heading ios-settings-slider-heading-inline">
-            <label htmlFor={sliderId}>{tr("settings.sleepTimerCustom")}</label>
-            <Input
-              id={inputId}
-              type="number"
-              min={MIN}
-              max={SLEEP_TIMER_MAX_MINUTES}
-              step={STEP}
-              value={draft}
-              aria-label={tr("settings.sleepTimerMinutesLabel")}
-              onChange={(event) => setDraft(clampMinutes(event.currentTarget.valueAsNumber))}
-              className="w-[76px] text-right"
-            />
+            <label htmlFor={sliderId}>{tr("settings.sleepTimerMinutesLabel")}</label>
+            <span aria-hidden="true">{tr("settings.sleepTimerMinutes", draft)}</span>
           </div>
           <Input
             id={sliderId}
             type="range"
             min={MIN}
-            max={SLEEP_TIMER_MAX_MINUTES}
+            max={MAX}
             step={STEP}
-            value={clampMinutes(Math.max(MIN, draft))}
-            aria-valuetext={draft <= 0 ? tr("settings.sleepTimerOff") : tr("settings.sleepTimerMinutes", draft)}
+            value={clampMinutes(draft)}
+            aria-valuetext={draft <= 0 ? tr("common.disabled") : tr("settings.sleepTimerMinutes", draft)}
             onChange={(event) => setDraft(clampMinutes(event.currentTarget.valueAsNumber))}
             className="ios-settings-range"
             style={{ "--settings-range-fill": `${pct}%` } as CSSProperties}
