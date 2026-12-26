@@ -46,18 +46,23 @@ function QuickTileButton({ tile, hidden, dragging, onPointerDown, onActivate }: 
   onPointerDown: (tile: QuickTile, e: ReactPointerEvent<HTMLButtonElement>) => void;
   onActivate: (tile: QuickTile) => void;
 }) {
+  // 带长按语义（显隐键/自带动作）的磁贴即使动作禁用也不挂原生 disabled：
+  // 原生 disabled 按钮会吞掉 pointer 事件导致无法长按隐藏（如「跳过本剧」无下一条时）。
+  // 动作禁用改由 activateTile 拦截短按，视觉用 is-action-disabled 复刻 :disabled 的置灰。
+  const gestureAlive = Boolean(tile.hideKey) || Boolean(tile.onLongPress);
   return (
     <Button
       type="button"
       data-quick-action={tile.id}
-      disabled={tile.disabled}
+      disabled={tile.disabled && !gestureAlive}
+      aria-disabled={tile.disabled && gestureAlive ? true : undefined}
       aria-busy={tile.busy}
       aria-pressed={tile.toggle ? tile.active : undefined}
       aria-label={tile.ariaLabel ?? tile.label}
       onClick={() => onActivate(tile)}
       onPointerDown={(e) => onPointerDown(tile, e)}
       onContextMenu={(e) => { e.preventDefault(); }}
-      className={`playback-quick-tile pressable${tile.active ? " is-on" : ""}${tile.tone ? ` is-${tile.tone}` : ""}${hidden ? " is-hidden-control" : ""}${dragging ? " is-dragging" : ""}`}
+      className={`playback-quick-tile pressable${tile.active ? " is-on" : ""}${tile.tone ? ` is-${tile.tone}` : ""}${hidden ? " is-hidden-control" : ""}${dragging ? " is-dragging" : ""}${tile.disabled && gestureAlive ? " is-action-disabled" : ""}`}
     >
       <span className="playback-quick-tile-icon" aria-hidden="true">{tile.icon}</span>
       <span className="playback-quick-tile-label">{tile.label}</span>
@@ -171,7 +176,7 @@ export function PlaybackSettingsPanel({
     if (tile.hideKey) toggleHiddenRef.current(tile.hideKey);
     else tile.onLongPress?.();
   };
-  const hasLongPress = (tile: QuickTile) => !tile.disabled && (Boolean(tile.hideKey) || Boolean(tile.onLongPress));
+  const hasLongPress = (tile: QuickTile) => Boolean(tile.hideKey) || Boolean(tile.onLongPress);
   const endGestureRef = useRef<(() => void) | null>(null);
   useEffect(() => () => endGestureRef.current?.(), []);
 
@@ -297,6 +302,7 @@ export function PlaybackSettingsPanel({
 
   const activateTile = useCallback((tile: QuickTile) => {
     if (suppressClickRef.current) { suppressClickRef.current = false; return; }
+    if (tile.disabled) return;
     tile.onClick();
   }, []);
   // 「跳过头尾」磁贴短按打开的设置弹窗（受控），读写同一份 skipIntroSecs/skipOutroSecs 偏好。

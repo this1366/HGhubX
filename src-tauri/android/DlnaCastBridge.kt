@@ -47,6 +47,7 @@ object DlnaCastBridge {
   private const val MAX_PROXY_CONNECTIONS = 32
   private const val POLL_INTERVAL_MS = 1_500L
   private const val AV_TRANSPORT_SERVICE = "urn:schemas-upnp-org:service:AVTransport:1"
+  private const val RENDERING_CONTROL_SERVICE = "urn:schemas-upnp-org:service:RenderingControl:1"
 
   private val workers = Executors.newFixedThreadPool(4)
   private val deviceLock = Any()
@@ -83,6 +84,7 @@ object DlnaCastBridge {
     var durationMs: Long = 0L,
     @Volatile var lastSeekAt: Long = 0L,
     val renderingControlUrl: String = "",
+    val renderingService: String = "",
     var volume: Int = -1,
   )
 
@@ -399,8 +401,9 @@ object DlnaCastBridge {
         ?.groupValues?.getOrNull(1)?.trim()?.let { unescapeXml(it) }
         ?: "DLNA"
       val controlUrl = resolveUrl(key, control)
-      val rcControl = findServiceControlUrl(xml, "RenderingControl")
-      val rcUrl = rcControl?.let { resolveUrl(key, it) } ?: ""
+      val rcService = findRenderingControlService(xml)
+      val rcUrl = rcService?.second?.let { resolveUrl(key, it) } ?: ""
+      val rcType = rcService?.first ?: RENDERING_CONTROL_SERVICE
       if (controlUrl == null) {
         drop("bad-control-url")
         return@execute
@@ -417,11 +420,12 @@ object DlnaCastBridge {
       synchronized(deviceLock) {
         if (generation != scanGeneration.get()) { devices.remove(key); return@execute }
         devices[key] = JSONObject().put("name", name.take(80)).put("controlUrl", controlUrl)
-          .put("metaArg", metaArg).put("rcUrl", rcUrl)
+          .put("metaArg", metaArg).put("rcUrl", rcUrl).put("rcService", if (rcUrl.isNotEmpty()) rcType else "")
       }
       log("dlna.parse_filter", "loc", hash8(key), "deviceType", deviceType, "kept", 1)
       emit(JSONObject().put("type", "device")
-        .put("id", key).put("name", name.take(80)).put("controlUrl", controlUrl).put("rcUrl", rcUrl))
+        .put("id", key).put("name", name.take(80)).put("controlUrl", controlUrl).put("rcUrl", rcUrl)
+        .put("rcService", if (rcUrl.isNotEmpty()) rcType else ""))
     }
     return true
   }
@@ -433,14 +437,18 @@ object DlnaCastBridge {
     null
   }
 
-  /** 按服务名（如 RenderingControl）提取其 controlURL。 */
-  private fun findServiceControlUrl(xml: String, serviceName: String): String? {
+  /** 提取 RenderingControl 服务的 serviceType（含版本号）与 controlURL；音量命令必须带本服务标识而非 AVTransport。 */
+  private fun findRenderingControlService(xml: String): Pair<String, String>? {
     val serviceRe = Regex("(?is)<service[^>]*>(.*?)</service>")
     for (match in serviceRe.findAll(xml)) {
       val block = match.groupValues[1]
-      if (block.contains("service:$serviceName:")) {
-        return Regex("(?is)<controlURL[^>]*>(.*?)</controlURL>").find(block)?.groupValues?.getOrNull(1)?.trim()
-      }
+      if (!block.contains("service:RenderingControl:")) continue
+      val control = Regex("(?is)<controlURL[^>]*>(.*?)</controlURL>").find(block)?.groupValues?.getOrNull(1)?.trim()
+      if (control.isNullOrEmpty()) continue
+      val type = Regex("(?is)<serviceType[^>]*>(.*?)</serviceType>").find(block)?.groupValues?.getOrNull(1)?.trim()?.take(120)
+        ?.takeIf { it.matches(Regex("urn:[A-Za-z0-9()+,*\\-.:%]+")) }
+        ?: RENDERING_CONTROL_SERVICE
+      return type to control
     }
     return null
   }
@@ -526,6 +534,7 @@ object DlnaCastBridge {
       id = sessionId,
       controlUrl = device.getString("controlUrl"),
       renderingControlUrl = device.optString("rcUrl", ""),
+      renderingService = device.optString("rcService", ""),
       deviceName = device.getString("name"),
       sourceUrl = url,
       headers = headers,
@@ -669,8 +678,11 @@ object DlnaCastBridge {
             .put("durationMs", session.durationMs).put("volume", clamped))
           workers.execute {
             try {
+              // SetVolume 属 RenderingControl 服务：envelope 命名空间与 SOAPAction 必须用
+              // 设备声明的 RenderingControl serviceType，沿用 AVTransport 会被设备判为非法动作而静默失败。
               soap(session.renderingControlUrl, "SetVolume",
-                "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>" + clamped + "</DesiredVolume>")
+                "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>" + clamped + "</DesiredVolume>",
+                session.renderingService.ifEmpty { RENDERING_CONTROL_SERVICE })
               log("dlna.volume", "ok", 1, "v", clamped)
             } catch (e: Throwable) {
               log("dlna.volume", "ok", 0, *errOf(e))
@@ -787,18 +799,18 @@ object DlnaCastBridge {
 
   // ---------------------------------------------------------------- SOAP
 
-  private fun soap(controlUrl: String, action: String, args: String) {
-    soapResult(controlUrl, action, args)
+  private fun soap(controlUrl: String, action: String, args: String, service: String = AV_TRANSPORT_SERVICE) {
+    soapResult(controlUrl, action, args, service)
   }
 
-  private fun soapResult(controlUrl: String, action: String, args: String): String {
+  private fun soapResult(controlUrl: String, action: String, args: String, service: String = AV_TRANSPORT_SERVICE): String {
     val envelope = ("<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
       "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
       "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">" +
-      "<s:Body><u:" + action + " xmlns:u=\"" + AV_TRANSPORT_SERVICE + "\">" + args +
+      "<s:Body><u:" + action + " xmlns:u=\"" + service + "\">" + args +
       "</u:" + action + "></s:Body></s:Envelope>")
     return try {
-      soapViaHttpClient(controlUrl, action, envelope)
+      soapViaHttpClient(controlUrl, action, envelope, service)
     } catch (e: Throwable) {
       // 廉价投屏器两类典型故障都必须走裸 socket，不能只兜 ProtocolException：
       //  1) 畸形状态行（HTTP/0.0 400/200）→ ProtocolException；
@@ -812,12 +824,12 @@ object DlnaCastBridge {
       if (code != null) throw e
       log("dlna.soap.raw", "action", action, "reason", "transport",
         "errClass", e.javaClass.simpleName, "errMsg", (e.message ?: "").replace('\n', ' ').take(100))
-      soapViaRawSocket(controlUrl, action, envelope)
+      soapViaRawSocket(controlUrl, action, envelope, service)
     }
   }
 
   /** 裸 socket SOAP：兼容 HTTP/0.0 等畸形响应的设备。 */
-  private fun soapViaRawSocket(controlUrl: String, action: String, envelope: String): String {
+  private fun soapViaRawSocket(controlUrl: String, action: String, envelope: String, service: String): String {
     val uri = URI(controlUrl)
     val host = uri.host
     val port = if (uri.port > 0) uri.port else 80
@@ -827,7 +839,7 @@ object DlnaCastBridge {
     val head = ("POST $path HTTP/1.1\r\n" +
       "Host: $host:$port\r\n" +
       "Content-Type: text/xml; charset=\"utf-8\"\r\n" +
-      "SOAPACTION: \"" + AV_TRANSPORT_SERVICE + "#" + action + "\"\r\n" +
+      "SOAPACTION: \"" + service + "#" + action + "\"\r\n" +
       "Content-Length: " + bytes.size + "\r\n" +
       "Connection: close\r\n\r\n").toByteArray(Charsets.US_ASCII)
     return java.net.Socket().use { sock ->
@@ -855,14 +867,14 @@ object DlnaCastBridge {
     }
   }
 
-  private fun soapViaHttpClient(controlUrl: String, action: String, envelope: String): String {
+  private fun soapViaHttpClient(controlUrl: String, action: String, envelope: String, service: String): String {
     val conn = openHttp(URI(controlUrl).toURL())
     conn.connectTimeout = SOAP_TIMEOUT_MS
     conn.readTimeout = SOAP_TIMEOUT_MS
     conn.requestMethod = "POST"
     conn.doOutput = true
     conn.setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"")
-    conn.setRequestProperty("SOAPACTION", "\"" + AV_TRANSPORT_SERVICE + "#" + action + "\"")
+    conn.setRequestProperty("SOAPACTION", "\"" + service + "#" + action + "\"")
     val bytes = envelope.toByteArray(Charsets.UTF_8)
     conn.setRequestProperty("Content-Length", bytes.size.toString())
     // 单连接型廉价渲染器（Mebox）在连接被复用/复写后会拒连后续请求，

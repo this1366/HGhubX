@@ -6,8 +6,8 @@ import { isAndroid } from "../../shared/api/api";
 import { formatSleepRemaining, startSleepTimer, stopSleepTimer, useSleepTimer } from "../../shared/model/sleepTimer";
 import { SLEEP_TIMER_MAX_MINUTES } from "../../shared/storage/storage";
 
-/** 快捷档只留 30 / 60 / 90 分钟；关闭定时由右上「重置」或把滑杆拖到 0 完成，不再重复提供「关闭」档。 */
-const QUICK_MINUTES = [30, 60, 90] as const;
+/** 快捷档只留 30 / 60 / 90 / 120 分钟；关闭定时由右上「重置」或把滑杆拖到 0 完成，不再重复提供「关闭」档。 */
+const QUICK_MINUTES = [30, 60, 90, 120] as const;
 const MIN = 0;
 const MAX = SLEEP_TIMER_MAX_MINUTES;
 const STEP = 5;
@@ -19,7 +19,7 @@ function clampMinutes(raw: number): number {
 /**
  * 「定时关闭」设置弹窗（受控）：由「首页 > 播放设置 > 定时关闭」磁贴短按打开。
  * 视觉与结构沿用「跳过头尾」弹窗：标题 + 右上「重置」+ 底部等宽「取消 / 保存」。
- * 快捷档只有 30 / 60 / 90，滑杆常驻可拖（0–180 分钟，步长 5）：拖动即取消快捷档高亮，
+ * 快捷档只有 30 / 60 / 90 / 120，滑杆常驻可拖（0–180 分钟，步长 5）：拖动即取消快捷档高亮，
  * 点快捷档同步滑杆位置。保存即按所选分钟数起倒计时并持久化；拖到 0 或点「重置」即刻关闭定时。
  */
 export default function SleepTimerSetting({ open, onClose }: { open: boolean; onClose: () => void }) {

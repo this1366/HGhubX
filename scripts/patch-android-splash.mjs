@@ -748,7 +748,7 @@ class MainActivity : TauriActivity() {
   private fun moveToBackgroundOrPip() {
     if (isFinishing || isDestroyed) return
     val enteredPip = ::pipHelper.isInitialized &&
-      pipHelper.shouldAutoEnterPip() &&
+      pipHelper.shouldAutoEnterPip(this) &&
       pipHelper.enterPipNow(this, currentWebView())
     if (!enteredPip) {
       moveTaskToBack(true)
@@ -757,7 +757,9 @@ class MainActivity : TauriActivity() {
 
   private fun scheduleBackgroundResume() {
     val token = ++bgResumeToken
-    for (delay in longArrayOf(80L, 260L)) {
+    // Chromium 的媒体策略常在 activity 停止数百毫秒后才补暂停 audible 元素，
+    // 只靠 80/260ms 两拍会错过这一拍、让会话停在暂停态；追加 900ms 兜底恢复。
+    for (delay in longArrayOf(80L, 260L, 900L)) {
       mainHandler.postDelayed({
         if (token != bgResumeToken || isFinishing || isDestroyed) return@postDelayed
         val inPip = inNativePip || (::pipHelper.isInitialized && pipHelper.isInPipMode(this))
@@ -1889,7 +1891,7 @@ class MainActivity : TauriActivity() {
     // browser verification modal is visible above MainActivity, or when opt-in background
     // playback is active.
     val inPip = inNativePip || (::pipHelper.isInitialized && pipHelper.isInPipMode(this))
-    val keepForAutoPip = !inPip && ::pipHelper.isInitialized && pipHelper.shouldAutoEnterPip()
+    val keepForAutoPip = !inPip && ::pipHelper.isInitialized && pipHelper.shouldAutoEnterPip(this)
     val keepForBrowserFetch = ::browserFetchClient.isInitialized && browserFetchClient.isInteractiveVisible()
     if ((inPip || keepForAutoPip || backgroundPlayActive || keepForBrowserFetch) && !isFinishing && !isDestroyed) {
       if (inPip || keepForAutoPip) webViewKeptResumedForPip = true

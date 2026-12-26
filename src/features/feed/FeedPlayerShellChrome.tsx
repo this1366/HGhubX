@@ -704,7 +704,7 @@ export function FeedPlayerShellChrome({
               onSkipSeries={skipSeries}
               onDownload={kind === "video" && activeSource?.id ? handleDownload : undefined}
               downloadBusy={dlBusy}
-              onCast={isDlnaCastSupported() ? openCastModal : undefined}
+              onCast={isDlnaCastSupported() ? () => { setPanel(null); openCastModal(); } : undefined}
               castActive={Boolean(castState.session)}
               canLines={capabilities.lines}
               onOpenLines={() => { setPanel(null); openLinePicker(); }}

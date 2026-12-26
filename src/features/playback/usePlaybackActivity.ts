@@ -299,6 +299,14 @@ export function usePlaybackActivity(
           previous.current = true;
           resume("page_visible");
         }
+      } else if (nextActive && wanted.current) {
+        // 后台保活期间被系统/WebView 瞬时暂停（无显式用户暂停，wanted 仍为真）时，
+        // 回前台没有恢复路径，表现为「点开就自动停」；此处按播放意图补一次恢复。
+        const v = videoRef.current;
+        if (v && v.paused && !v.ended && !v.seeking) {
+          previous.current = true;
+          resume("page_visible");
+        }
       }
       setDocHidden(false);
     };

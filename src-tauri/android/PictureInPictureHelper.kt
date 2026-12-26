@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.Process
 import android.util.Log
 import android.util.Rational
 import android.webkit.WebView
@@ -288,9 +289,30 @@ class PictureInPictureHelper(
     return Api26Pip.isInPipMode(activity)
   }
 
-  fun shouldAutoEnterPip(): Boolean {
+  /**
+   * 系统级画中画授权（OEM ROM 常默认拒绝）：仅当允许时才认可自动小窗路径。
+   * 未授权却按「自动画中画」唤醒 WebView，会造成「后台播放」关闭时音频仍在后台续命。
+   */
+  fun isPipAllowed(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+    return try {
+      val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? android.app.AppOpsManager ?: return true
+      val mode = try {
+        @Suppress("DEPRECATION")
+        appOps.unsafeCheckOpNoThrow(android.app.AppOpsManager.OPSTR_PICTURE_IN_PICTURE, Process.myUid(), context.packageName)
+      } catch (_: Throwable) {
+        // 查询本身失败按旧行为放行，避免误杀画中画功能
+        android.app.AppOpsManager.MODE_ALLOWED
+      }
+      mode == android.app.AppOpsManager.MODE_ALLOWED || mode == android.app.AppOpsManager.MODE_DEFAULT
+    } catch (_: Throwable) {
+      true
+    }
+  }
+
+  fun shouldAutoEnterPip(context: Context): Boolean {
     val cur = state
-    return !released && cur.enabled && cur.playing
+    return !released && cur.enabled && cur.playing && isPipAllowed(context)
   }
 
   fun register(activity: Activity) {
