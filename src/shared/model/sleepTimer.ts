@@ -16,6 +16,9 @@ export type SleepTimerState = {
   minutes: number;
 };
 
+/** 从未设置过时长时，长按开启使用的默认分钟数。 */
+export const SLEEP_TIMER_DEFAULT_MINUTES = 60;
+
 let state: SleepTimerState = { running: false, endsAt: 0, remainingMs: 0, minutes: 0 };
 let minutesLoaded = false;
 let intervalId: number | null = null;
@@ -102,6 +105,24 @@ export function stopSleepTimer(): void {
   writeSleepTimerMinutes(0);
   state = { running: false, endsAt: 0, remainingMs: 0, minutes: 0 };
   emit();
+}
+
+/** 暂时关闭定时：停表并退出倒计时，但保留上次设置的时长（不清持久化值）。 */
+export function disableSleepTimer(): void {
+  ensureMinutesLoaded();
+  stopInterval();
+  state = { ...state, running: false, endsAt: 0, remainingMs: 0 };
+  emit();
+}
+
+/**
+ * 长按开关：未在计时则开启——有上次时长就用上次时长，从未设置过则按 60 分钟；
+ * 正在计时则关闭——仅停表，保留上次时长。
+ */
+export function toggleSleepTimer(): void {
+  ensureMinutesLoaded();
+  if (state.running) { disableSleepTimer(); return; }
+  startSleepTimer(state.minutes > 0 ? state.minutes : SLEEP_TIMER_DEFAULT_MINUTES);
 }
 
 /** 到期动作注册（由播放壳挂载时登记暂停入口）。 */

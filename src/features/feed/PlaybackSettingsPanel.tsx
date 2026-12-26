@@ -16,7 +16,7 @@ import { isAndroid } from "../../shared/api/api";
 import { LanHandoffIcon } from "../settings/lan/lanIcons";
 import SkipIntroOutroSetting from "../settings/SkipIntroOutroSetting";
 import SleepTimerSetting from "../settings/SleepTimerSetting";
-import { formatSleepRemaining, useSleepTimer } from "../../shared/model/sleepTimer";
+import { formatSleepRemaining, toggleSleepTimer, useSleepTimer } from "../../shared/model/sleepTimer";
 
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
 
@@ -83,6 +83,8 @@ type QuickTile = {
   onClick: () => void;
   /** 关联的首页控件显隐键；设置后该磁贴支持长按切换首页对应控件显隐。 */
   hideKey?: PlaybackButton;
+  /** 无首页显隐键的磁贴可自带长按动作（如「定时关闭」长按开/关定时）；与拖拽排序共用同一抬起判定。 */
+  onLongPress?: () => void;
 };
 
 export type PlaybackSettingsPanelProps = {
@@ -160,6 +162,14 @@ export function PlaybackSettingsPanel({
   orderRef.current = playbackTileOrder;
   const toggleHiddenRef = useRef(toggleHidden);
   toggleHiddenRef.current = toggleHidden;
+  /** 长按原地松手要执行的动作：有显隐键切显隐，否则执行磁贴自带动作。 */
+  const longPressRef = useRef<(tile: QuickTile) => void>(() => {});
+  longPressRef.current = (tile: QuickTile) => {
+    triggerHaptic("tap");
+    if (tile.hideKey) toggleHiddenRef.current(tile.hideKey);
+    else tile.onLongPress?.();
+  };
+  const hasLongPress = (tile: QuickTile) => !tile.disabled && (Boolean(tile.hideKey) || Boolean(tile.onLongPress));
   const endGestureRef = useRef<(() => void) | null>(null);
   useEffect(() => () => endGestureRef.current?.(), []);
 
@@ -178,7 +188,7 @@ export function PlaybackSettingsPanel({
       startY: e.clientY,
       lastX: e.clientX,
       lastY: e.clientY,
-      canHide: Boolean(tile.hideKey) && !tile.disabled,
+      canHide: hasLongPress(tile),
       armed: false,
       dragging: false,
       timer: null as number | null,
@@ -240,11 +250,8 @@ export function PlaybackSettingsPanel({
     const onUp = (ev: PointerEvent) => {
       if (ev.pointerId !== g.pointerId) return;
       if (g.armed && !g.dragging) {
-        // 长按抬起后原地松手：提交显隐切换（抑制位在抬起时已置）
-        if (g.canHide && g.tile.hideKey) {
-          triggerHaptic("tap");
-          toggleHiddenRef.current(g.tile.hideKey);
-        }
+        // 长按抬起后原地松手：提交显隐切换或磁贴自带的长按动作（抑制位在抬起时已置）
+        if (g.canHide) longPressRef.current(g.tile);
       } else if (g.dragging) {
         suppressClickRef.current = true;
       }
@@ -262,10 +269,9 @@ export function PlaybackSettingsPanel({
     g.timer = window.setTimeout(() => {
       g.timer = null;
       if (!touchLike) {
-        if (g.canHide && g.tile.hideKey) {
+        if (g.canHide) {
           suppressClickRef.current = true;
-          triggerHaptic("tap");
-          toggleHiddenRef.current(g.tile.hideKey);
+          longPressRef.current(g.tile);
         }
         finish();
         return;
@@ -310,7 +316,7 @@ export function PlaybackSettingsPanel({
     { id: "skipSeries", hideKey: "skipSeries", label: tr("feed.skipSeries"), ariaLabel: tr("feed.skipSeries"), icon: <INext size={18} />, disabled: playbackDisabled || !canSkip, onClick: () => { if (!onSkipSeries) return; triggerHaptic("tap"); onSkipSeries(); } };
   const replayTile: QuickTile | null =
     hasMedia && !playbackDisabled && onReplay
-      ? { id: "replay", label: tr("feed.replayEpisode"), icon: <IRefresh size={18} />, onClick: onReplay }
+      ? { id: "replay", label: tr("feed.loopPlay"), ariaLabel: tr("feed.loopPlay"), icon: <IRefresh size={18} />, onClick: onReplay }
       : null;
   const muteTile: QuickTile | null =
     hasMedia && onToggleMuted
@@ -384,8 +390,10 @@ export function PlaybackSettingsPanel({
       : null;
   // 「定时关闭」磁贴常驻：倒计时中显示剩余时间并高亮，未倒计时显示功能名，短按打开设置弹窗。
   const sleepRemaining = formatSleepRemaining(sleepTimer.remainingMs);
+  // 长按原地松手 = 开/关定时（开启沿用上次时长，从未设置则 60 分钟；关闭只停表不清时长）；
+  // 长按后继续拖动仍是排序，短按打开设置弹窗。
   const sleepTimerTile: QuickTile =
-    { id: "sleepTimer", label: sleepTimer.running ? sleepRemaining : tr("settings.sleepTimer"), ariaLabel: sleepTimer.running ? tr("settings.sleepTimerRemaining", sleepRemaining) : tr("settings.sleepTimer"), icon: <IMoon size={18} />, active: sleepTimer.running, toggle: true, onClick: () => setSleepTimerOpen(true) };
+    { id: "sleepTimer", label: sleepTimer.running ? sleepRemaining : tr("settings.sleepTimer"), ariaLabel: sleepTimer.running ? tr("settings.sleepTimerRemaining", sleepRemaining) : tr("settings.sleepTimer"), icon: <IMoon size={18} />, active: sleepTimer.running, toggle: true, onClick: () => setSleepTimerOpen(true), onLongPress: () => toggleSleepTimer() };
   // 「极简画面 / 恢复画面」切换磁贴：非极简态点击应用 MINIMAL_HIDDEN 预设，极简态点击还原（与设置页原两颗按钮同逻辑）。
   const hiddenSet = new Set(hiddenPlaybackButtons);
   const isMinimalView = MINIMAL_HIDDEN_PLAYBACK_BUTTONS.every(id => hiddenSet.has(id))
