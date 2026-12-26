@@ -757,10 +757,18 @@ object DlnaCastBridge {
       "</u:" + action + "></s:Body></s:Envelope>")
     return try {
       soapViaHttpClient(controlUrl, action, envelope)
-    } catch (e: java.net.ProtocolException) {
-      // 廉价投屏器常回畸形状态行（HTTP/0.0 400/200），HttpURLConnection 直接抛异常。
-      // 改用裸 socket 收发，只解析状态码与 body，绕开严格协议校验。
-      log("dlna.soap.raw", "action", action, "reason", "protocol-exception",
+    } catch (e: Throwable) {
+      // 廉价投屏器两类典型故障都必须走裸 socket，不能只兜 ProtocolException：
+      //  1) 畸形状态行（HTTP/0.0 400/200）→ ProtocolException；
+      //  2) 连接池复用登错 / 单连接服务踢连接 → "unexpected end of stream"、"Socket is closed"、
+      //     以及随后的 ConnectException（Mebox 实测：首次断流后 HttpURLConnection 池内的连接
+      //     全部作废，后续 6 次变体重试全部连不上，而同一端口用裸 socket 每次都能连上）。
+      // 并把动作语义（4xx/5xx 的 UPnP 错误码）与传输层故障区分开：前者不应重试裸 socket。
+      val code = (e as? java.io.IOException)?.message?.let {
+        Regex("soap-(\\d{3})").find(it)?.groupValues?.getOrNull(1)?.toIntOrNull()
+      }
+      if (code != null) throw e
+      log("dlna.soap.raw", "action", action, "reason", "transport",
         "errClass", e.javaClass.simpleName, "errMsg", (e.message ?: "").replace('\n', ' ').take(100))
       soapViaRawSocket(controlUrl, action, envelope)
     }
@@ -815,6 +823,9 @@ object DlnaCastBridge {
     conn.setRequestProperty("SOAPACTION", "\"" + AV_TRANSPORT_SERVICE + "#" + action + "\"")
     val bytes = envelope.toByteArray(Charsets.UTF_8)
     conn.setRequestProperty("Content-Length", bytes.size.toString())
+    // 单连接型廉价渲染器（Mebox）在连接被复用/复写后会拒连后续请求，
+    // 禁用 keep-alive 让每次 SOAP 都走全新连接。
+    conn.setRequestProperty("Connection", "close")
     conn.outputStream.use { it.write(bytes) }
     val code = conn.responseCode
     val stream = if (code in 200..299) conn.inputStream else conn.errorStream ?: conn.inputStream
