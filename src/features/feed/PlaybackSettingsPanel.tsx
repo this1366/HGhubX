@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { Button, SegmentedControl, Surface } from "../../shared/ui/ios/controls";
 import { Toggle } from "../../shared/ui/ui";
 import {
-  IBoltF, IClock, IClose, IComment, IExpand, IEyeOff, IFilm, IHeart, IHeartF,
+  IBoltF, ICast, IClock, IClose, IComment, IExpand, IEyeOff, IFilm, IHeart, IHeartF,
   IList, ILockF, IMoon, INext, IRefresh, IStar, IStarF, IVertSwap, IVol, IVolMute, IHome,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
@@ -125,6 +125,9 @@ export type PlaybackSettingsPanelProps = {
   downloadBusy?: boolean;
   canLines?: boolean;
   onOpenLines?: () => void;
+  /** 投屏入口（原生 DLNA 可用时传入）与在播状态。 */
+  onCast?: () => void;
+  castActive?: boolean;
   fs?: boolean;
   fullscreenHidden?: boolean;
   onToggleFullscreen?: () => void;
@@ -146,6 +149,7 @@ export function PlaybackSettingsPanel({
   skipIntroOutroOn = false, backgroundPlay = false, onToggleBackgroundPlay,
   onDownload, downloadBusy = false,
   onOpenHandoff, onClose,
+  onCast, castActive = false,
 }: PlaybackSettingsPanelProps) {
   const { hiddenPlaybackButtons, setHiddenPlaybackButtons, playbackTileOrder, setPlaybackTileOrder, loopPlay, setLoopPlay } = usePreferences();
   const toggleHidden = useCallback((id: PlaybackButton) => {
@@ -387,6 +391,10 @@ export function PlaybackSettingsPanel({
     onToggleBackgroundPlay
       ? { id: "backgroundPlay", hideKey: "backgroundPlay", label: tr("settings.backgroundPlay"), ariaLabel: tr("settings.backgroundPlay"), icon: <IHome size={18} />, active: backgroundPlay, toggle: true, onClick: onToggleBackgroundPlay }
       : null;
+  // 「投屏」磁贴：短按打开设备列表（与全屏/竖屏顶栏同一 openCastModal），长按沿用「点赞」那套切显隐与拖拽排序。
+  const castTile: QuickTile | null = onCast
+    ? { id: "cast", hideKey: "cast", label: tr("player.cast"), ariaLabel: tr("player.cast"), icon: <ICast size={18} />, active: castActive, toggle: true, onClick: () => { triggerHaptic("tap"); onCast(); } }
+    : null;
   // 「定时关闭」磁贴常驻：倒计时中显示剩余时间并高亮，未倒计时显示功能名，短按打开设置弹窗。
   const sleepRemaining = formatSleepRemaining(sleepTimer.remainingMs);
   // 长按原地松手 = 开/关定时（开启沿用上次时长，从未设置则 60 分钟；关闭只停表不清时长）；
@@ -402,7 +410,7 @@ export function PlaybackSettingsPanel({
   const tilesById = new Map<string, QuickTile>();
   // 槽位键仍为 replay，保持用户既有磁贴排序持久化不变。
   for (const t of [episodeTile, swipeTile, loopTile, muteTile, commentsTile, pipTile,
-    lockTile, likeTile, favoriteTile, downloadTile, hdTile, fitTile,
+    lockTile, likeTile, favoriteTile, castTile, downloadTile, hdTile, fitTile,
     rateTile, skipTile, fullscreenTile, skipIntroOutroTile, sleepTimerTile, backgroundPlayTile, minimalTile]) {
     if (t) tilesById.set(t.id, t);
   }

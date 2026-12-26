@@ -5,7 +5,7 @@ import { cover, isAndroid, isMobile } from "../../shared/api/api";
 import { useAccount, useNavigationActions, usePlaybackAudio, usePlaybackChrome, usePreferences, useSourceState, useStickyToast, useToast } from "../../shared/model/store";
 import { Img, registerRotatedToastHost } from "../../shared/ui/ui";
 import { registerOverlayBack } from "../../shared/lib/back";
-import { PlaybackLock, VideoSurface, createPlaybackClock, preloadHls, useMediaSession, type VideoHandle } from "../playback";
+import { PlaybackLock, VideoSurface, createPlaybackClock, isDlnaCastSupported, openCastModal, preloadHls, useDlnaCast, useMediaSession, type VideoHandle } from "../playback";
 import { LandscapeBrightnessOverlay, LandscapeGestureHud, usePlaybackQuality } from "../playback/LandscapeGestureHud";
 import { useLandscapeGestures } from "../playback/useLandscapeGestures";
 import { computeFeedWindow, useFeedMediaCache } from "./feedCache";
@@ -426,6 +426,7 @@ export default function Feed({
   const duoDocked = !isDesktop && !fs && (duo.splitMode === "side-third" || duo.splitMode === "side-half") && !!panel && panel !== "more";
   const duoSeated = !isDesktop && !fs && duo.splitMode === "seated";
   const inlineTopTools = !isDesktop && (fs || mode === "context");
+  const castState = useDlnaCast();
   const mobileTopTools = !isDesktop ? (
     <FeedMobileTopTools inline={inlineTopTools}
       isDesktop={isDesktop} controlsLocked={controlsLocked} active={active && !searching} fs={fs} idle={chromeIdle}
@@ -436,6 +437,8 @@ export default function Feed({
       rate={effRate} setRate={setRate} onUnlockSpeed={unlockSpeed}
       onLock={kind === "video" || post?.video_url ? lockControls : undefined}
       onOpenMore={() => setPanel("more")}
+      onCast={isDlnaCastSupported() ? openCastModal : undefined}
+      castActive={Boolean(castState.session)}
       playbackDisabled={kind === "video" && !capabilities.playback.hls && !capabilities.playback.mp4}
       searchLabel={kind === "post" ? tr("feed.searchPosts") : tr("feed.searchVideos")}
       onSearch={mode === "context" && capabilities.search ? () => { closePanels(); setSearching(true); } : undefined}

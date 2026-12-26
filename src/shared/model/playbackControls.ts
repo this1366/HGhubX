@@ -22,6 +22,7 @@ export const PLAYBACK_BUTTONS = [
   { id: "swipeEpisode", label: N_("player.swipeForEpisodes"), hint: N_("shared.portraitDockStillAvailableInMore") },
   { id: "skipSeries", label: N_("feed.skipSeries"), hint: N_("shared.portraitDockStillAvailableInMore") },
   { id: "skipIntroOutro", label: N_("settings.skipIntroOutro"), hint: N_("shared.portraitDockStillAvailableInMore") },
+  { id: "cast", label: N_("player.cast"), hint: N_("shared.portraitAndFullscreenTopRight") },
   { id: "backgroundPlay", label: N_("settings.backgroundPlay"), hint: N_("shared.portraitDockStillAvailableInMore") },
   { id: "fullscreen", label: N_("common.fullscreen"), hint: N_("shared.portraitAndFullscreenDockStill") },
   { id: "rate", label: N_("common.speed"), hint: N_("shared.fullscreenBarHoldVideoOrOpen") },
@@ -45,6 +46,7 @@ export const MINIMAL_HIDDEN_PLAYBACK_BUTTONS: readonly PlaybackButton[] = [
   "download",
   "skipSeries",
   "fullscreen",
+  "cast",
 ];
 
 const playbackButtonIds = new Set<string>(PLAYBACK_BUTTONS.map(({ id }) => id));
@@ -73,7 +75,7 @@ export const PLAYBACK_TILE_IDS = [
   "mute", "comments",
   "lockControls", "like", "favorite",
   "download", "preferHd", "portraitFit",
-  "rate", "skipSeries", "fullscreen",
+  "rate", "skipSeries", "fullscreen", "cast",
   "skipIntroOutro", "sleepTimer", "backgroundPlay", "minimalView",
 ] as const;
 

@@ -557,7 +557,7 @@ export function FeedPlayerShellChrome({
                 className={`mobile-fs-pill shrink-0 flex items-center px-3 h-9 rounded-full text-[13px] font-bold pressable ${effRate !== 1 ? "bg-white text-[#191919]" : "hg-chip hg-ink-2"}`}>
                 {formatPlaybackRate(effRate)}x
               </Button>}
-              {isDlnaCastSupported() && (
+              {isDlnaCastSupported() && !isHidden("cast") && (
                 <Button onClick={openCastModal} aria-label={tr("player.cast")} title={tr("player.cast")}
                   className="mobile-fs-btn hg-chip shrink-0 w-9 h-9 rounded-full flex items-center justify-center pressable">
                   <ICast size={17} />
@@ -703,6 +703,8 @@ export function FeedPlayerShellChrome({
               onSkipSeries={skipSeries}
               onDownload={kind === "video" && activeSource?.id ? handleDownload : undefined}
               downloadBusy={dlBusy}
+              onCast={isDlnaCastSupported() ? openCastModal : undefined}
+              castActive={Boolean(castState.session)}
               canLines={capabilities.lines}
               onOpenLines={() => { setPanel(null); openLinePicker(); }}
               fs={fs}
@@ -835,6 +837,7 @@ export function FeedMobileTopTools({
   muted = false, onToggleMuted, onLock, onOpenMore,
   rate, setRate, onUnlockSpeed,
   playbackDisabled = false, searchLabel, onSearch,
+  onCast, castActive = false,
 }: {
   isDesktop: boolean;
   controlsLocked: boolean;
@@ -865,6 +868,9 @@ export function FeedMobileTopTools({
   playbackDisabled?: boolean;
   searchLabel?: string;
   onSearch?: () => void;
+  /** 竖屏投屏入口：与全屏顶栏同源（`openCastModal`），仅在原生 DLNA 可用时传入。 */
+  onCast?: () => void;
+  castActive?: boolean;
 }) {
   const { hiddenPlaybackButtons } = usePreferences();
   if (isDesktop || controlsLocked || !active || (fs && idle) || (!fs && clean)) return null;
@@ -959,6 +965,14 @@ export function FeedMobileTopTools({
           onClick={onToggleMuted}
           className={`feed-top-tool-btn pressable${muted ? " is-active" : ""}`}>
           {muted ? <IVolMute size={16} /> : <IVol size={16} />}
+        </Button>
+      )}
+      {!fs && onCast && !isHidden("cast") && (
+        <Button type="button"
+          aria-label={tr("player.cast")} title={tr("player.cast")} aria-pressed={castActive || undefined}
+          onClick={onCast}
+          className={`feed-top-tool-btn pressable${castActive ? " is-active" : ""}`}>
+          <ICast size={16} />
         </Button>
       )}
       {showPortraitMore && (
