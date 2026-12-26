@@ -519,10 +519,11 @@ object DlnaCastBridge {
     sessions[sessionId] = session
     val mime = obj.optString("mime", guessMime(url))
     workers.execute {
+      val safeTitle = toAsciiEntities(escapeXml(session.title.ifEmpty { "HGhubX" }))
       val didl = "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" " +
-        "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:res=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">" +
+        "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">" +
         "<item id=\"0\" parentID=\"-1\" restricted=\"1\">" +
-        "<dc:title>" + escapeXml(session.title.ifEmpty { "HGhubX" }) + "</dc:title>" +
+        "<dc:title>" + safeTitle + "</dc:title>" +
         "<res protocolInfo=\"http-get:*:$mime:*\">" + escapeXml(proxiedUrl) + "</res>" +
         "<upnp:class>object.item.videoItem</upnp:class>" +
         "</item></DIDL-Lite>"
@@ -534,11 +535,13 @@ object DlnaCastBridge {
         val minimalDidl = "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" " +
           "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">" +
           "<item id=\"0\" parentID=\"-1\" restricted=\"1\">" +
-          "<dc:title>" + escapeXml(session.title.ifEmpty { "HGhubX" }) + "</dc:title>" +
+          "<dc:title>" + safeTitle + "</dc:title>" +
           "<upnp:class>object.item.videoItem</upnp:class>" +
           "<res protocolInfo=\"http-get:*:video/mp4:*\">" + uriXml + "</res>" +
           "</item></DIDL-Lite>"
         val variants = listOf(
+          "full-esc" to escapeXmlText(didl),
+          "minimal-esc" to escapeXmlText(minimalDidl),
           "full" to didl,
           "minimal" to minimalDidl,
           "none" to "",
@@ -1358,6 +1361,22 @@ object DlnaCastBridge {
       null
     }
   }
+
+  /** 非 ASCII 字符转数字实体：兼容只吃 ASCII 的严格 SOAP 解析器。 */
+  private fun toAsciiEntities(raw: String): String {
+    val sb = StringBuilder(raw.length + 16)
+    for (ch in raw) {
+      if (ch.code <= 0x7f) sb.append(ch) else sb.append("&#").append(ch.code).append(';')
+    }
+    return sb.toString()
+  }
+
+  /** 整段 DIDL 作为文本嵌入 CurrentURIMetaData 时的 XML 转义（标准 UPnP 做法）。 */
+  private fun escapeXmlText(raw: String): String = raw
+    .replace("&", "&amp;")
+    .replace("<", "&lt;")
+    .replace(">", "&gt;")
+    .replace("\"", "&quot;")
 
   private fun escapeXml(raw: String): String = raw
     .replace("&", "&amp;")
