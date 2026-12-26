@@ -11,8 +11,6 @@ const QUICK_MINUTES = [30, 60, 90] as const;
 const MIN = 0;
 const MAX = SLEEP_TIMER_MAX_MINUTES;
 const STEP = 5;
-/** 从快捷档切到自定义时的起始分钟数。 */
-const CUSTOM_FALLBACK = 15;
 
 function clampMinutes(raw: number): number {
   return Number.isFinite(raw) ? Math.max(0, Math.min(SLEEP_TIMER_MAX_MINUTES, Math.round(raw))) : 0;
@@ -21,7 +19,8 @@ function clampMinutes(raw: number): number {
 /**
  * 「定时关闭」设置弹窗（受控）：由「首页 > 播放设置 > 定时关闭」磁贴短按打开。
  * 视觉与结构沿用「跳过头尾」弹窗：标题 + 右上「重置」+ 底部等宽「取消 / 保存」。
- * 保存即按所选分钟数起倒计时并持久化；选 0 或点「重置」即刻关闭定时。
+ * 快捷档只有 30 / 60 / 90，滑杆常驻可拖（0–180 分钟，步长 5）：拖动即取消快捷档高亮，
+ * 点快捷档同步滑杆位置。保存即按所选分钟数起倒计时并持久化；拖到 0 或点「重置」即刻关闭定时。
  */
 export default function SleepTimerSetting({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { running, remainingMs, minutes } = useSleepTimer();
@@ -32,7 +31,6 @@ export default function SleepTimerSetting({ open, onClose }: { open: boolean; on
     if (open) setDraft(minutes);
   }, [open, minutes]);
 
-  const inQuick = (QUICK_MINUTES as readonly number[]).includes(draft);
   const pct = MAX > 0 ? Math.round((Math.min(Math.max(draft, 0), MAX) * 100) / MAX) : 0;
 
   const handleSave = () => {
@@ -75,19 +73,11 @@ export default function SleepTimerSetting({ open, onClose }: { open: boolean; on
               {value}
             </Button>
           ))}
-          <Button
-            type="button"
-            aria-pressed={!inQuick}
-            className="ios-filter-pill shrink-0 min-w-[68px] justify-center"
-            onClick={() => setDraft(inQuick ? CUSTOM_FALLBACK : draft)}
-          >
-            {tr("settings.sleepTimerCustom")}
-          </Button>
         </div>
         <div className="ios-settings-slider">
-          <div className="ios-settings-slider-heading ios-settings-slider-heading-inline">
-            <label htmlFor={sliderId}>{tr("settings.sleepTimerMinutesLabel")}</label>
-            <span aria-hidden="true">{tr("settings.sleepTimerMinutes", draft)}</span>
+          {/* 只留数值（带单位）作为滑杆的可访问名称，不再显示「自定义分钟」标题 */}
+          <div className="ios-settings-slider-heading ios-settings-slider-heading-inline justify-end">
+            <label htmlFor={sliderId}>{tr("settings.sleepTimerMinutes", draft)}</label>
           </div>
           <Input
             id={sliderId}

@@ -155,8 +155,6 @@ type Persist = GuestData & {
   swipeEp: boolean;
   /** 优先高清：有 HEVC 就用 HEVC，播不了自动回退标准 */
   preferHevc: boolean;
-  /** 循环播放：本集播完自动从头重播，不再切下一集 */
-  loopPlay: boolean;
   /** App-level volume leveling: compress peaks and use slow AGC to level sources. */
   balanceVolume: boolean;
   /** 播放控件开始淡化的闲置秒数；沿用原全屏设置键，0=关闭。 */
@@ -190,7 +188,6 @@ const LS = STORAGE_KEYS.app;
 const DEFAULTS: Persist = {
   likes: [], favs: [], history: [], follows: [],
   muted: true, muteOnStartup: true, volume: 0.7, searchHist: [], swipeEp: true, preferHevc: true,
-  loopPlay: false,
   balanceVolume: false, fsIdleSecs: 3, startupTab: "profile", ambientGlow: false, enhanceMode: "off", enhanceStrength: "standard",
   idleControlsTransparency: 60,
   skipIntroSecs: 0, skipOutroSecs: 0, hlsAdFilter: false, holdSlowEnabled: false, hiddenPlaybackButtons: [], playbackTileOrder: normalizePlaybackTileOrder(null), oledGuard: false,
@@ -328,6 +325,8 @@ function loadPersistWithMeta(): LoadedPersist {
       playbackWheelHaptics: _pwh,
       playbackWheelSize: _pwz,
       playbackWheelEdgeMode: _pwem,
+      // 循环播放改为仅当前会话生效：历史版本落盘的 loopPlay 一并丢弃，不再读取。
+      loopPlay: _lp,
       ...rest
     } = p as Persist & Record<string, unknown>;
     const historyResult = normalizeHistoryWithChanged(p.history);
@@ -336,7 +335,6 @@ function loadPersistWithMeta(): LoadedPersist {
       swipeEp,
       muteOnStartup,
       muted: muteOnStartup || p.muted === true,
-      loopPlay: p.loopPlay === true,
       balanceVolume,
       fsIdleSecs,
       idleControlsTransparency,
@@ -785,6 +783,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(() => resolveTheme(themePreference));
   const dynamicColorState = useDynamicColorState();
   const [backgroundPlay, setBackgroundPlayState] = useState<boolean>(readBackgroundPlay);
+  // 循环播放只活在当前 App 会话：不写 `hghubx_app_v1`，杀进程重启后回到关闭。
+  const [loopPlay, setLoopPlayState] = useState(false);
   const [autoPip, setAutoPipState] = useState<boolean>(readAutoPip);
   const themeRef = useRef(theme);
   const [tab, setTabRaw] = useState<Tab>(p.startupTab);
@@ -1474,7 +1474,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setP((s) => ({ ...s, preferHevc: on }));
   }, []);
   const setLoopPlay = useCallback((on: boolean) => {
-    setP((s) => ({ ...s, loopPlay: on }));
+    setLoopPlayState(on);
   }, []);
   const setBalanceVolume = useCallback((on: boolean) => {
     setP((s) => ({ ...s, balanceVolume: on }));
@@ -1597,7 +1597,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     muteOnStartup: p.muteOnStartup, setMuteOnStartup,
     swipeEp: p.swipeEp, setSwipeEp,
     preferHevc: p.preferHevc, setPreferHevc,
-    loopPlay: p.loopPlay, setLoopPlay,
+    loopPlay, setLoopPlay,
     balanceVolume: p.balanceVolume, setBalanceVolume,
     fsIdleSecs: p.fsIdleSecs, setFsIdleSecs,
     idleControlsTransparency: p.idleControlsTransparency, setIdleControlsTransparency,
@@ -1630,7 +1630,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     p.muteOnStartup, setMuteOnStartup,
     p.swipeEp, setSwipeEp,
     p.preferHevc, setPreferHevc,
-    p.loopPlay, setLoopPlay,
+    loopPlay, setLoopPlay,
     p.balanceVolume, setBalanceVolume,
     p.fsIdleSecs, setFsIdleSecs,
     p.idleControlsTransparency, setIdleControlsTransparency,
