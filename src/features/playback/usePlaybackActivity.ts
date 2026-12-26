@@ -4,6 +4,7 @@ import { isBackgroundSessionActive, registerVideoPlayWanted } from "./mediaSessi
 import { ensureForegroundTransportListener } from "./mediaTransport";
 import { isNativePipActive, subscribeNativePip } from "./nativePip";
 import { isAndroid } from "../../shared/api/api";
+import { bgTrace } from "../../shared/lib/bgTrace";
 
 /** Delay before detaching HLS workers and hardware decoders while backgrounded without backgroundPlay/PiP. */
 export const BACKGROUND_SUSPEND_DELAY_MS = 30_000;
@@ -96,6 +97,7 @@ export function usePlaybackActivity(
     const hls = hlsRef.current;
     // Let an in-flight manifest finish, but stop fragment loading for hidden pages.
     if (hls?.levels.length) hls.stopLoad();
+    bgTrace("suspend src=" + (source ?? "unknown") + " wanted=" + wanted.current);
     latest.current.trace("page.suspended", source ? { play_wanted: wanted.current, source } : { play_wanted: wanted.current });
     return true;
   }, [videoRef, hlsRef]);
@@ -129,6 +131,7 @@ export function usePlaybackActivity(
       }
     }
     if (!mounted.current || (!latest.current.active && !inPip(v)) || (automatic && !wanted.current)) {
+      bgTrace("play.blocked src=" + source + " inactive=" + !latest.current.active + " auto=" + automatic + " wanted=" + wanted.current);
       latest.current.trace("play.blocked", { source, inactive: !latest.current.active, play_wanted: wanted.current });
       return;
     }
@@ -179,6 +182,7 @@ export function usePlaybackActivity(
   const pause = useCallback((source = "handle") => {
     playSeq.current += 1;
     wanted.current = false;
+    bgTrace("pause src=" + source + " hidden=" + (typeof document !== "undefined" && document.hidden) + " bgActive=" + latest.current.bgActive);
     latest.current.trace("pause.request", { source });
     const v = videoRef.current;
     v?.pause();
@@ -264,6 +268,7 @@ export function usePlaybackActivity(
         const keepInBackground = latest.current.backgroundPlay
           && latest.current.propActive
           && (wanted.current || (!!v && !v.paused && !v.ended));
+        bgTrace("vis hidden keep=" + keepInBackground + " bg=" + latest.current.backgroundPlay + " propActive=" + latest.current.propActive + " wanted=" + wanted.current + " paused=" + (v ? v.paused : "no-el"));
         if (keepInBackground) {
           latest.current.bgActive = true;
           latest.current.bgKeepAlive = true;
@@ -289,6 +294,10 @@ export function usePlaybackActivity(
         return;
       }
       const nextActive = latest.current.propActive;
+      {
+        const v0 = videoRef.current;
+        bgTrace("vis visible suspended=" + suspendedByHidden.current + " propActive=" + nextActive + " wanted=" + wanted.current + " paused=" + (v0 ? v0.paused : "no-el"));
+      }
       latest.current.bgActive = false;
       latest.current.bgKeepAlive = false;
       setBgActive(false);

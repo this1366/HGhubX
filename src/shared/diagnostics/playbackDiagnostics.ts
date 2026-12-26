@@ -4,6 +4,7 @@ import type Hls from "hls.js";
 import type { FragBufferedData, FragLoadedData, FragLoadingData, HlsListeners } from "hls.js";
 import { N_, tr, trDynamic } from "../i18n";
 import { flushDebugLog } from "../api/api";
+import { bgTrace } from "../lib/bgTrace";
 
 let registeredHlsVersion: string | null = null;
 export function registerHlsVersion(version: string) {
@@ -723,12 +724,21 @@ export function observeHls(hls: Hls, trace: (event: string, data?: Data) => void
         first_byte_ms: loading.first > 0 && loading.first >= loading.start ? round(loading.first - loading.start) : null });
     }) as HlsListeners[typeof event]);
   }
-  hls.on(eventsMap.ERROR, (_event, data) => trace("hls.error", { type: data.type, detail: data.details, fatal: data.fatal, status: data.response?.code,
-    fragment: data.frag?.sn, resource: data.frag ? mediaResource(data.frag.url) : undefined, host: data.frag ? mediaHost(data.frag.url) : undefined }));
+  hls.on(eventsMap.ERROR, (_event, data) => {
+    trace("hls.error", { type: data.type, detail: data.details, fatal: data.fatal, status: data.response?.code,
+      fragment: data.frag?.sn, resource: data.frag ? mediaResource(data.frag.url) : undefined, host: data.frag ? mediaHost(data.frag.url) : undefined });
+    // 后台断流是「卡顿/停播」主嫌疑：仅隐藏期镜像到 logcat，前台保持安静。
+    if (typeof document !== "undefined" && document.hidden) {
+      bgTrace("hls.error type=" + data.type + " detail=" + String(data.details) + " fatal=" + Boolean(data.fatal) + " status=" + (data.response?.code ?? ""));
+    }
+  });
 }
 
 export function installPlaybackPageEvents() {
-  document.addEventListener("visibilitychange", () => tracePlayback("page.visibility", { visibility: document.visibilityState }));
+  document.addEventListener("visibilitychange", () => {
+    tracePlayback("page.visibility", { visibility: document.visibilityState });
+    bgTrace("page.visibility state=" + document.visibilityState);
+  });
   window.addEventListener("pagehide", () => { tracePlayback("page.hide"); void flushPlaybackLog(); });
   document.addEventListener("securitypolicyviolation", e => tracePlayback("security.csp_violation", { directive: e.effectiveDirective, disposition: e.disposition, resource: mediaResource(e.blockedURI) }));
 }

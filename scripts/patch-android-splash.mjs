@@ -764,11 +764,13 @@ class MainActivity : TauriActivity() {
         if (token != bgResumeToken || isFinishing || isDestroyed) return@postDelayed
         val inPip = inNativePip || (::pipHelper.isInitialized && pipHelper.isInPipMode(this))
         if (!backgroundPlayActive || inPip || lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+          android.util.Log.i("HGhubX.bg", "bgResume skip@" + delay + "ms bg=" + backgroundPlayActive + " pip=" + inPip + " resumed=" + lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
           return@postDelayed
         }
         val wv = currentWebView() ?: return@postDelayed
         wakeMainWebView(wv)
         dispatchMediaAction("bg_resume", null, null)
+        android.util.Log.i("HGhubX.bg", "bgResume dispatch@" + delay + "ms")
       }, delay)
     }
   }
@@ -1360,8 +1362,9 @@ class MainActivity : TauriActivity() {
       MediaPlaybackService.update(applicationContext, payloadJson)
     }
 
-    @JavascriptInterface
+  @JavascriptInterface
     fun clearMediaSession() {
+      android.util.Log.i("HGhubX.bg", "clearMediaSession bgActive=" + backgroundPlayActive)
       backgroundPlayActive = false
       MediaPlaybackService.clear(applicationContext)
       runOnUiThread {
@@ -1391,8 +1394,9 @@ class MainActivity : TauriActivity() {
       OfflineDownloadService.clear(applicationContext)
     }
 
-    @JavascriptInterface
+  @JavascriptInterface
     fun setBackgroundPlayActive(active: Boolean) {
+      android.util.Log.i("HGhubX.bg", "bgFlag " + backgroundPlayActive + " -> " + active + " state=" + lifecycle.currentState)
       backgroundPlayActive = active
       runOnUiThread {
         if (isFinishing || isDestroyed) return@runOnUiThread
@@ -1543,6 +1547,14 @@ class MainActivity : TauriActivity() {
     fun dlnaDevicesJson(): String {
       if (isFinishing || isDestroyed) return "[]"
       return DlnaCastBridge.devicesJson()
+    }
+
+    // 后台播放诊断统一通道：JS 侧决策（可见性/保活/恢复拦截）以 HGhubX.bg 标签落 logcat，
+    // 与原生生命周期日志同轨，便于真机复现时单 grep 全链路核对。
+    @JavascriptInterface
+    fun bgTrace(msg: String) {
+      if (isFinishing || isDestroyed) return
+      android.util.Log.i("HGhubX.bg", "js " + msg.take(480))
     }
 
     @JavascriptInterface
@@ -1850,6 +1862,7 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     if (isDuplicateInstance) return
+    android.util.Log.i("HGhubX.bg", "onResume bg=" + backgroundPlayActive + " pip=" + inNativePip)
     ++bgResumeToken
     if (webViewTimersPaused) {
       webViewTimersPaused = false
@@ -1893,6 +1906,7 @@ class MainActivity : TauriActivity() {
     val inPip = inNativePip || (::pipHelper.isInitialized && pipHelper.isInPipMode(this))
     val keepForAutoPip = !inPip && ::pipHelper.isInitialized && pipHelper.shouldAutoEnterPip(this)
     val keepForBrowserFetch = ::browserFetchClient.isInitialized && browserFetchClient.isInteractiveVisible()
+    android.util.Log.i("HGhubX.bg", "onPause bg=" + backgroundPlayActive + " pip=" + inPip + " autoPip=" + keepForAutoPip + " fetch=" + keepForBrowserFetch)
     if ((inPip || keepForAutoPip || backgroundPlayActive || keepForBrowserFetch) && !isFinishing && !isDestroyed) {
       if (inPip || keepForAutoPip) webViewKeptResumedForPip = true
       if (keepForBrowserFetch) webViewKeptResumedForBrowserFetch = true
@@ -1937,10 +1951,12 @@ class MainActivity : TauriActivity() {
     }
     if (!awaitingPipDismiss && !backgroundPlayActive && !inNativePip && !webViewKeptResumedForPip &&
         !isFinishing && !isDestroyed) {
+      android.util.Log.i("HGhubX.bg", "onStop suspend bg=" + backgroundPlayActive + " pip=" + inNativePip + " keptPip=" + webViewKeptResumedForPip + " dismiss=" + awaitingPipDismiss)
       suspendMainWebView(currentWebView(), pauseTimers = true)
     }
     super.onStop()
     if (backgroundPlayActive && !inNativePip && !isFinishing && !isDestroyed) {
+      android.util.Log.i("HGhubX.bg", "onStop wake bg=" + backgroundPlayActive)
       wakeMainWebView(currentWebView())
       scheduleBackgroundResume()
     }

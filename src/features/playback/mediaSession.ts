@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { isAndroid, isHarmony, isIos, isLinuxWebKit, LOCAL } from "../../shared/api/api";
+import { bgTrace } from "../../shared/lib/bgTrace";
 import { tr, useLocale } from "../../shared/i18n";
 import {
   clearNativePipState,
@@ -719,6 +720,7 @@ function syncNativeBgActive(active: boolean): void {
     bridge.setBackgroundPlayActive(active);
     lastNativeBgActive = active;
     lastNativeBgBridge = bridge;
+    bgTrace("syncBgActive=" + active);
   } catch { /* ignore */ }
 }
 
@@ -1443,6 +1445,7 @@ export function useMediaSession(options: UseMediaSessionOptions): void {
   );
 
   const releaseBackgroundKeepAlive = () => {
+    bgTrace("keepAlive release owner=" + (activeOwner?.ownerId === ownerId));
     clearBgPauseTimer();
     recentPlayingAtRef.current = 0;
     stoppedHiddenRef.current = true;
@@ -1497,6 +1500,7 @@ export function useMediaSession(options: UseMediaSessionOptions): void {
           ? (isPlaying || Boolean(video && !video.ended))
           : (isPlaying && !(isIos && isMuted)))));
         bgKeepAliveRef.current = keep && cur.backgroundPlay;
+        bgTrace("hiddenFrame keep=" + keep + " bg=" + cur.backgroundPlay + " playing=" + isPlaying + " owner=" + (activeOwner?.ownerId === ownerId));
         if (activeOwner?.ownerId === ownerId) {
           activeOwner.bgKeepAlive = bgKeepAliveRef.current;
         } else if (bgKeepAliveRef.current) {
