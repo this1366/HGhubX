@@ -1599,6 +1599,7 @@
     "settings.autoPip": "自动画中画",
     "settings.autoPipDesc": "播放视频时切到桌面自动收起为悬浮小窗",
     "settings.backgroundPlay": "后台播放",
+    "settings.renameGroupTitle": "重命名栏目",
     "settings.bgWhitelistTitle": "后台播放稳定性",
     "settings.bgWhitelistDesc": "MIUI 等系统会限制后台音频，建议允许以下权限以免播放被中断",
     "settings.batteryOptimization": "忽略电池优化",

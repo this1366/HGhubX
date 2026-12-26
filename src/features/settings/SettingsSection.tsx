@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { IChevR } from "../../shared/ui/icons";
 import { Button, Surface } from "../../shared/ui/ios/controls";
 import { tr, type MessageKey } from "../../shared/i18n";
@@ -15,6 +15,10 @@ export default function SettingsSection({
   eagerMount = false,
   onToggle,
   children,
+  order,
+  customTitle,
+  onHeaderPointerDown,
+  dragging = false,
 }: {
   group: string;
   title: MessageKey;
@@ -26,8 +30,16 @@ export default function SettingsSection({
   eagerMount?: boolean;
   onToggle: () => void;
   children: ReactNode | (() => ReactNode);
+  order?: number;
+  customTitle?: string;
+  onHeaderPointerDown?: (group: string, event: ReactPointerEvent<HTMLElement>) => void;
+  dragging?: boolean;
 }) {
   const panelId = `settings-panel-${group}`;
+  const displayTitle = customTitle && customTitle.trim() ? customTitle : tr(title);
+  const headerPointerDown = onHeaderPointerDown
+    ? (event: ReactPointerEvent<HTMLElement>) => onHeaderPointerDown(group, event)
+    : undefined;
   const mountedRef = useRef(eagerMount);
   const revealed = eagerMount || (pane ? active : open);
   if (revealed) mountedRef.current = true;
@@ -39,15 +51,16 @@ export default function SettingsSection({
       <section
         id={`settings-${group}`}
         data-settings-group={group}
-        aria-label={tr("settings.settings", tr(title))}
+        aria-label={tr("settings.settings", displayTitle)}
         hidden={!active}
-        className="ios-settings-section"
+        className={`ios-settings-section${dragging ? " is-group-dragging" : ""}`}
+        style={order != null ? { order } : undefined}
       >
         <Surface className="ios-setting-group ios-settings-frame" data-open={active}>
-          <header className="ios-settings-pane-header">
+          <header className="ios-settings-pane-header" onPointerDown={headerPointerDown}>
             {icon && <span className="ios-setting-icon" aria-hidden="true">{icon}</span>}
             <div className="min-w-0 flex-1">
-              <h2 id={headingId} className="ios-settings-pane-title">{tr(title)}</h2>
+              <h2 id={headingId} className="ios-settings-pane-title">{displayTitle}</h2>
               {summary && <p className="ios-settings-pane-summary">{summary}</p>}
             </div>
           </header>
@@ -70,8 +83,9 @@ export default function SettingsSection({
     <section
       id={`settings-${group}`}
       data-settings-group={group}
-      aria-label={tr("settings.settings", tr(title))}
-      className="ios-settings-section"
+      aria-label={tr("settings.settings", displayTitle)}
+      className={`ios-settings-section${dragging ? " is-group-dragging" : ""}`}
+      style={order != null ? { order } : undefined}
     >
       <Surface className="ios-setting-group ios-settings-frame" data-open={open}>
         <h2>
@@ -82,11 +96,12 @@ export default function SettingsSection({
             aria-expanded={open}
             aria-controls={panelId}
             onClick={onToggle}
+            onPointerDown={headerPointerDown}
             className="ios-settings-trigger"
           >
             {icon && <span className="ios-setting-icon" aria-hidden="true">{icon}</span>}
             <span className="ios-settings-heading">
-              <span id={titleId} className="ios-settings-title">{tr(title)}</span>
+              <span id={titleId} className="ios-settings-title">{displayTitle}</span>
               {summary && !open && <span id={summaryId} className="ios-settings-summary">{summary}</span>}
             </span>
             <IChevR size={18} aria-hidden="true" className="ios-settings-chevron" />

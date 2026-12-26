@@ -1599,6 +1599,7 @@
     "settings.autoPip": "自動子母畫面",
     "settings.autoPipDesc": "播放影片時切回桌面自動收合為懸浮小視窗",
     "settings.backgroundPlay": "背景播放",
+    "settings.renameGroupTitle": "重命名欄目",
     "settings.bgWhitelistTitle": "背景播放穩定性",
     "settings.bgWhitelistDesc": "MIUI 等系統會限制背景音訊，建議允許以下權限以免播放被中斷",
     "settings.batteryOptimization": "忽略電池最佳化",

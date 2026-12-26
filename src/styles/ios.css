@@ -942,6 +942,9 @@ html.theme-light .ios-sort-menu button[aria-checked=true] { color:color-mix(in s
 .ios-settings-row[data-settings-row-slot] { touch-action:pan-y; }
 .ios-settings-row.is-row-dragging { position:relative; z-index:3; transform:scale(.99); box-shadow:0 10px 24px rgba(0,0,0,.20); background:var(--p-s1); user-select:none; cursor:grabbing; }
 .ios-settings-section.is-drop-target > .ios-setting-group { outline:2px dashed var(--p-pc); outline-offset:-2px; }
+/* 大栏目长按拖动：整组半透明抬升，落点组虚线高亮（复用上方 is-drop-target） */
+.ios-settings-section.is-group-dragging { opacity:.55; transform:scale(.99); }
+.ios-settings-trigger { touch-action:pan-y; }
 /* 预留严格安全模式副标题 2 行高度：避免 strictSecurityReady 异步翻转导致文本变短、卡片高度跳变，推动下方局域网互联行 */
 .ios-strict-security-subtitle { line-height:1.45; min-height:2.9em; }
 .ios-settings-row.ios-button,

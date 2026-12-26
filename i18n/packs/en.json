@@ -1599,6 +1599,7 @@
     "settings.autoPip": "Auto Picture-in-Picture",
     "settings.autoPipDesc": "Automatically shrink playing video into a floating window when leaving the app",
     "settings.backgroundPlay": "Background Playback",
+    "settings.renameGroupTitle": "Rename section",
     "settings.bgWhitelistTitle": "Background playback stability",
     "settings.bgWhitelistDesc": "MIUI and similar systems limit background audio; grant these to avoid interruptions",
     "settings.batteryOptimization": "Ignore battery optimization",

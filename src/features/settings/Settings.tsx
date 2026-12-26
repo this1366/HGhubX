@@ -1,4 +1,4 @@
-import { Button, SegmentedControl, TextArea } from "../../shared/ui/ios/controls";
+import { Button, Input, SegmentedControl, TextArea } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
 import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, hostOf, isAndroid, isMobile, isPictureEnhanceSupported, logLine, platform, type CacheStatsReport } from "../../shared/api/api";
@@ -37,7 +37,8 @@ import { isBalanceVolumeSupported } from "../playback/balanceVolume";
 import { openAutostartSettings, openBatteryOptimizationSettings, queryBatteryOptimizationIgnored, requestAndroidNotificationPermission } from "../playback/mediaSession";
 import { isNativePipSupported } from "../playback/nativePip";
 import { useSettingsRowDrag } from "../../shared/ui/hooks/useSettingsRowDrag";
-import { DEFAULT_SETTINGS_ROW_SLOTS, isDefaultSettingsRowSlots, moveSettingsRowSlot } from "../../shared/model/settingsSections";
+import { useSettingsGroupDrag } from "../../shared/ui/hooks/useSettingsGroupDrag";
+import { DEFAULT_SETTINGS_GROUP_ORDER, DEFAULT_SETTINGS_ROW_SLOTS, isDefaultSettingsRowSlots, moveSettingsGroup, moveSettingsRowSlot } from "../../shared/model/settingsSections";
 import { PictureEnhanceSetting } from "../playback/PictureEnhanceSetting";
 import IdleControlsSetting from "./IdleControlsSetting";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
@@ -158,6 +159,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     hlsAdFilter, setHlsAdFilter,
     hiddenPlaybackButtons, oledGuard, setOledGuard, backgroundPlay, setBackgroundPlay, autoPip, setAutoPip,
     settingsRowSlots, setSettingsRowSlots,
+    settingsGroupOrder, setSettingsGroupOrder, settingsGroupNames, setSettingsGroupName,
     strictSecurity, strictSecurityReady, securityPending, setStrictSecurity,
   } = usePreferences();
   const { favs } = useAccount();
@@ -195,6 +197,19 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
   }, [backgroundPlay]);
+  // 大栏目长按：移动=拖动重排（CSS order），原地松手=改名弹窗。搜索态禁用。
+  const [renamingGroup, setRenamingGroup] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const groupDrag = useSettingsGroupDrag({
+    enabled: !searchActive && !renamingGroup,
+    order: settingsGroupOrder,
+    onReorder: (group, beforeGroup) => setSettingsGroupOrder(moveSettingsGroup(settingsGroupOrder, group, beforeGroup)),
+    onRename: (group) => { setRenamingGroup(group); setRenameValue(settingsGroupNames[group] ?? ""); },
+  });
+  const commitRename = () => {
+    if (renamingGroup) setSettingsGroupName(renamingGroup, renameValue);
+    setRenamingGroup(null);
+  };
   const storageSubscribed = !covered && (
     masterDetail
       ? activeGroup === "storage"
@@ -721,6 +736,10 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
         pane={masterDetail}
         active={masterDetail ? activeGroup === group : isOpen}
         eagerMount={group === "storage"}
+        order={settingsGroupOrder.indexOf(group) + 1}
+        customTitle={settingsGroupNames[group]}
+        onHeaderPointerDown={groupDrag.onHeaderPointerDown}
+        dragging={groupDrag.dragGroup === group}
         onToggle={() => {
           const opening = !isOpen;
           if (opening) {
@@ -1267,9 +1286,13 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
           ))}
 
           {section("phGeneral", null, () => (
-            !isDefaultSettingsRowSlots(settingsRowSlots) ? (
+            (!isDefaultSettingsRowSlots(settingsRowSlots)
+              || settingsGroupOrder.join(",") !== DEFAULT_SETTINGS_GROUP_ORDER.join(",")
+              || Object.keys(settingsGroupNames).length > 0) ? (
               <Button type="button" onClick={() => {
                 setSettingsRowSlots(DEFAULT_SETTINGS_ROW_SLOTS);
+                setSettingsGroupOrder([...DEFAULT_SETTINGS_GROUP_ORDER]);
+                Object.keys(settingsGroupNames).forEach((g) => setSettingsGroupName(g, ""));
                 toast(tr("settings.layoutReset"), "ok");
               }} className="ios-settings-row ios-button pressable w-full text-left">
                 <span className="ios-setting-icon"><IRefresh size={16} /></span>
@@ -1489,6 +1512,24 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
           </div>
         </Sheet>
       )}
+
+      <Modal label={tr("settings.renameGroupTitle")} open={renamingGroup !== null} onClose={() => setRenamingGroup(null)} width={360}>
+        <div className="flex flex-col gap-4 p-5">
+          <h2 className="m-0 text-[17px] font-bold text-on">{tr("settings.renameGroupTitle")}</h2>
+          <Input
+            value={renameValue}
+            maxLength={24}
+            autoFocus
+            placeholder={renamingGroup ? tr(SETTING_GROUP_TITLES[renamingGroup as SettingGroup]) : ""}
+            onChange={(e) => setRenameValue(e.target.value)}
+            aria-label={tr("settings.renameGroupTitle")}
+          />
+          <div className="flex gap-3">
+            <Button className="flex-1" onClick={() => setRenamingGroup(null)}>{tr("common.cancel")}</Button>
+            <Button variant="primary" className="flex-1" onClick={commitRename}>{tr("common.save")}</Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal label={tr("common.termsOfUseAndDisclaimer")} open={agreementOpen} onClose={() => setAgreementOpen(false)} width={680}>
         <div className="flex flex-col min-h-0 max-h-[78dvh]">
