@@ -44,7 +44,7 @@ object DlnaCastBridge {
   private const val SOAP_TIMEOUT_MS = 8_000
   private const val MAX_DEVICE_XML_BYTES = 512 * 1024
   private const val MAX_PLAYLIST_BYTES = 4 * 1024 * 1024
-  private const val MAX_PROXY_CONNECTIONS = 12
+  private const val MAX_PROXY_CONNECTIONS = 32
   private const val POLL_INTERVAL_MS = 1_500L
   private const val AV_TRANSPORT_SERVICE = "urn:schemas-upnp-org:service:AVTransport:1"
 
@@ -82,6 +82,8 @@ object DlnaCastBridge {
     var positionMs: Long = 0L,
     var durationMs: Long = 0L,
     @Volatile var lastSeekAt: Long = 0L,
+    val renderingControlUrl: String = "",
+    var volume: Int = -1,
   )
 
   fun attach(context: Context, dispatch: (String) -> Unit) {
@@ -397,6 +399,8 @@ object DlnaCastBridge {
         ?.groupValues?.getOrNull(1)?.trim()?.let { unescapeXml(it) }
         ?: "DLNA"
       val controlUrl = resolveUrl(key, control)
+      val rcControl = findServiceControlUrl(xml, "RenderingControl")
+      val rcUrl = rcControl?.let { resolveUrl(key, it) } ?: ""
       if (controlUrl == null) {
         drop("bad-control-url")
         return@execute
@@ -412,11 +416,12 @@ object DlnaCastBridge {
       log("dlna.meta.arg", "loc", hash8(key), "arg", if (metaArg == "CurrentURIMetaData") "Data" else "data")
       synchronized(deviceLock) {
         if (generation != scanGeneration.get()) { devices.remove(key); return@execute }
-        devices[key] = JSONObject().put("name", name.take(80)).put("controlUrl", controlUrl).put("metaArg", metaArg)
+        devices[key] = JSONObject().put("name", name.take(80)).put("controlUrl", controlUrl)
+          .put("metaArg", metaArg).put("rcUrl", rcUrl)
       }
       log("dlna.parse_filter", "loc", hash8(key), "deviceType", deviceType, "kept", 1)
       emit(JSONObject().put("type", "device")
-        .put("id", key).put("name", name.take(80)).put("controlUrl", controlUrl))
+        .put("id", key).put("name", name.take(80)).put("controlUrl", controlUrl).put("rcUrl", rcUrl))
     }
     return true
   }
@@ -426,6 +431,18 @@ object DlnaCastBridge {
     if (uri.scheme != "http" && uri.scheme != "https") null else uri.toString()
   } catch (_: Throwable) {
     null
+  }
+
+  /** 按服务名（如 RenderingControl）提取其 controlURL。 */
+  private fun findServiceControlUrl(xml: String, serviceName: String): String? {
+    val serviceRe = Regex("(?is)<service[^>]*>(.*?)</service>")
+    for (match in serviceRe.findAll(xml)) {
+      val block = match.groupValues[1]
+      if (block.contains("service:$serviceName:")) {
+        return Regex("(?is)<controlURL[^>]*>(.*?)</controlURL>").find(block)?.groupValues?.getOrNull(1)?.trim()
+      }
+    }
+    return null
   }
 
   private fun findAvTransportControlUrl(xml: String): String? {
@@ -508,6 +525,7 @@ object DlnaCastBridge {
     val session = Session(
       id = sessionId,
       controlUrl = device.getString("controlUrl"),
+      renderingControlUrl = device.optString("rcUrl", ""),
       deviceName = device.getString("name"),
       sourceUrl = url,
       headers = headers,
@@ -636,6 +654,27 @@ object DlnaCastBridge {
               log("dlna.seek", "ok", 0, *errOf(e))
             }
             refreshStatus(session)
+          }
+        }
+      }
+      "volume" -> {
+        val target = obj.optInt("volume", -1)
+        if (target < 0 || session.renderingControlUrl.isEmpty()) {
+          log("dlna.volume", "ok", 0, "hasRc", if (session.renderingControlUrl.isEmpty()) 0 else 1)
+        } else {
+          val clamped = target.coerceIn(0, 100)
+          session.volume = clamped
+          emit(JSONObject().put("type", "status").put("sessionId", session.id)
+            .put("state", session.lastState).put("positionMs", session.positionMs)
+            .put("durationMs", session.durationMs).put("volume", clamped))
+          workers.execute {
+            try {
+              soap(session.renderingControlUrl, "SetVolume",
+                "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>" + clamped + "</DesiredVolume>")
+              log("dlna.volume", "ok", 1, "v", clamped)
+            } catch (e: Throwable) {
+              log("dlna.volume", "ok", 0, *errOf(e))
+            }
           }
         }
       }
@@ -1086,7 +1125,8 @@ object DlnaCastBridge {
         val headers = linkedHeaders(target)
         val conn = openHttp(URI(target).toURL())
         conn.connectTimeout = CONNECT_TIMEOUT_MS
-        conn.readTimeout = READ_TIMEOUT_MS
+        // 拉流场景上游响应慢于探测场景，沿用 15s 会让中途停顿误判断流。
+        conn.readTimeout = 30_000
         conn.instanceFollowRedirects = true
         conn.requestMethod = parts[0]
         for ((name, value) in headers) conn.setRequestProperty(name, value)
@@ -1122,11 +1162,17 @@ object DlnaCastBridge {
           out.write(builder.toString().toByteArray(Charsets.US_ASCII))
           if (parts[0] == "GET" && length != 0) {
             conn.inputStream?.use { stream ->
-              val buffer = ByteArray(32 * 1024)
+              // 卡顿根因：此前攒满 32KB 才写、且只在最后 flush 一次，
+              // 电视端迟迟收不到首字节 → 表现为「播一分钟就开始缓冲」。
+              // 改为小块边读边写并立即 flush，保证低首字节延迟与稳定码率。
+              val buffer = ByteArray(8 * 1024)
               while (true) {
                 val read = try { stream.read(buffer) } catch (_: Throwable) { break }
                 if (read < 0) break
-                try { out.write(buffer, 0, read) } catch (_: Throwable) { break }
+                try {
+                  out.write(buffer, 0, read)
+                  out.flush()
+                } catch (_: Throwable) { break }
               }
             }
           }

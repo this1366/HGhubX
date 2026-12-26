@@ -31,6 +31,7 @@ export type CastSession = {
   state: "connecting" | "playing" | "paused" | "stopped";
   positionMs: number;
   durationMs: number;
+  volume?: number;
 };
 
 export type DlnaSnapshot = {
@@ -136,7 +137,8 @@ function bindEvents() {
         && session.durationMs > 0 && session.positionMs >= session.durationMs - 6_000) {
         endedPending = true;
       }
-      session = { ...session, state, positionMs: Number.isFinite(positionMs) ? positionMs : session.positionMs, durationMs: Number.isFinite(durationMs) && durationMs > 0 ? durationMs : session.durationMs };
+      const vol = Number(detail?.volume);
+      session = { ...session, state, positionMs: Number.isFinite(positionMs) ? positionMs : session.positionMs, durationMs: Number.isFinite(durationMs) && durationMs > 0 ? durationMs : session.durationMs, ...(Number.isFinite(vol) ? { volume: vol } : {}) };
       notify();
     } else if (type === "cast-stopped") {
       const sessionId = Number(detail?.sessionId ?? 0);
@@ -262,15 +264,25 @@ export function recastUrl(url: string, title: string): boolean {
   return true;
 }
 
-export function sendCastCommand(op: "play" | "pause" | "seek" | "stop", positionMs?: number): void {
+export function sendCastCommand(
+  op: "play" | "pause" | "seek" | "stop" | "volume",
+  positionMs?: number,
+  volume?: number,
+): void {
   const current = session;
   const b = bridge();
   if (!current || !b || typeof b.dlnaCommand !== "function") return;
   try {
-    b.dlnaCommand(JSON.stringify(op === "seek" ? { sessionId: current.sessionId, op, positionMs: Math.max(0, Math.round(positionMs ?? 0)) } : { sessionId: current.sessionId, op }));
+    const payload = op === "seek"
+      ? { sessionId: current.sessionId, op, positionMs: Math.max(0, Math.round(positionMs ?? 0)) }
+      : op === "volume"
+        ? { sessionId: current.sessionId, op, volume: Math.max(0, Math.min(100, Math.round(volume ?? 0))) }
+        : { sessionId: current.sessionId, op };
+    b.dlnaCommand(JSON.stringify(payload));
     if (op === "play") session = { ...current, state: "playing" };
     else if (op === "pause") session = { ...current, state: "paused" };
     else if (op === "seek") session = { ...current, positionMs: Math.max(0, Math.round(positionMs ?? 0)) };
+    else if (op === "volume") session = { ...current, volume: Math.max(0, Math.min(100, Math.round(volume ?? 0))) };
     else if (op === "stop") { userStoppedPending = true; session = null; }
     notify();
   } catch {

@@ -1334,3 +1334,13 @@ html[data-oled-guard="on"] .win-sidebar {
 .hg-cast-sheet-foot { padding:10px 14px 14px; }
 .hg-cast-refresh { justify-self:flex-start; }
 .player-cast-btn.is-on { color:var(--dyn-video-accent, #4ea1ff); }
+
+/* 投屏遥控：圆形按钮行、次级操作行、选集网格 */
+.hg-cast-round { width: 40px; height: 40px; padding: 0; flex: 0 0 auto; border-radius: 999px; }
+.hg-cast-round:disabled { opacity: .36; }
+.hg-cast-actions-sub { gap: 8px; }
+.hg-cast-wide { flex: 1 1 auto; height: 34px; padding: 0 10px; font-size: 12.5px; }
+.hg-cast-ep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; padding: 4px 2px 10px; }
+.hg-cast-ep { height: 38px; border-radius: 10px; background: rgba(255,255,255,.10); color: inherit; font-size: 12.5px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 8px; }
+.hg-cast-ep.is-current { background: var(--dyn-video-accent, #4ea1ff); color: #0b111e; font-weight: 700; }

@@ -576,6 +576,7 @@ export function FeedPlayerShellChrome({
       {isDlnaCastSupported() && (
         <CastLayer videoRef={videoRef} playUrl={qualityPlan?.url || ""}
           title={meta.episodeTitle || meta.title} toast={toast}
+          episodes={episodes} curEp={curEp} onPickEp={pickEp}
           onRemoteEnded={() => { if (nextEpisode) pickEp(nextEpisode.ep_num); }} />
       )}
 

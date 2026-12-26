@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, ty
 import { Button } from "../../shared/ui/ios/controls";
 import { fmtTime, logLine } from "../../shared/api/api";
 import { tr } from "../../shared/i18n";
-import { ICast, IClose, IPauseF, IPlayF, IRefresh } from "../../shared/ui/icons";
+import { ICast, IClose, INext, IPauseF, IPlayF, IRefresh, IVol } from "../../shared/ui/icons";
+import { openCastModal } from "../playback/dlna";
 import { registerOverlayBack } from "../../shared/lib/back";
 import {
   castToDevice, closeCastModal, consumeCastEnded, consumeCastStoppedByUser, recastUrl, sendCastCommand, startCastScan, stopCast,
@@ -10,17 +11,67 @@ import {
 } from "../playback/dlna";
 import type { VideoHandle } from "../playback";
 
+function IVolPlus({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" />
+      <path d="M16 9.5v6M13 12.5h6" />
+    </svg>
+  );
+}
+
+function ISeekArrow({ back, size = 19 }: { back: boolean; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden
+      style={back ? undefined : { transform: "scaleX(-1)" }}>
+      <path d="M10.5 6.5A6.5 6.5 0 1 0 17 13" />
+      <path d="M10.5 3v3.5H7" />
+      <text x="12" y="16.4" fontSize="6.4" textAnchor="middle" fill="currentColor" stroke="none">20</text>
+    </svg>
+  );
+}
+const IBack20 = ({ size }: { size?: number }) => <ISeekArrow back size={size} />;
+const IFwd20 = ({ size }: { size?: number }) => <ISeekArrow back={false} size={size} />;
+function IPrevEp({ size = 19 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <rect x="5" y="5.5" width="2.4" height="13" rx="1" fill="currentColor" stroke="none" />
+      <path d="M18.5 6.4v11.2L9.6 12z" />
+    </svg>
+  );
+}
+function INextEp({ size = 19 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <rect x="16.6" y="5.5" width="2.4" height="13" rx="1" fill="currentColor" stroke="none" />
+      <path d="M5.5 6.4v11.2L14.4 12z" />
+    </svg>
+  );
+}
+
 const fmtSec = (ms: number) => fmtTime(Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000)));
+/** 遥控快进/快退步长（秒）。 */
+const CAST_SEEK_STEP = 20;
+/** 遥控音量步长。 */
+const CAST_VOLUME_STEP = 10;
 
 /** 投屏层：设备列表弹窗 + 遥控态面板（暂停本地播放、拖拽进度、切集重推与播完连播）。 */
 export default function CastLayer({
   videoRef, playUrl, title, toast, onRemoteEnded,
+  episodes, curEp, onPickEp,
 }: {
   videoRef: RefObject<VideoHandle | null>;
   playUrl: string;
   title: string;
   toast: (msg: string, icon?: "ok" | "heart" | "star" | "info", tag?: string) => void;
   onRemoteEnded?: () => void;
+  episodes?: readonly { ep_num: number; name?: string }[];
+  curEp?: number;
+  onPickEp?: (ep: number) => void;
 }) {
   const cast = useDlnaCast();
   const session = cast.session;
@@ -28,6 +79,7 @@ export default function CastLayer({
   const prevSessionRef = useRef<CastSession | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const [dragPct, setDragPct] = useState<number | null>(null);
+  const [epPickerOpen, setEpPickerOpen] = useState(false);
   const draggingRef = useRef(false);
 
   // 投屏生效期间暂停本地输出，音频与画面交给电视端。
@@ -73,6 +125,11 @@ export default function CastLayer({
   })();
   const durationMs = deviceDurationMs > 0 ? deviceDurationMs : localDurationMs;
   const positionMs = session?.positionMs ?? 0;
+  const epList = episodes ?? [];
+  const curIdx = epList.findIndex((e) => e.ep_num === curEp);
+  const prevEpNum = curIdx > 0 ? epList[curIdx - 1]?.ep_num : undefined;
+  const nextEpNum = curIdx >= 0 && curIdx < epList.length - 1 ? epList[curIdx + 1]?.ep_num : undefined;
+  const hasPrevEp = prevEpNum !== undefined;
   const shownPct = dragPct ?? (durationMs > 0 ? Math.min(1, Math.max(0, positionMs / durationMs)) : 0);
   const pctFromEvent = (e: ReactPointerEvent<HTMLDivElement>) => {
     const rect = barRef.current?.getBoundingClientRect();
@@ -120,15 +177,85 @@ export default function CastLayer({
             <div className="hg-cast-track"><div className="hg-cast-fill" style={{ width: `${shownPct * 100}%` }} /></div>
             <div className="hg-cast-time">{fmtSec(dragPct !== null ? dragPct * durationMs : positionMs)} / {fmtSec(durationMs)}</div>
           </div>
+          {/* 遥控主控：播放/暂停 + 音量增减（电视端 RenderingControl） */}
           <div className="hg-cast-actions">
             <Button
-              className="hg-cast-btn"
+              className="hg-cast-btn hg-cast-round"
               aria-label={session.state === "playing" ? tr("common.pause") : tr("common.play")}
               onClick={() => sendCastCommand(session.state === "playing" ? "pause" : "play")}
             >
               {session.state === "playing" ? <IPauseF size={18} /> : <IPlayF size={18} />}
             </Button>
+            <Button className="hg-cast-btn hg-cast-round" aria-label={tr("player.castVolumeDown")} title={tr("player.castVolumeDown")}
+              onClick={() => sendCastCommand("volume", undefined, Math.max(0, (session.volume ?? 50) - CAST_VOLUME_STEP))}>
+              <IVol size={18} />
+            </Button>
+            <Button className="hg-cast-btn hg-cast-round" aria-label={tr("player.castVolumeUp")} title={tr("player.castVolumeUp")}
+              onClick={() => sendCastCommand("volume", undefined, Math.min(100, (session.volume ?? 50) + CAST_VOLUME_STEP))}>
+              <IVolPlus size={18} />
+            </Button>
             <Button className="hg-cast-btn hg-cast-stop" onClick={() => stopCast()}>{tr("player.castStop")}</Button>
+          </div>
+
+          {/* 快退 / 快进 20 秒 + 上下集 */}
+          <div className="hg-cast-actions hg-cast-actions-sub">
+            <Button className="hg-cast-btn hg-cast-round" aria-label={tr("player.castBackward", CAST_SEEK_STEP)} title={tr("player.castBackward", CAST_SEEK_STEP)}
+              onClick={() => sendCastCommand("seek", Math.max(0, positionMs - CAST_SEEK_STEP * 1000))}>
+              <IBack20 size={19} />
+            </Button>
+            <Button className="hg-cast-btn hg-cast-round" aria-label={tr("player.castForward", CAST_SEEK_STEP)} title={tr("player.castForward", CAST_SEEK_STEP)}
+              onClick={() => sendCastCommand("seek", durationMs > 0
+                ? Math.min(Math.max(0, durationMs - 1000), positionMs + CAST_SEEK_STEP * 1000)
+                : positionMs + CAST_SEEK_STEP * 1000)}>
+              <IFwd20 size={19} />
+            </Button>
+            <Button className="hg-cast-btn hg-cast-round" aria-label={tr("player.castPrevEp")} title={tr("player.castPrevEp")}
+              disabled={!hasPrevEp} onClick={() => { if (prevEpNum) onPickEp?.(prevEpNum); }}>
+              <IPrevEp size={19} />
+            </Button>
+            <Button className="hg-cast-btn hg-cast-round" aria-label={tr("player.castNextEp")} title={tr("player.castNextEp")}
+              disabled={!nextEpNum} onClick={() => { if (nextEpNum) onPickEp?.(nextEpNum); }}>
+              <INextEp size={19} />
+            </Button>
+          </div>
+
+          {/* 选集 + 切换设备 */}
+          <div className="hg-cast-actions hg-cast-actions-sub">
+            <Button className="hg-cast-btn hg-cast-wide" disabled={!episodes?.length}
+              onClick={() => { if (!episodes?.length) { toast(tr("player.castNoEpisodes"), "info", "cast"); return; } setEpPickerOpen(true); }}>
+              {tr("player.castEpisodes")}
+            </Button>
+            <Button className="hg-cast-btn hg-cast-wide" onClick={() => { stopCast(); openCastModal(); }}>
+              {tr("player.castSwitchDevice")}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {epPickerOpen && session && (
+        <div className="hg-cast-modal" role="dialog" aria-modal="true" aria-label={tr("player.castEpisodes")}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => { if (e.target === e.currentTarget) setEpPickerOpen(false); }}>
+          <div className="hg-cast-sheet">
+            <div className="hg-cast-sheet-head">
+              <span className="hg-cast-sheet-title">{tr("player.castEpisodes")}</span>
+              <Button className="hg-cast-sheet-close" aria-label={tr("common.close")} onClick={() => setEpPickerOpen(false)}>
+                <IClose size={17} />
+              </Button>
+            </div>
+            <div className="hg-cast-sheet-body scroll-y">
+              <div className="hg-cast-ep-grid">
+                {epList.map((ep) => (
+                  <Button
+                    key={ep.ep_num}
+                    className={`hg-cast-ep ${ep.ep_num === curEp ? "is-current" : ""}`}
+                    onClick={() => { setEpPickerOpen(false); onPickEp?.(ep.ep_num); }}
+                  >
+                    {ep.name?.trim() ? ep.name : tr("feed.ep", ep.ep_num).replace(/^ · /, "")}
+                  </Button>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       )}
