@@ -12,6 +12,7 @@ const ARM_MS = 400;
 const DRAG_SLOP_PX = 12;
 const SCROLL_ABANDON_PX = 16;
 const CLICK_SUPPRESS_FALLBACK_MS = 600;
+const SWAP_COOLDOWN_MS = 240;
 
 export type SettingsGroupDrag = {
   dragGroup: string | null;
@@ -78,6 +79,7 @@ export function useSettingsGroupDrag(options: {
     let armed = false;
     let dragging = false;
     let lastKey = "";
+    let lastSwapAt = 0;
     let timer: number | null = window.setTimeout(() => {
       timer = null;
       if (Math.hypot(lastX - startX, lastY - startY) > SCROLL_ABANDON_PX) return;
@@ -112,10 +114,14 @@ export function useSettingsGroupDrag(options: {
       if (!dragging && Math.hypot(lastX - startX, lastY - startY) > DRAG_SLOP_PX) dragging = true;
       if (!dragging) return;
       ev.preventDefault();
+      // 交换冷却：一次交换后 DOM 重排，被拖组会跳到手指下、紧接着又命中再下一个组，
+      // 导致「一次手势跳两格」（端点尤甚）。冷却期内不再触发新交换，等重排稳定。
+      if (performance.now() - lastSwapAt < SWAP_COOLDOWN_MS) return;
       const hit = hitGroup(ev.clientX, ev.clientY);
       if (!hit || hit === group) return;
       if (hit === lastKey) return;
       lastKey = hit;
+      lastSwapAt = performance.now();
       onReorderRef.current(group, hit);
     };
     const onUp = (ev: PointerEvent) => {

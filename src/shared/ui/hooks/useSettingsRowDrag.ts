@@ -12,6 +12,7 @@ const ARM_TOUCH_MS = 400;
 const DRAG_SLOP_MOUSE_PX = 4;
 const SCROLL_ABANDON_PX = 16;
 const CLICK_SUPPRESS_FALLBACK_MS = 600;
+const SWAP_COOLDOWN_MS = 240;
 
 export type SettingsRowDrag = {
   dragId: string | null;
@@ -85,6 +86,7 @@ export function useSettingsRowDrag(options: {
     let lastY = startY;
     let dragging = false;
     let lastKey = "";
+    let lastSwapAt = 0;
     let timer: number | null = window.setTimeout(() => {
       timer = null;
       if (!touchLike) return;
@@ -111,7 +113,10 @@ export function useSettingsRowDrag(options: {
     const applyDrop = (group: string, beforeRowId: string | null) => {
       const key = `${group}\u0000${beforeRowId ?? ""}`;
       if (key === lastKey) return;
+      // 交换冷却：防一次手势因 DOM 重排连触发两次交换（闪屏 + 跳格）。
+      if (performance.now() - lastSwapAt < SWAP_COOLDOWN_MS) return;
       lastKey = key;
+      lastSwapAt = performance.now();
       onMoveRef.current(rowId, group, beforeRowId);
     };
     const onMoveEvt = (ev: PointerEvent) => {
