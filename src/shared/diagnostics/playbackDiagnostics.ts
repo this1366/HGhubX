@@ -727,8 +727,8 @@ export function observeHls(hls: Hls, trace: (event: string, data?: Data) => void
   hls.on(eventsMap.ERROR, (_event, data) => {
     trace("hls.error", { type: data.type, detail: data.details, fatal: data.fatal, status: data.response?.code,
       fragment: data.frag?.sn, resource: data.frag ? mediaResource(data.frag.url) : undefined, host: data.frag ? mediaHost(data.frag.url) : undefined });
-    // 后台断流是「卡顿/停播」主嫌疑：仅隐藏期镜像到 logcat，前台保持安静。
-    if (typeof document !== "undefined" && document.hidden) {
+    // 断流是「卡顿/停播/恢复杂音」主嫌疑：fatal 一律镜像到 logcat，非 fatal 仅隐藏期记录，前台保持安静。
+    if (data.fatal || (typeof document !== "undefined" && document.hidden)) {
       bgTrace("hls.error type=" + data.type + " detail=" + String(data.details) + " fatal=" + Boolean(data.fatal) + " status=" + (data.response?.code ?? ""));
     }
   });

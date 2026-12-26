@@ -1953,6 +1953,10 @@ class MainActivity : TauriActivity() {
     if (!awaitingPipDismiss && !backgroundPlayActive && !inNativePip && !webViewKeptResumedForPip &&
         !isFinishing && !isDestroyed) {
       android.util.Log.i("HGhubX.bg", "onStop suspend bg=" + backgroundPlayActive + " pip=" + inNativePip + " keptPip=" + webViewKeptResumedForPip + " dismiss=" + awaitingPipDismiss)
+      // 冻结 JS 前同步拆通知：后台播放未开启时音频必停，但 mediaSession 的 clearMediaSession
+      // 是 React 异步 effect，常赶不上 pauseTimers() 冻结——通知滞留成旧「播放中」态，
+      // 点播放又被 play.blocked 拦下成为死控件。原生兜底立即清理。
+      MediaPlaybackService.clear(applicationContext)
       suspendMainWebView(currentWebView(), pauseTimers = true)
     }
     super.onStop()

@@ -44,6 +44,8 @@ export function usePlaybackActivity(
   const playSeq = useRef(0);
   const previous = useRef(effectiveActive);
   const suspendedByHidden = useRef(false);
+  // 诊断「暂停→久等→恢复」电流声：记录最近一次暂停时刻，恢复时上报间隔与缓冲/加载态。
+  const lastPauseAtRef = useRef(0);
   useLayoutEffect(() => { wanted.current = autoPlay; }, [src, autoPlay]);
 
   const inPip = (v: HTMLVideoElement | null) =>
@@ -94,6 +96,7 @@ export function usePlaybackActivity(
     playSeq.current += 1;
     if (syncWantedFromElement && v.readyState >= 2) wanted.current = !v.paused;
     v.pause();
+    lastPauseAtRef.current = Date.now();
     const hls = hlsRef.current;
     // Let an in-flight manifest finish, but stop fragment loading for hidden pages.
     if (hls?.levels.length) hls.stopLoad();
@@ -105,6 +108,16 @@ export function usePlaybackActivity(
   const play = useCallback((source: string, automatic = false) => {
     const v = videoRef.current;
     if (!v) return;
+    {
+      const gapMs = lastPauseAtRef.current > 0 ? Date.now() - lastPauseAtRef.current : -1;
+      if (gapMs > 1500 || source === "media_session") {
+        let bufEnd = -1;
+        try { bufEnd = v.buffered.length ? v.buffered.end(v.buffered.length - 1) : -1; } catch { /* ignore */ }
+        const hlsNow = hlsRef.current;
+        bgTrace("play src=" + source + " gapMs=" + gapMs + " t=" + v.currentTime.toFixed(2) + " bufEnd=" + (bufEnd >= 0 ? bufEnd.toFixed(2) : "x")
+          + " ready=" + v.readyState + " hls=" + (hlsNow ? (hlsNow.levels.length ? "lv" + hlsNow.levels.length + (hlsNow.loadingEnabled ? ":on" : ":off") : "nolv") : "none"));
+      }
+    }
     // Explicit media-session play may resume an opt-in background session while hidden.
     if (
       source === "media_session"
@@ -182,6 +195,7 @@ export function usePlaybackActivity(
   const pause = useCallback((source = "handle") => {
     playSeq.current += 1;
     wanted.current = false;
+    lastPauseAtRef.current = Date.now();
     bgTrace("pause src=" + source + " hidden=" + (typeof document !== "undefined" && document.hidden) + " bgActive=" + latest.current.bgActive);
     latest.current.trace("pause.request", { source });
     const v = videoRef.current;
