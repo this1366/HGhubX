@@ -446,8 +446,8 @@ export function FeedPlayerShellChrome({
         </>
       )}
 
-      {/* 移动端全屏进度条（位于控制行上方，无重叠，闲置横拖画面可自动唤起） */}
-      {!isDesktop && fs && (!idle || scrubbing) && (
+      {/* 移动端全屏进度条（位于控制行上方，无重叠，闲置横拖画面可自动唤起）；投屏态隐藏，避免与遥控面板双进度条 */}
+      {!isDesktop && fs && !castState.session && (!idle || scrubbing) && (
         <div
           className={`absolute inset-x-0 z-30 ${scrubbing ? "" : "mobile-idle-chrome"}`}
           style={{
@@ -490,8 +490,8 @@ export function FeedPlayerShellChrome({
         </div>
       )}
 
-      {/* 移动端：沉浸全屏（安卓 WebView 不支持 Fullscreen API，改用应用内沉浸层） */}
-      {!isDesktop && fs && !idle && (
+      {/* 移动端：沉浸全屏（安卓 WebView 不支持 Fullscreen API，改用应用内沉浸层）；投屏态收起原底栏，控制交给遥控面板 */}
+      {!isDesktop && fs && !idle && !castState.session && (
         <>
           <div className="mobile-idle-chrome mobile-fs-controls absolute inset-x-0 z-40 flex items-center"
             style={{
