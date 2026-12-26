@@ -151,18 +151,11 @@ export function useSettingsRowDrag(options: {
         // 用户以为丢了。悬停即展开，让落点可见（配合下方按纵向位置定 beforeRowId）。
         onExpandRef.current(group);
       }
-      // 组内落点：首个纵向中点在指针之下的行之前；否则组尾。跳过被拖行自身。
-      const rows = Array.from(groupEl.querySelectorAll("[data-settings-row-slot]"))
-        .filter((r) => r.getAttribute("data-settings-row-slot") !== rowId);
-      let beforeRowId: string | null = null;
-      for (const r of rows) {
-        const rect = r.getBoundingClientRect();
-        if (ev.clientY < rect.top + rect.height / 2) {
-          beforeRowId = r.getAttribute("data-settings-row-slot");
-          break;
-        }
-      }
-      applyDrop(group, beforeRowId);
+      // 与首页磁贴一致：取「手指正下方的行」作为交换目标（hitRowId），而非「首个中点在下」——
+      // 后者是插入语义，向下/向后会漂移且到不了末尾。命中空组（无行在指下）则传 null 落组尾。
+      const underEl = el instanceof Element ? el.closest("[data-settings-row-slot]") : null;
+      const hitRowId = underEl?.getAttribute("data-settings-row-slot") || null;
+      applyDrop(group, hitRowId && hitRowId !== rowId ? hitRowId : null);
     };
     const onUp = (ev: PointerEvent) => {
       if (ev.pointerId === event.pointerId) finish();

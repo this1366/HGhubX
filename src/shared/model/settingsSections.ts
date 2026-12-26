@@ -49,29 +49,26 @@ export function moveSettingsRowSlot(
   slots: readonly SettingsRowSlot[],
   rowId: string,
   group: string,
-  beforeRowId: string | null,
+  hitRowId: string | null,
 ): SettingsRowSlot[] {
   const from = slots.findIndex((s) => s.id === rowId);
   if (from < 0) return [...slots];
   const next = slots.map((s) => ({ ...s }));
+  // 命中同列表另一行：与首页磁贴一致「交换落位」——被拖行永远落在手指所在格（含跨组，整条槽位互换）。
+  if (hitRowId && hitRowId !== rowId) {
+    const j = next.findIndex((s) => s.id === hitRowId);
+    if (j >= 0) {
+      const tmp = next[from];
+      next[from] = next[j];
+      next[j] = tmp;
+      return next;
+    }
+  }
+  // 命中空组（该组无行在手指下）：把本行移入该组末尾。
   const [moved] = next.splice(from, 1);
   moved.group = group;
-  let insertAt = next.length;
-  if (beforeRowId && beforeRowId !== rowId) {
-    const target = next.findIndex((s) => s.id === beforeRowId && s.group === group);
-    if (target >= 0) insertAt = target;
-    else {
-      // 目标组内无参照行（含 beforeRowId 在别的组）：落到该组末尾
-      const lastInGroup = next.reduce((acc, s, i) => (s.group === group ? i : acc), -1);
-      insertAt = lastInGroup >= 0 ? lastInGroup + 1 : next.length;
-    }
-  } else if (beforeRowId === rowId) {
-    insertAt = from < next.length ? from : next.length;
-  } else {
-    const lastInGroup = next.reduce((acc, s, i) => (s.group === group ? i : acc), -1);
-    insertAt = lastInGroup >= 0 ? lastInGroup + 1 : next.length;
-  }
-  next.splice(insertAt, 0, moved);
+  const lastInGroup = next.reduce((acc, s, i) => (s.group === group ? i : acc), -1);
+  next.splice(lastInGroup >= 0 ? lastInGroup + 1 : next.length, 0, moved);
   return next;
 }
 
@@ -128,15 +125,15 @@ export function normalizeSettingsGroupNames(raw: unknown): Record<string, string
 }
 
 /** 把某个组移到 beforeGroup 之前（beforeGroup 为空表示末尾）。 */
-export function moveSettingsGroup(order: readonly string[], group: string, beforeGroup: string | null): string[] {
-  const next = order.filter((g) => g !== group);
-  if (beforeGroup && beforeGroup !== group) {
-    const idx = next.indexOf(beforeGroup);
-    if (idx >= 0) {
-      next.splice(idx, 0, group);
-      return next;
-    }
-  }
-  next.push(group);
+/** 交换两个大栏目在顺序表中的位置（对齐首页磁贴「交换落位」语义：被拖组永远落在手指所在格，
+ *  不用「插入到目标前」——那会在向下/向后时因先移除自身而原地不动或漂移一格，且永远到不了末尾）。 */
+export function moveSettingsGroup(order: readonly string[], group: string, targetGroup: string | null): string[] {
+  const next = [...order];
+  if (!targetGroup || targetGroup === group) return next;
+  const i = next.indexOf(group);
+  const j = next.indexOf(targetGroup);
+  if (i < 0 || j < 0) return next;
+  next[i] = targetGroup;
+  next[j] = group;
   return next;
 }
