@@ -118,7 +118,11 @@ export function useSettingsGroupDrag(options: {
       // 导致「一次手势跳两格」（端点尤甚）。冷却期内不再触发新交换，等重排稳定。
       if (performance.now() - lastSwapAt < SWAP_COOLDOWN_MS) return;
       const hit = hitGroup(ev.clientX, ev.clientY);
-      if (!hit || hit === group) return;
+      // 手指落回被拖组自身或空白：重置 lastKey，允许反向再经过相邻组继续交换（修复拖到顶/底后卡死）。
+      if (!hit || hit === group) {
+        lastKey = "";
+        return;
+      }
       // 大栏目很高，手指从 A 划到 C 会连续命中相邻组导致叠加跳格。
       // 限制为「只与当前相邻的组交换」：一步一格，手指经过哪个换哪个，结构上杜绝跳过一栏。
       const order = orderRef.current;
