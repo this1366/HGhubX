@@ -48,6 +48,7 @@ import {
 } from "./accountData";
 import type { LanSourceLibraryBucket } from "../lan/types";
 import { normalizeHiddenPlaybackButtons, normalizePlaybackTileOrder, type PlaybackButton } from "./playbackControls";
+import { DEFAULT_SETTINGS_ROW_SLOTS, normalizeSettingsRowSlots, type SettingsRowSlot } from "./settingsSections";
 import { runSilentSourceUpdate } from "./sourceAutoUpdate";
 import { tr } from "../i18n";
 
@@ -180,6 +181,8 @@ type Persist = GuestData & {
   hiddenPlaybackButtons: PlaybackButton[];
   /** 「播放设置」面板磁贴的用户自定义排序（规范键全量列表，见 playbackControls）。 */
   playbackTileOrder: string[];
+  /** 设置页可拖行的跨组落位表（有序槽位，见 settingsSections）。 */
+  settingsRowSlots: SettingsRowSlot[];
   /** OLED burn-in protection: pixel shift on static UI and dimming when paused/idle. */
   oledGuard: boolean;
 };
@@ -190,7 +193,7 @@ const DEFAULTS: Persist = {
   muted: true, muteOnStartup: true, volume: 0.7, searchHist: [], swipeEp: true, preferHevc: true,
   balanceVolume: false, fsIdleSecs: 3, startupTab: "profile", ambientGlow: false, enhanceMode: "off", enhanceStrength: "standard",
   idleControlsTransparency: 60,
-  skipIntroSecs: 0, skipOutroSecs: 0, hlsAdFilter: false, holdSlowEnabled: false, hiddenPlaybackButtons: [], playbackTileOrder: normalizePlaybackTileOrder(null), oledGuard: false,
+  skipIntroSecs: 0, skipOutroSecs: 0, hlsAdFilter: false, holdSlowEnabled: false, hiddenPlaybackButtons: [], playbackTileOrder: normalizePlaybackTileOrder(null), settingsRowSlots: DEFAULT_SETTINGS_ROW_SLOTS, oledGuard: false,
 };
 
 function clampSkipSecs(raw: unknown): number {
@@ -232,6 +235,16 @@ function sameStringArray(raw: unknown, normalized: readonly string[]): boolean {
   if (!Array.isArray(raw) || raw.length !== normalized.length) return false;
   for (let i = 0; i < normalized.length; i++) {
     if (raw[i] !== normalized[i]) return false;
+  }
+  return true;
+}
+
+/** 落位表（对象数组）逐项比对 id+group。 */
+function sameRowSlots(raw: unknown, normalized: readonly SettingsRowSlot[]): boolean {
+  if (!Array.isArray(raw) || raw.length !== normalized.length) return false;
+  for (let i = 0; i < normalized.length; i++) {
+    const entry = raw[i] as { id?: unknown; group?: unknown } | null;
+    if (!entry || entry.id !== normalized[i].id || entry.group !== normalized[i].group) return false;
   }
   return true;
 }
@@ -313,6 +326,7 @@ function loadPersistWithMeta(): LoadedPersist {
     const holdSlowEnabled = p.holdSlowEnabled === true;
     const hiddenPlaybackButtons = normalizeHiddenPlaybackButtons(p.hiddenPlaybackButtons);
     const playbackTileOrder = normalizePlaybackTileOrder(p.playbackTileOrder);
+    const settingsRowSlots = normalizeSettingsRowSlots(p.settingsRowSlots);
     const oledGuard = p.oledGuard === true;
     const idleControlsTransparency = normalizeIdleControlsTransparency(p.idleControlsTransparency);
     // Drop removed playback-wheel keys on upgrade while preserving all user data and preferences.
@@ -348,13 +362,16 @@ function loadPersistWithMeta(): LoadedPersist {
       holdSlowEnabled,
       hiddenPlaybackButtons,
       playbackTileOrder,
+      settingsRowSlots,
       oledGuard,
       history: historyResult.items,
     };
     let changed = !savedObj
       || historyResult.changed
       || !sameStringArray(savedObj.hiddenPlaybackButtons, hiddenPlaybackButtons)
-      || !sameStringArray(savedObj.playbackTileOrder, playbackTileOrder);
+      || !sameStringArray(savedObj.playbackTileOrder, playbackTileOrder)
+      // 落位表是对象数组，需专用比对，否则每次加载都会误判 changed 触发多余写回。
+      || !sameRowSlots(savedObj.settingsRowSlots, settingsRowSlots);
     if (!changed && savedObj) {
       for (const droppedKey of DROPPED_PERSIST_KEYS) {
         if (Object.prototype.hasOwnProperty.call(savedObj, droppedKey)) {
@@ -369,7 +386,7 @@ function loadPersistWithMeta(): LoadedPersist {
           changed = true;
           break;
         }
-        if (key === "history" || key === "hiddenPlaybackButtons" || key === "playbackTileOrder") continue;
+        if (key === "history" || key === "hiddenPlaybackButtons" || key === "playbackTileOrder" || key === "settingsRowSlots") continue;
         if (key === "muted") {
           if (savedObj.muted !== normalized.muted && !(muteOnStartup && savedObj.muted === false)) {
             changed = true;
@@ -486,6 +503,7 @@ type Store = {
   holdSlowEnabled: boolean; setHoldSlowEnabled: (on: boolean) => void;
   hiddenPlaybackButtons: PlaybackButton[]; setHiddenPlaybackButtons: (buttons: PlaybackButton[]) => void;
   playbackTileOrder: string[]; setPlaybackTileOrder: (order: string[]) => void;
+  settingsRowSlots: SettingsRowSlot[]; setSettingsRowSlots: (slots: SettingsRowSlot[]) => void;
   oledGuard: boolean; setOledGuard: (on: boolean) => void;
   backgroundPlay: boolean; setBackgroundPlay: (on: boolean) => void;
   autoPip: boolean; setAutoPip: (on: boolean) => void;
@@ -623,6 +641,7 @@ export type PreferencesState = Pick<
   | "holdSlowEnabled" | "setHoldSlowEnabled"
   | "hiddenPlaybackButtons" | "setHiddenPlaybackButtons"
   | "playbackTileOrder" | "setPlaybackTileOrder"
+  | "settingsRowSlots" | "setSettingsRowSlots"
   | "oledGuard" | "setOledGuard"
   | "backgroundPlay" | "setBackgroundPlay"
   | "autoPip" | "setAutoPip"
@@ -1518,6 +1537,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setPlaybackTileOrder = useCallback((order: string[]) => {
     setP((s) => ({ ...s, playbackTileOrder: normalizePlaybackTileOrder(order) }));
   }, []);
+  const setSettingsRowSlots = useCallback((slots: SettingsRowSlot[]) => {
+    setP((s) => ({ ...s, settingsRowSlots: normalizeSettingsRowSlots(slots) }));
+  }, []);
   const setOledGuard = useCallback((on: boolean) => {
     setP((s) => ({ ...s, oledGuard: on }));
   }, []);
@@ -1611,6 +1633,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     holdSlowEnabled: p.holdSlowEnabled, setHoldSlowEnabled,
     hiddenPlaybackButtons: p.hiddenPlaybackButtons, setHiddenPlaybackButtons,
     playbackTileOrder: p.playbackTileOrder, setPlaybackTileOrder,
+    settingsRowSlots: p.settingsRowSlots, setSettingsRowSlots,
     oledGuard: p.oledGuard, setOledGuard,
     backgroundPlay, setBackgroundPlay,
     autoPip, setAutoPip,
@@ -1644,6 +1667,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     p.holdSlowEnabled, setHoldSlowEnabled,
     p.hiddenPlaybackButtons, setHiddenPlaybackButtons,
     p.playbackTileOrder, setPlaybackTileOrder,
+    p.settingsRowSlots, setSettingsRowSlots,
     p.oledGuard, setOledGuard,
     backgroundPlay, setBackgroundPlay,
     autoPip, setAutoPip,

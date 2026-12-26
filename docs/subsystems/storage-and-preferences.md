@@ -62,7 +62,7 @@
 
 | 运行期键 | 旧键 | 内容 |
 | --- | --- | --- |
-| `hghubx_app_v1` | `hghub_app_v1` | 游客偏好、喜欢（`likes`/`postLikes`/`likeEpisodes`）、收藏（视频/`postFavs`）、关注、观看记录（含 `localHistory`）、收藏已知集数基线（`favEpCounts`）、搜索历史、音量（桌面端使用；移动端 `<video>` 固定 1.0 软件增益并走 `muted`）、`muted`、`muteOnStartup`、`swipeEp`、`preferHevc`、`balanceVolume`（默认关闭）、`fsIdleSecs`、`idleControlsTransparency`、`startupTab`、`ambientGlow`（默认关闭）、画面增强和强度（`enhanceMode` 默认关闭/`enhanceStrength`）、`skipIntroSecs`、`skipOutroSecs`、`hlsAdFilter`（HLS 插播广告过滤，默认关闭；启动时与切换时同步 Rust 媒体层）、`holdSlowEnabled`（旧版慢放偏好，仅保留兼容）、`oledGuard`、`hiddenPlaybackButtons`（全移动端画面控件隐藏列表，默认空，`settings` 强制过滤不可隐藏） |
+| `hghubx_app_v1` | `hghub_app_v1` | 游客偏好、喜欢（`likes`/`postLikes`/`likeEpisodes`）、收藏（视频/`postFavs`）、关注、观看记录（含 `localHistory`）、收藏已知集数基线（`favEpCounts`）、搜索历史、音量（桌面端使用；移动端 `<video>` 固定 1.0 软件增益并走 `muted`）、`muted`、`muteOnStartup`、`swipeEp`、`preferHevc`、`balanceVolume`（默认关闭）、`fsIdleSecs`、`idleControlsTransparency`、`startupTab`、`ambientGlow`（默认关闭）、画面增强和强度（`enhanceMode` 默认关闭/`enhanceStrength`）、`skipIntroSecs`、`skipOutroSecs`、`hlsAdFilter`（HLS 插播广告过滤，默认关闭；启动时与切换时同步 Rust 媒体层）、`holdSlowEnabled`（旧版慢放偏好，仅保留兼容）、`oledGuard`、`hiddenPlaybackButtons`（全移动端画面控件隐藏列表，默认空，`settings` 强制过滤不可隐藏）、`settingsRowSlots`（设置页可拖行的跨组落位有序表 `[{id,group}]`，默认「按键震动反馈」「语言」在通用组；未知 id/非法分组丢弃、缺失补尾，清缓存保留） |
 | `hghubx_swipe_ep_v2` | `hghub_swipe_ep_v2` | 上下划切集的一次性迁移标记 |
 | `hghubx_theme` | `hghub_theme` | `light`/`dark`/`system` |
 | `hghubx_locale` | — | 界面语言偏好（规范 BCP-47 标签，默认 `zh-CN`；升级后本地缺包时保留不清空） |

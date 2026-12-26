@@ -1599,6 +1599,8 @@
     "settings.autoPip": "自动画中画",
     "settings.autoPipDesc": "播放视频时切到桌面自动收起为悬浮小窗",
     "settings.backgroundPlay": "后台播放",
+    "settings.resetLayout": "恢复默认布局",
+    "settings.layoutReset": "已恢复默认布局",
     "settings.backgroundPlayDesc": "切到后台或锁屏后继续播放音频，并可通过系统媒体控件控制",
     "settings.balanceVolume": "平衡音量",
     "settings.basicLogsOnly": "仅基础日志",

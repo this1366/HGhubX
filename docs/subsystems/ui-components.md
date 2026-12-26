@@ -13,6 +13,7 @@
 | 容器、卡片、封面与列表 | 普通面板用 [`Surface`](../../src/shared/ui/ios/controls.tsx)；内容卡片复用 [`MediaCard`、`RowCard`、`RankRow`](../../src/shared/ui/cards.tsx)，图片和头像复用 [`Img`、`Avatar`](../../src/shared/ui/ui.tsx)，横向列表与大网格分别复用 [`HorizontalShelf`](../../src/shared/ui/HorizontalShelf.tsx) 和 [`VirtualMediaGrid`](../../src/shared/ui/VirtualMediaGrid.tsx)。卡片长按由 `MediaCard` 统一收口：长按进入多选或菜单后，紧随的松手点击一律被消费（阻断默认与冒泡），只切换选中、不得打开详情；抑制只在长按尚未触发时随 `pointercancel` 或超阈值 `pointermove` 解除，并由下一次按下清理，保证之后的正常单击仍能打开。带多选长按的页面还须在卡片容器最外层挂一次捕获阶段兜底，覆盖多选工具条插入后卡片换位、点击落到相邻卡片的情形。 |
 | 加载、空态、错误、提示与进度 | [`Loader`](../../src/shared/ui/ios/effects.tsx) 或共享骨架屏负责加载；[`Empty`、`ToastHost`](../../src/shared/ui/ui.tsx) 负责空态和反馈；线路或站点恢复复用 [`ErrorRecoveryActions`](../../src/shared/ui/ErrorRecoveryActions.tsx)。播放器缓冲及传输进度沿用各自的 [`BufferingIndicator`](../../src/features/playback/BufferingIndicator.tsx) 和 [`SourceTransferProgressCard`](../../src/shared/ui/SourceTransferProgressCard.tsx)。 |
 | 其他业务组合 | 标签、导航、媒体控制等优先复用现有同类组件，例如 [`ContentTags`](../../src/shared/ui/ContentTags.tsx) 与 [`TagBlockMenu`](../../src/shared/ui/TagBlockMenu.tsx)。跨功能复用的基础行为放入 `src/shared/ui/`，不反向依赖业务页面。 |
+| 设置页可拖行 | 设置项行跨分组搬运统一走 [`useSettingsRowDrag`](../../src/shared/ui/hooks/useSettingsRowDrag.ts)（复用「播放设置」磁贴长按抬起/跟手换位语义）：分组外层挂 `data-settings-group`、可拖行挂 `data-settings-row-slot` 并接 `onPointerDown`；长按行空白/图标/标题抬起（避开开关、按钮、输入等交互控件），拖到任意分组区块实时落位，悬停折叠组驻留后自动展开，落点取指针下首个行之前否则组尾，尾随 click 捕获阶段一次性抑制；门控不满足的行不渲染但保留槽位，搜索态禁用拖拽，非默认布局时通用组显示「恢复默认布局」；落位持久化 `hghubx_app_v1.settingsRowSlots`。不在业务页另造同类拖拽引擎。 |
 
 ## 平台和评审规则
 

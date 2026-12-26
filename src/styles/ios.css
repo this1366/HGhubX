@@ -938,6 +938,10 @@ html.theme-light .ios-sort-menu button[aria-checked=true] { color:color-mix(in s
 .ios-settings-fields>div:not(.content-preferences-settings):not(.ios-settings-subhead),.ios-settings-fields>button { min-height:66px; }
 .ios-settings-subhead { display:flex; align-items:center; gap:8px; padding:14px 18px 8px; font-size:12.5px; font-weight:700; color:var(--p-mut); background:color-mix(in srgb,var(--p-s2) 60%,transparent); }
 .ios-settings-row { display:flex; align-items:center; gap:12px; width:100%; padding:14px 18px; }
+/* 设置页可拖行跨组搬运：仅纵向滚动、拖起态抬升加阴影；目标分组虚线高亮 */
+.ios-settings-row[data-settings-row-slot] { touch-action:pan-y; }
+.ios-settings-row.is-row-dragging { position:relative; z-index:3; transform:scale(.99); box-shadow:0 10px 24px rgba(0,0,0,.20); background:var(--p-s1); user-select:none; cursor:grabbing; }
+.ios-settings-section.is-drop-target > .ios-setting-group { outline:2px dashed var(--p-pc); outline-offset:-2px; }
 /* 预留严格安全模式副标题 2 行高度：避免 strictSecurityReady 异步翻转导致文本变短、卡片高度跳变，推动下方局域网互联行 */
 .ios-strict-security-subtitle { line-height:1.45; min-height:2.9em; }
 .ios-settings-row.ios-button,
