@@ -12,7 +12,7 @@ const ARM_MS = 400;
 const DRAG_SLOP_PX = 12;
 const SCROLL_ABANDON_PX = 16;
 const CLICK_SUPPRESS_FALLBACK_MS = 600;
-const SWAP_COOLDOWN_MS = 240;
+const SWAP_COOLDOWN_MS = 120;
 
 export type SettingsGroupDrag = {
   dragGroup: string | null;
@@ -119,6 +119,12 @@ export function useSettingsGroupDrag(options: {
       if (performance.now() - lastSwapAt < SWAP_COOLDOWN_MS) return;
       const hit = hitGroup(ev.clientX, ev.clientY);
       if (!hit || hit === group) return;
+      // 大栏目很高，手指从 A 划到 C 会连续命中相邻组导致叠加跳格。
+      // 限制为「只与当前相邻的组交换」：一步一格，手指经过哪个换哪个，结构上杜绝跳过一栏。
+      const order = orderRef.current;
+      const idxDrag = order.indexOf(group);
+      const idxHit = order.indexOf(hit);
+      if (idxDrag < 0 || idxHit < 0 || Math.abs(idxDrag - idxHit) !== 1) return;
       if (hit === lastKey) return;
       lastKey = hit;
       lastSwapAt = performance.now();
