@@ -757,9 +757,10 @@ class MainActivity : TauriActivity() {
 
   private fun scheduleBackgroundResume() {
     val token = ++bgResumeToken
-    // Chromium 的媒体策略常在 activity 停止数百毫秒后才补暂停 audible 元素，
-    // 只靠 80/260ms 两拍会错过这一拍、让会话停在暂停态；追加 900ms 兜底恢复。
-    for (delay in longArrayOf(80L, 260L, 900L)) {
+    // Chromium 的媒体策略常在 activity 停止数百毫秒后才补暂停 audible 元素（实测焦点回收回调
+    // 分两波：~800ms 与 ~2.5s），只靠 80/260ms 两拍会错过；追加 900/2600ms 兜底恢复。
+    // bg_resume 前端有 isVideoPlayWanted 守卫，用户真暂停（wanted=false）不会被误续播。
+    for (delay in longArrayOf(80L, 260L, 900L, 2600L)) {
       mainHandler.postDelayed({
         if (token != bgResumeToken || isFinishing || isDestroyed) return@postDelayed
         val inPip = inNativePip || (::pipHelper.isInitialized && pipHelper.isInPipMode(this))

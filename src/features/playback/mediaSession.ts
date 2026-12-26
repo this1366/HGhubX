@@ -761,7 +761,19 @@ function syncWebSession(owner: OwnerState, syncPosition: boolean, positionOnly =
     if (handlersDigest !== lastWebHandlersDigest) {
       lastWebHandlersDigest = handlersDigest;
       setWebActionHandler("play", () => activeOwner?.handlers.onPlay());
-      setWebActionHandler("pause", () => activeOwner?.handlers.onPause());
+      setWebActionHandler("pause", () => {
+        const owner = activeOwner;
+        if (!owner) return;
+        // Android 切后台时系统回收音频焦点（实测 MIUI notifyFocusChange → Chromium AudioFocusDelegate
+        // 丢焦点），Chromium 会自动回调 Web MediaSession 的 pause——这不是用户显式暂停：通知栏/锁屏/
+        // 蓝牙的真暂停走原生 hg:media-action 通道。保活窗口内忽略该假暂停，避免误清 wanted、拆保活
+        // 造成 wake→pause 振荡与 HLS 断流（504）。
+        if (isAndroid && typeof document !== "undefined" && document.hidden && owner.backgroundPlay && owner.bgKeepAlive) {
+          bgTrace("webSession.pause ignored (focus-loss false positive)");
+          return;
+        }
+        owner.handlers.onPause();
+      });
       setWebActionHandler("previoustrack", owner.canPrev ? () => {
         if (activeOwner?.canPrev) activeOwner.handlers.onPrev?.();
       } : null);
