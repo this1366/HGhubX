@@ -511,7 +511,12 @@ export default function Feed({
                           onPause={() => { if (isCurrentPlayback()) setPaused(true); }}
                           onWaiting={() => { if (isCurrentPlayback()) setWaiting(true); }}
                           onSeekWaitResolved={() => { if (playingKey === playKey && isCurrentPlayback()) setWaiting(false); }}
-                          onEnded={() => { if (!isCurrentPlayback()) return; if (nextEpisodeNum !== undefined) pickEp(nextEpisodeNum); }}
+                          onEnded={() => {
+                            if (!isCurrentPlayback()) return;
+                            // 循环播放开启：本集播完直接从头重播，不切下一集。
+                            if (prefs.loopPlay) { videoRef.current?.seek(0, "loop_replay"); videoRef.current?.play("loop_replay"); return; }
+                            if (nextEpisodeNum !== undefined) pickEp(nextEpisodeNum);
+                          }}
                           onClearError={() => { if (isCurrentPlayback()) setErr(""); }}
                           onError={(m, nativeErrorCode) => {
                             if (!isCurrentPlayback()) return;

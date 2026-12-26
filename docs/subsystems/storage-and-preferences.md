@@ -109,7 +109,7 @@
 
 1. `readStorage(key)` 先读新键，并以进程内 `Set` 记录本会话已确认不存在或已清理的旧键。新键存在且旧键未记录已清理时，先检查 `localStorage.getItem(legacyKey) !== null`，存在时才尝试删除对应旧键；删除失败不记入已清理集合，留到下次启动重试，不影响读取。新键不存在时读旧键，成功 `setItem` 并回读一致后才 `removeItem` 并记入已清理；配额不足或禁止写入时保留旧键并返回旧值。任何异常返回 `null`，让调用方使用默认值。
 2. `loadPersistWithMeta()` 从 `STORAGE_KEYS.app` 读取应用状态（收藏、观看记录、搜索历史、音量、静音、
-   `swipeEp`、`preferHevc`），用 `DEFAULTS` 合并并经 `normalizeHistoryWithChanged()` 升级旧的 `number[]`
+   `swipeEp`、`preferHevc`、`loopPlay`），用 `DEFAULTS` 合并并经 `normalizeHistoryWithChanged()` 升级旧的 `number[]`
    观看记录；通过结构化字段与已移除旧键检查判断原始记录是否已与规范化结果一致（含 `muteOnStartup` 导致的启动静音归一，无需在冷启动期执行冗余 `JSON.stringify`），规范时首挂不再重复写回 `hghubx_app_v1`，仅在旧键或字段迁移时立即落盘；运行期离散偏好变更经序列化去重后同步落盘，高频音量拖动走 400ms 防抖并在 `pagehide`/`beforeunload`/`visibilitychange`（隐藏）时同步落盘。`swipeEp` 有一个一次性迁移：旧配置的 `false` 是旧默认，不视为用户显式关闭；
    迁移标记写入 `STORAGE_KEYS.swipeEp` 后才不再改用户后来选择的 `false`。`startupTab`
     只接受 `home`/`category`/`profile`（底栏已收敛为三 Tab，历史值 `search` 视同非法走既有回退）；启动时以它初始化

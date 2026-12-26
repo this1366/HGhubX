@@ -125,7 +125,6 @@ export type PlaybackSettingsPanelProps = {
   downloadBusy?: boolean;
   canLines?: boolean;
   onOpenLines?: () => void;
-  onReplay?: () => void;
   fs?: boolean;
   fullscreenHidden?: boolean;
   onToggleFullscreen?: () => void;
@@ -146,10 +145,9 @@ export function PlaybackSettingsPanel({
   fs = false, onToggleFullscreen,
   skipIntroOutroOn = false, backgroundPlay = false, onToggleBackgroundPlay,
   onDownload, downloadBusy = false,
-  onReplay,
   onOpenHandoff, onClose,
 }: PlaybackSettingsPanelProps) {
-  const { hiddenPlaybackButtons, setHiddenPlaybackButtons, playbackTileOrder, setPlaybackTileOrder } = usePreferences();
+  const { hiddenPlaybackButtons, setHiddenPlaybackButtons, playbackTileOrder, setPlaybackTileOrder, loopPlay, setLoopPlay } = usePreferences();
   const toggleHidden = useCallback((id: PlaybackButton) => {
     setHiddenPlaybackButtons(hiddenPlaybackButtons.includes(id)
       ? hiddenPlaybackButtons.filter((x) => x !== id)
@@ -314,9 +312,10 @@ export function PlaybackSettingsPanel({
   // 「跳过本剧」磁贴在面板内常驻显示（不随 canSkip/剧集状态时隐时现）；无下一条时置灰，不影响首页右下角按钮。
   const skipTile: QuickTile =
     { id: "skipSeries", hideKey: "skipSeries", label: tr("feed.skipSeries"), ariaLabel: tr("feed.skipSeries"), icon: <INext size={18} />, disabled: playbackDisabled || !canSkip, onClick: () => { if (!onSkipSeries) return; triggerHaptic("tap"); onSkipSeries(); } };
-  const replayTile: QuickTile | null =
-    hasMedia && !playbackDisabled && onReplay
-      ? { id: "replay", label: tr("feed.loopPlay"), ariaLabel: tr("feed.loopPlay"), icon: <IRefresh size={18} />, onClick: onReplay }
+  // 「循环播放」磁贴（原「重播本集」位）：开启后本集播完自动从头重播、不切下一集；持久化走 loopPlay 偏好。
+  const loopTile: QuickTile | null =
+    hasMedia && !playbackDisabled
+      ? { id: "replay", label: tr("feed.loopPlay"), ariaLabel: tr("feed.loopPlay"), icon: <IRefresh size={18} />, active: loopPlay, toggle: true, onClick: () => { triggerHaptic("tap"); setLoopPlay(!loopPlay); } }
       : null;
   const muteTile: QuickTile | null =
     hasMedia && onToggleMuted
@@ -401,7 +400,8 @@ export function PlaybackSettingsPanel({
   const minimalTile: QuickTile =
     { id: "minimalView", label: isMinimalView ? tr("settings.restoreScreenButtons") : tr("settings.minimalView"), ariaLabel: isMinimalView ? tr("settings.restoreScreenButtons") : tr("settings.minimalView"), icon: isMinimalView ? <IRefresh size={18} /> : <IEyeOff size={18} />, active: isMinimalView, toggle: true, onClick: () => { triggerHaptic("tap"); setHiddenPlaybackButtons(isMinimalView ? [] : [...MINIMAL_HIDDEN_PLAYBACK_BUTTONS]); } };
   const tilesById = new Map<string, QuickTile>();
-  for (const t of [episodeTile, swipeTile, replayTile, muteTile, commentsTile, pipTile,
+  // 槽位键仍为 replay，保持用户既有磁贴排序持久化不变。
+  for (const t of [episodeTile, swipeTile, loopTile, muteTile, commentsTile, pipTile,
     lockTile, likeTile, favoriteTile, downloadTile, hdTile, fitTile,
     rateTile, skipTile, fullscreenTile, skipIntroOutroTile, sleepTimerTile, backgroundPlayTile, minimalTile]) {
     if (t) tilesById.set(t.id, t);

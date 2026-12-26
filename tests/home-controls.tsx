@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AppProvider } from "../src/shared/model/store";
+import { AppProvider, usePreferences } from "../src/shared/model/store";
 import FeedItemChrome from "../src/features/feed/FeedItemChrome";
 import { FeedMobileTopTools, FeedPlayerShellChrome } from "../src/features/feed/FeedPlayerShellChrome";
 import { PlaybackSettingsPanel } from "../src/features/feed/PlaybackSettingsPanel";
@@ -40,7 +40,8 @@ function Probe() {
   const [muted, setMuted] = useState(true);
   const [liked, setLiked] = useState(false);
   const [collected, setCollected] = useState(false);
-  const [replayed, setReplayed] = useState(0);
+  // 「循环播放」磁贴直接读写真实偏好（面板内部同源），探针暴露给用例断言。
+  const { loopPlay } = usePreferences();
   const [openedTag, setOpenedTag] = useState("");
   const [fullscreen, setFullscreen] = useState<boolean | null>(null);
   const [locked, setLocked] = useState(false);
@@ -67,7 +68,7 @@ function Probe() {
         muted: () => muted,
         liked: () => liked,
         collected: () => collected,
-        replayed: () => replayed,
+        loopPlay: () => loopPlay,
         openedTag: () => openedTag,
         fullscreen: () => fullscreen,
         locked: () => locked,
@@ -138,7 +139,6 @@ function Probe() {
         canComments onOpenComments={() => setPanel("comments")}
         canSwipeEpisode swipeEp={swipeEp} onToggleSwipe={() => setSwipeEp(value => !value)}
         canEpisodes onOpenEpisodes={() => setPanel("episodes")}
-        onReplay={() => { setReplayed(n => n + 1); setPanel(null); }}
         onClose={() => setPanel(null)}
       />
     </Sheet>

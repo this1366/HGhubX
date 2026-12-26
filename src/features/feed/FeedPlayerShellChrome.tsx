@@ -705,13 +705,6 @@ export function FeedPlayerShellChrome({
               downloadBusy={dlBusy}
               canLines={capabilities.lines}
               onOpenLines={() => { setPanel(null); openLinePicker(); }}
-              onReplay={() => {
-                videoRef.current?.seek(0, "mobile_replay");
-                playbackClock.publish(0);
-                videoRef.current?.play("mobile_replay");
-                setPanel(null);
-                toast(tr("feed.replayingFromStart"), "info", "playback-hint");
-              }}
               fs={fs}
               fullscreenHidden={!duoSeatedActive && isHidden("fullscreen")}
               onToggleFullscreen={enterFs ? () => { setPanel(null); if (fs) exitFs(); else enterFs(landscapeVideo); } : undefined}

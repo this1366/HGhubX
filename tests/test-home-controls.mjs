@@ -255,8 +255,10 @@ try {
   await page.getByRole("button", { name: "铺满", exact: true }).click();
   assert.equal(await probe("portraitFit"), "cover");
   await page.locator('[data-quick-action="replay"]').click();
-  assert.equal(await probe("replayed"), 1);
-  assert.equal(await probe("panel"), null);
+  assert.equal(await probe("loopPlay"), true, "the loop tile turns loop playback on");
+  assert.equal(await probe("panel"), "more", "toggle tiles keep the playback settings sheet open");
+  await page.locator('[data-quick-action="replay"]').click();
+  assert.equal(await probe("loopPlay"), false, "the loop tile toggles loop playback back off");
   // Direct lock screen from non-fullscreen portrait via 「更多」 without entering clean mode first
   await page.getByRole("button", { name: "更多播放设置" }).click();
   await page.locator('[data-quick-action="lockControls"]').click();
