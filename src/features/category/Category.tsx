@@ -169,6 +169,9 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
   const activeRef = useRef(active);
   activeRef.current = active;
   const loadedKeysRef = useRef(new Set<string>());
+  // 每个频道最近一次发布的条目 id 序列（含作用域键）：下拉刷新据此判定「内容是否真的变了」，
+  // 源站返回同列表时如实报 same，避免谎报「内容已更新」。
+  const previewSignatureRef = useRef(new Map<string, string>());
   const [isRefreshing, setIsRefreshing] = useState(false);
   const isRefreshingRef = useRef(false);
   const refreshToken = useRef(0);
@@ -246,6 +249,14 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
     gate.retrying(key);
     publish({ loading: true, error: undefined });
     let outcome: "updated" | "same" | "error" | null = null;
+    // 与最近一次发布的 id 序列比对：列表非空且与上次不同才算「updated」；相同/空列表报「same」。
+    const settle = (list: readonly { id: number }[]): "updated" | "same" => {
+      const sigKey = `${previewScope}\u0000${key}`;
+      const sig = list.map((item) => item.id).join(",");
+      const changed = sig !== "" && sig !== previewSignatureRef.current.get(sigKey);
+      previewSignatureRef.current.set(sigKey, sig);
+      return changed ? "updated" : "same";
+    };
     // [COVER_TRACE] 临时调试计时：进入页→响应→解析→骨架屏消失
     const _t0 = performance.now();
     traceRequest(`category:${key}`, "start", 0);
@@ -258,27 +269,27 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
         traceRequest(`category:${key}`, "response", performance.now() - _t0);
         const postsAll = result?.items || [];
         publish({ loading: false, ...(postsAll.length ? { posts: postsAll } : {}) });
-        outcome = postsAll.length ? "updated" : "same";
+        outcome = settle(postsAll);
       } else if (ch?.kind === "post") {
         const result = await api.postCategory(ch.id, 1, size, sort);
         traceRequest(`category:${key}`, "response", performance.now() - _t0);
         const items = result?.items || [];
         const postsKeep = cap === undefined ? items : items.slice(0, cap);
         publish({ loading: false, ...(postsKeep.length ? { posts: postsKeep } : {}) });
-        outcome = postsKeep.length ? "updated" : "same";
+        outcome = settle(postsKeep);
       } else if (ch?.kind === "feed" || key === "__feed__") {
         const result = await api.feed(1, DEFAULT_PREVIEW_LIMIT);
         traceRequest(`category:${key}`, "response", performance.now() - _t0);
         const feedVids = result?.items || [];
         publish({ loading: false, ...(feedVids.length ? { videos: feedVids } : {}) });
-        outcome = feedVids.length ? "updated" : "same";
+        outcome = settle(feedVids);
       } else {
         const result = await api.category(ch?.preview?.cate?.trim() || key, 1, size, sort);
         traceRequest(`category:${key}`, "response", performance.now() - _t0);
         const items = result?.items || [];
         const vidKeep = cap === undefined ? items : items.slice(0, cap);
         publish({ loading: false, ...(vidKeep.length ? { videos: vidKeep } : {}) });
-        outcome = vidKeep.length ? "updated" : "same";
+        outcome = settle(vidKeep);
       }
       traceRequest(`category:${key}`, "parsed", performance.now() - _t0);
       traceSkeleton(`category:${key}`, performance.now() - _t0);
@@ -469,7 +480,7 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
 
   const isDeferred = (key: string, preview?: PreviewEntry) => paused && (!preview || preview.loading || gate.has(key));
   const defaultPostPreview = previewFor("__posts__");
-  const hasShortcuts = declaredShortcuts.length > 0 || capabilities.catalog.topics || capabilities.catalog.tags || capabilities.catalog.authors;
+  const hasShortcuts = declaredShortcuts.length > 0 || capabilities.catalog.tags || capabilities.catalog.authors;
   const [scrolled, setScrolled] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -514,10 +525,6 @@ export default function Category({ wide, active }: { wide: boolean; active: bool
                   onClick={() => push({ kind: "channel", cate: sc.id, name: sc.label })} />
               );
             })}
-            {capabilities.catalog.topics && (
-              <CollectionLink icon={<ILayers size={18} />} title={tr("common.collections")}
-                onClick={() => push({ kind: "topics" })} />
-            )}
             {capabilities.catalog.tags && capabilities.catalog.authors ? (
               <div className="ios-compact-collection-group min-w-0 h-full">
                 <CompactCollectionLink icon={<ITag size={15} />} title={tr("common.tags")}

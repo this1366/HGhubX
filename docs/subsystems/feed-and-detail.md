@@ -145,7 +145,12 @@ Feed 负责列表播放页的条目位置、详情/帖子读取、标签门、�
   实际展示源返回的条目数，不补卡，不配置时沿用原有每页 8 条请求。视频预览可用 `cate` 指定独立的预览分类；
   声明的帖子分区仍用原路由，只可改预览数量。「更多」按钮文案、频道页标题、频道目标分别由
   `moreLabel`、`moreName`、`moreCate` 提供，缺省回退「全部」、频道名称及频道 ID；`moreKind: "ranks"`
-  只在源支持排行榜时进入热播榜。各源仍由自身决定栏目和顺序，当前分类快捷入口、布局、帖子入口与 TV 界面不变。
+  只在源支持排行榜时进入热播榜。各源仍由自身决定栏目和顺序；分类总览快捷入口行不再内置「专题」按钮
+  （`capabilities.catalog.topics` 仍由专题列表页 `TopicsPage` 自身与深链使用，此处仅移除入口），布局、帖子入口与 TV 界面不变。
+  分类总览移动端下拉刷新（`pullRefresh`）先 `loadRuntimeCategories(true)` 再对每个频道 `loadPreview(..., force=true)`
+  强制绕过在途/门控重发请求；`loadPreview` 以每个 `previewScope`+`key` 最近一次发布的条目 `id` 序列（`previewSignatureRef`）
+  判定结果：列表非空且与上次不同才返回 `"updated"`，与上次相同或为空返回 `"same"`，据此让 toast 如实显示
+  「内容已更新」/「已是最新，暂无新内容」/「刷新失败」，不再谎报更新。
   预览请求仅在 `active` 为真时按账号标识及代次、线路代次、频道声明去重触发（切至后台或被覆盖时不因作用域变更发起隐蔽预览请求），且借助滚动容器的 `IntersectionObserver`（`rootMargin: "420px 0px"`，不可用时回退全量触发）仅加载视口及前方 `420px` 缓冲区内的频道。浏览器模式源同一作用域的自动预览最多一项在途，移出预览范围、切页或被覆盖时移除尚未发送的预览，返回后按视口继续；保留已发送的请求及其同作用域结果，旧作用域结果不回写。浏览器模式下，频道预览或「全部分类」收到明确的站点验证要求后，暂停尚未开始的自动预览，保留已加载的卡片，整页只显示一个验证入口。手动恢复只重试当前受限项；该项成功后才处理下一个已受限项或继续加载可见预览。单项的一般错误或仅有 HTTP 403 不发起整页暂停；频道详情和普通 HTTP 源不变。
 - 频道列表页（[`src/features/category/Category.tsx`](../../src/features/category/Category.tsx) 的 `ChannelPage` 与 [`src/features/category/channelCache.ts`](../../src/features/category/channelCache.ts)）在标准默认分页浏览下按活动源修订、账号及代次、线路代次保留最近 16 个分栏 60 秒内存快照并合并首屏在途请求（`hg:proxy-changed` 立即清空，显式点击「重试」/「刷新」时传 `force: true` 绕过缓存）。
 - 专题列表页（[`src/features/discover/Discover.tsx`](../../src/features/discover/Discover.tsx) 的 `TopicsPage` / `useDiscoveryData`）除保留 SWR 与 `localStorage` 快照外，按源修订与线路代次维护 60 秒内存保鲜期（`DISCOVERY_FRESH_MS = 60_000`）与非手动在途去重（`hg:proxy-changed` 立即清空并递增代次防陈旧回写），60 秒内重进专题列表不重复触发 `api.topics()`；手动刷新或冷启动未记时长的持久化缓存仍正常更新。
