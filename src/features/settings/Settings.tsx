@@ -34,7 +34,7 @@ import {
 } from "../../shared/lib/dynamicColor";
 import { isAmbientGlowSupported } from "../playback/AmbientGlow";
 import { isBalanceVolumeSupported } from "../playback/balanceVolume";
-import { requestAndroidNotificationPermission } from "../playback/mediaSession";
+import { openAutostartSettings, openBatteryOptimizationSettings, queryBatteryOptimizationIgnored, requestAndroidNotificationPermission } from "../playback/mediaSession";
 import { isNativePipSupported } from "../playback/nativePip";
 import { useSettingsRowDrag } from "../../shared/ui/hooks/useSettingsRowDrag";
 import { DEFAULT_SETTINGS_ROW_SLOTS, isDefaultSettingsRowSlots, moveSettingsRowSlot } from "../../shared/model/settingsSections";
@@ -184,6 +184,17 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
       setOpenGroups((s) => (s.has(group as SettingGroup) ? s : new Set(s).add(group as SettingGroup)));
     },
   });
+  // 后台播放白名单引导：仅在 Android 且开启后台播放时查询电池优化豁免状态，回前台时刷新。
+  const [batteryIgnored, setBatteryIgnored] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (backgroundPlay && isAndroid) setBatteryIgnored(queryBatteryOptimizationIgnored());
+  }, [backgroundPlay]);
+  useEffect(() => {
+    if (!backgroundPlay || !isAndroid || typeof document === "undefined") return undefined;
+    const onVis = () => { if (!document.hidden) setBatteryIgnored(queryBatteryOptimizationIgnored()); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [backgroundPlay]);
   const storageSubscribed = !covered && (
     masterDetail
       ? activeGroup === "storage"
@@ -859,6 +870,27 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
                 label={tr("settings.backgroundPlay")}
               />
             </div>
+            {backgroundPlay && isAndroid && <>
+              <div className="ios-settings-row">
+                <span className="ios-setting-icon"><ILockF size={16} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[14px] text-on">{tr("settings.bgWhitelistTitle")}</div>
+                  <div className="text-[12px] text-mut">{tr("settings.bgWhitelistDesc")}</div>
+                </div>
+              </div>
+              <Button type="button" onClick={() => openBatteryOptimizationSettings()} className="ios-settings-row ios-button pressable w-full text-left">
+                <span className="ios-setting-icon"><IBoltF size={16} /></span>
+                <span className="flex-1 min-w-0 text-[14px] text-on">{tr("settings.batteryOptimization")}</span>
+                <span className={`text-[13px] ${batteryIgnored ? "text-primary" : "text-mut"}`}>
+                  {batteryIgnored ? tr("settings.batteryOptimizationAllowed") : tr("settings.batteryOptimizationBlocked")}
+                </span>
+              </Button>
+              <Button type="button" onClick={() => openAutostartSettings()} className="ios-settings-row ios-button pressable w-full text-left">
+                <span className="ios-setting-icon"><IRefresh size={16} /></span>
+                <span className="flex-1 min-w-0 text-[14px] text-on">{tr("settings.autostartPerm")}</span>
+                <span className="text-[13px] text-mut">{tr("settings.autostartPermDesc")}</span>
+              </Button>
+            </>}
             {hasAutoPip && <div className="ios-settings-row">
               <span className="ios-setting-icon"><IPip size={16} /></span>
               <div className="flex-1 min-w-0">

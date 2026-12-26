@@ -11,7 +11,6 @@ import { triggerHaptic } from "../../lib/haptics";
 const ARM_TOUCH_MS = 400;
 const DRAG_SLOP_MOUSE_PX = 4;
 const SCROLL_ABANDON_PX = 16;
-const EXPAND_DWELL_MS = 450;
 const CLICK_SUPPRESS_FALLBACK_MS = 600;
 
 export type SettingsRowDrag = {
@@ -86,8 +85,6 @@ export function useSettingsRowDrag(options: {
     let lastY = startY;
     let dragging = false;
     let lastKey = "";
-    let expandTimer: number | null = null;
-    let expandGroup = "";
     let timer: number | null = window.setTimeout(() => {
       timer = null;
       if (!touchLike) return;
@@ -102,10 +99,6 @@ export function useSettingsRowDrag(options: {
       if (timer !== null) {
         window.clearTimeout(timer);
         timer = null;
-      }
-      if (expandTimer !== null) {
-        window.clearTimeout(expandTimer);
-        expandTimer = null;
       }
       window.removeEventListener("pointermove", onMoveEvt);
       window.removeEventListener("pointerup", onUp);
@@ -154,12 +147,9 @@ export function useSettingsRowDrag(options: {
         clearHighlight();
         groupEl.classList.add("is-drop-target");
         highlightRef.current = groupEl;
-        if (expandTimer !== null) window.clearTimeout(expandTimer);
-        expandGroup = group;
-        expandTimer = window.setTimeout(() => {
-          expandTimer = null;
-          if (dragging && expandGroup === group) onExpandRef.current(group);
-        }, EXPAND_DWELL_MS);
+        // 立即展开目标组：live-move 会把行移进该组，若组折叠则行「消失看不见」，
+        // 用户以为丢了。悬停即展开，让落点可见（配合下方按纵向位置定 beforeRowId）。
+        onExpandRef.current(group);
       }
       // 组内落点：首个纵向中点在指针之下的行之前；否则组尾。跳过被拖行自身。
       const rows = Array.from(groupEl.querySelectorAll("[data-settings-row-slot]"))

@@ -275,6 +275,7 @@ if (existsSync(manifestPath)) {
       "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
       "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
       "android.permission.POST_NOTIFICATIONS",
+      "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
     ]) {
       const escaped = perm.replace(/\./g, "\\.");
       const found = matches(
@@ -1486,6 +1487,62 @@ class MainActivity : TauriActivity() {
               9102,
             )
           }
+        } catch (_: Throwable) {}
+      }
+    }
+
+    // MIUI/国产 ROM 会吊销无白名单 App 的后台音频焦点（即使有 mediaPlayback 前台服务），
+    // 导致后台播放每秒 play/pause 抖动、杂音、十余秒自停且点不动。以下桥接引导用户
+    // 将 App 加入「电池优化豁免」与「自启动/后台省电」白名单，是后台播放稳定落地的前提。
+    @JavascriptInterface
+    fun isIgnoringBatteryOptimizations(): Boolean {
+      return try {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) true
+        else {
+          val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+          pm != null && pm.isIgnoringBatteryOptimizations(packageName)
+        }
+      } catch (_: Throwable) { false }
+    }
+
+    @JavascriptInterface
+    fun openBatteryOptimizationSettings() {
+      if (isFinishing || isDestroyed) return
+      runOnUiThread {
+        if (isFinishing || isDestroyed) return@runOnUiThread
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+          try {
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+              Uri.parse("package:$packageName")).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            startActivity(intent)
+            return@runOnUiThread
+          } catch (_: Throwable) {}
+          try {
+            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+              .apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+          } catch (_: Throwable) {}
+        }
+      }
+    }
+
+    @JavascriptInterface
+    fun openAutostartSettings() {
+      if (isFinishing || isDestroyed) return
+      runOnUiThread {
+        if (isFinishing || isDestroyed) return@runOnUiThread
+        val targets = listOf(
+          android.content.ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+          android.content.ComponentName("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity"),
+        )
+        for (cn in targets) {
+          try {
+            startActivity(Intent().setComponent(cn).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+            return@runOnUiThread
+          } catch (_: Throwable) {}
+        }
+        try {
+          startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:$packageName")).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
         } catch (_: Throwable) {}
       }
     }

@@ -36,6 +36,9 @@ type AndroidMediaBridge = {
   clearMediaSession?: () => void;
   setBackgroundPlayActive?: (active: boolean) => void;
   requestNotificationPermission?: () => void;
+  isIgnoringBatteryOptimizations?: () => boolean;
+  openBatteryOptimizationSettings?: () => void;
+  openAutostartSettings?: () => void;
 };
 
 type NativeMediaSessionState = {
@@ -275,6 +278,39 @@ export function requestAndroidNotificationPermission(): void {
     bridge.requestNotificationPermission();
   } catch {
     /* Never block UI when permission prompt is unavailable. */
+  }
+}
+
+/** 后台播放白名单引导：查询电池优化豁免状态（无原生桥返回 null）。 */
+export function queryBatteryOptimizationIgnored(): boolean | null {
+  const bridge = getAndroidBridge();
+  if (typeof bridge?.isIgnoringBatteryOptimizations !== "function") return null;
+  try {
+    return Boolean(bridge.isIgnoringBatteryOptimizations());
+  } catch {
+    return null;
+  }
+}
+
+/** 打开「忽略电池优化」请求页（标准 Android，MIUI 亦生效）。 */
+export function openBatteryOptimizationSettings(): void {
+  const bridge = getAndroidBridge();
+  if (typeof bridge?.openBatteryOptimizationSettings !== "function") return;
+  try {
+    bridge.openBatteryOptimizationSettings();
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 打开 MIUI 自启动/后台省电白名单页（失败回退应用详情页）。 */
+export function openAutostartSettings(): void {
+  const bridge = getAndroidBridge();
+  if (typeof bridge?.openAutostartSettings !== "function") return;
+  try {
+    bridge.openAutostartSettings();
+  } catch {
+    /* ignore */
   }
 }
 
@@ -543,6 +579,13 @@ function handleOwnerStop(owner: OwnerState): void {
 function dispatchActionToActiveOwner(detail: NativeMediaActionDetail): void {
   const owner = activeOwner;
   if (!owner || !detail || typeof detail.action !== "string") return;
+  // 区分 pause/play 风暴来源：此函数仅由原生 hg:media-action 触发（通知栏/系统媒体键/session 回调），
+  // Web MediaSession 的 play/pause 走 syncWebSession 里的 handler。据此判断每秒交替是原生发还是 Web 发。
+  if (detail.action === "pause" || detail.action === "play" || detail.action === "toggle") {
+    const v = owner.handlers.getVideo();
+    bgTrace("nativeAction=" + detail.action + " hidden=" + (typeof document !== "undefined" && document.hidden)
+      + " bg=" + owner.backgroundPlay + " keep=" + owner.bgKeepAlive + " muted=" + (v ? v.muted : "x") + " paused=" + (v ? v.paused : "x"));
+  }
   try {
     switch (detail.action) {
       case "play": {
@@ -766,10 +809,12 @@ function syncWebSession(owner: OwnerState, syncPosition: boolean, positionOnly =
         if (!owner) return;
         // Android 切后台时系统回收音频焦点（实测 MIUI notifyFocusChange → Chromium AudioFocusDelegate
         // 丢焦点），Chromium 会自动回调 Web MediaSession 的 pause——这不是用户显式暂停：通知栏/锁屏/
-        // 蓝牙的真暂停走原生 hg:media-action 通道。保活窗口内忽略该假暂停，避免误清 wanted、拆保活
-        // 造成 wake→pause 振荡与 HLS 断流（504）。
-        if (isAndroid && typeof document !== "undefined" && document.hidden && owner.backgroundPlay && owner.bgKeepAlive) {
-          bgTrace("webSession.pause ignored (focus-loss false positive)");
+        // 蓝牙的真暂停走原生 hg:media-action 通道，且真暂停会先把播放意图 wanted 置 false。
+        // 判据用「后台播放开 + 播放意图仍在」而非 document.hidden/bgKeepAlive——后者会被 wakeMainWebView
+        // 造成的可见性抖动清零，导致忽略失效、每秒 play/pause 风暴（滋滋杂音 + 十秒内自停）。
+        const v = owner.handlers.getVideo();
+        if (isAndroid && owner.backgroundPlay && isVideoPlayWanted(v)) {
+          bgTrace("webSession.pause ignored (focus-loss false positive) keep=" + owner.bgKeepAlive + " hidden=" + (typeof document !== "undefined" && document.hidden));
           return;
         }
         owner.handlers.onPause();

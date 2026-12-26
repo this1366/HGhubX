@@ -80,3 +80,63 @@ export function isDefaultSettingsRowSlots(slots: readonly SettingsRowSlot[]): bo
   if (slots.length !== DEFAULT_SETTINGS_ROW_SLOTS.length) return false;
   return slots.every((s, i) => s.id === DEFAULT_SETTINGS_ROW_SLOTS[i].id && s.group === DEFAULT_SETTINGS_ROW_SLOTS[i].group);
 }
+
+/**
+ * 顶层大栏目的默认渲染顺序（与设置页历史 JSX 顺序一致；sources 桌面端专属，排末尾）。
+ * 键对应 SETTING_GROUP_TITLES：playback=播放 general=外观 storage=存储 phSpareB=网络
+ * phGeneral=通用 phSpareA=诊断日志 phSpareC=备用c phSpareD=备用d sources=视频源。
+ */
+export const DEFAULT_SETTINGS_GROUP_ORDER = [
+  "playback", "general", "storage", "phSpareB", "phGeneral", "phSpareA", "phSpareC", "phSpareD", "sources",
+] as const;
+export type SettingsGroupKey = typeof DEFAULT_SETTINGS_GROUP_ORDER[number];
+
+/** 可长按改名的分组（全部可见大栏目；改的是显示名，内部键与路由不变）。 */
+export const SETTINGS_RENAMEABLE_GROUPS: readonly string[] = DEFAULT_SETTINGS_GROUP_ORDER;
+
+/** 归一化组顺序：只保留已知键去重、缺失补尾，恒为全量合法排列。 */
+export function normalizeSettingsGroupOrder(raw: unknown): string[] {
+  const known = new Set<string>(DEFAULT_SETTINGS_GROUP_ORDER);
+  const seen = new Set<string>();
+  const order: string[] = [];
+  if (Array.isArray(raw)) {
+    for (const value of raw) {
+      if (typeof value === "string" && known.has(value) && !seen.has(value)) {
+        seen.add(value);
+        order.push(value);
+      }
+    }
+  }
+  for (const id of DEFAULT_SETTINGS_GROUP_ORDER) {
+    if (!seen.has(id)) order.push(id);
+  }
+  return order;
+}
+
+/** 归一化组自定义名：仅保留可改组、去空、限长，未命中的组不落键。 */
+export function normalizeSettingsGroupNames(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const renameable = new Set<string>(SETTINGS_RENAMEABLE_GROUPS);
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+      if (renameable.has(key) && typeof value === "string" && value.trim()) {
+        out[key] = value.trim().slice(0, 24);
+      }
+    }
+  }
+  return out;
+}
+
+/** 把某个组移到 beforeGroup 之前（beforeGroup 为空表示末尾）。 */
+export function moveSettingsGroup(order: readonly string[], group: string, beforeGroup: string | null): string[] {
+  const next = order.filter((g) => g !== group);
+  if (beforeGroup && beforeGroup !== group) {
+    const idx = next.indexOf(beforeGroup);
+    if (idx >= 0) {
+      next.splice(idx, 0, group);
+      return next;
+    }
+  }
+  next.push(group);
+  return next;
+}
