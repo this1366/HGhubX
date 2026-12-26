@@ -1,88 +1,13 @@
 /**
- * 设置页「可搬运设置行」注册表与持久化模型。
+ * 设置页「顶层大栏目」的自定义顺序与显示名持久化模型。
  *
- * 每条可拖行以稳定 id 标识，落位记录为有序槽位表 `settingsRowSlots`：
- * 数组顺序即全页阅读顺序，`group` 字段决定该行渲染在哪个分组内（同组相对顺序=数组相对顺序）。
- * 本期实验行：「按键震动反馈」「语言」（默认都在通用组）；后续推广只需在 MOVABLE 里登记。
- * 未知 id 丢弃、缺失默认项补尾、重复去重，保证恒为全量可拖行的合法排列。
+ * - `settingsGroupOrder`：大栏目的用户自定义顺序（键对应 SETTING_GROUP_TITLES）。
+ * - `settingsGroupNames`：大栏目的自定义显示名（仅改显示，内部键/路由/搜索不变）。
+ * 归一化保证恒为全量合法排列；未知键丢弃、缺失补尾。
+ * （小栏目可拖行功能已移除，暂不在此模型内。）
  */
-export type SettingsRowSlot = { id: string; group: string };
 
-/** 本期可拖行 id（稳定键，不随文案变化）。 */
-export const SETTINGS_MOVABLE_ROWS = ["haptics", "language"] as const;
-export type SettingsMovableRow = (typeof SETTINGS_MOVABLE_ROWS)[number];
-
-/** 允许落位的分组键（与 settingsSearch 的 SettingGroup 对齐；用字符串避免反向依赖）。 */
-export const SETTINGS_DROP_GROUPS = [
-  "general", "playback", "sources", "network", "storage", "about",
-  "phGeneral", "phSpareA", "phSpareB", "phSpareC", "phSpareD",
-] as const;
-
-const movableIds = new Set<string>(SETTINGS_MOVABLE_ROWS);
-const dropGroups = new Set<string>(SETTINGS_DROP_GROUPS);
-
-/** 默认布局：全部可拖行按注册顺序落在通用组。 */
-export const DEFAULT_SETTINGS_ROW_SLOTS: SettingsRowSlot[] = SETTINGS_MOVABLE_ROWS.map((id) => ({ id, group: "phGeneral" }));
-
-export function normalizeSettingsRowSlots(raw: unknown): SettingsRowSlot[] {
-  const seen = new Set<string>();
-  const slots: SettingsRowSlot[] = [];
-  if (Array.isArray(raw)) {
-    for (const value of raw) {
-      if (!value || typeof value !== "object") continue;
-      const entry = value as { id?: unknown; group?: unknown };
-      const id = typeof entry.id === "string" ? entry.id : "";
-      const group = typeof entry.group === "string" ? entry.group : "";
-      if (!movableIds.has(id) || !dropGroups.has(group) || seen.has(id)) continue;
-      seen.add(id);
-      slots.push({ id, group });
-    }
-  }
-  for (const def of DEFAULT_SETTINGS_ROW_SLOTS) {
-    if (!seen.has(def.id)) slots.push(def);
-  }
-  return slots;
-}
-
-/** 把 rowId 搬到目标组的 beforeRowId 之前（beforeRowId 为空表示组尾）。纯函数，返回新数组。 */
-export function moveSettingsRowSlot(
-  slots: readonly SettingsRowSlot[],
-  rowId: string,
-  group: string,
-  hitRowId: string | null,
-): SettingsRowSlot[] {
-  const from = slots.findIndex((s) => s.id === rowId);
-  if (from < 0) return [...slots];
-  const next = slots.map((s) => ({ ...s }));
-  // 命中同列表另一行：与首页磁贴一致「交换落位」——被拖行永远落在手指所在格（含跨组，整条槽位互换）。
-  if (hitRowId && hitRowId !== rowId) {
-    const j = next.findIndex((s) => s.id === hitRowId);
-    if (j >= 0) {
-      const tmp = next[from];
-      next[from] = next[j];
-      next[j] = tmp;
-      return next;
-    }
-  }
-  // 命中空组（该组无行在手指下）：把本行移入该组末尾。
-  const [moved] = next.splice(from, 1);
-  moved.group = group;
-  const lastInGroup = next.reduce((acc, s, i) => (s.group === group ? i : acc), -1);
-  next.splice(lastInGroup >= 0 ? lastInGroup + 1 : next.length, 0, moved);
-  return next;
-}
-
-/** 与默认布局是否一致（决定「恢复默认布局」按钮是否显示）。 */
-export function isDefaultSettingsRowSlots(slots: readonly SettingsRowSlot[]): boolean {
-  if (slots.length !== DEFAULT_SETTINGS_ROW_SLOTS.length) return false;
-  return slots.every((s, i) => s.id === DEFAULT_SETTINGS_ROW_SLOTS[i].id && s.group === DEFAULT_SETTINGS_ROW_SLOTS[i].group);
-}
-
-/**
- * 顶层大栏目的默认渲染顺序（与设置页历史 JSX 顺序一致；sources 桌面端专属，排末尾）。
- * 键对应 SETTING_GROUP_TITLES：playback=播放 general=外观 storage=存储 phSpareB=网络
- * phGeneral=通用 phSpareA=诊断日志 phSpareC=备用c phSpareD=备用d sources=视频源。
- */
+/** 顶层大栏目的默认渲染顺序（与设置页历史 JSX 顺序一致；sources 桌面端专属，排末尾）。 */
 export const DEFAULT_SETTINGS_GROUP_ORDER = [
   "playback", "general", "storage", "phSpareB", "phGeneral", "phSpareA", "phSpareC", "phSpareD", "sources",
 ] as const;
@@ -124,7 +49,6 @@ export function normalizeSettingsGroupNames(raw: unknown): Record<string, string
   return out;
 }
 
-/** 把某个组移到 beforeGroup 之前（beforeGroup 为空表示末尾）。 */
 /** 交换两个大栏目在顺序表中的位置（对齐首页磁贴「交换落位」语义：被拖组永远落在手指所在格，
  *  不用「插入到目标前」——那会在向下/向后时因先移除自身而原地不动或漂移一格，且永远到不了末尾）。 */
 export function moveSettingsGroup(order: readonly string[], group: string, targetGroup: string | null): string[] {

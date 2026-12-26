@@ -36,9 +36,8 @@ import { isAmbientGlowSupported } from "../playback/AmbientGlow";
 import { isBalanceVolumeSupported } from "../playback/balanceVolume";
 import { openAutostartSettings, openBatteryOptimizationSettings, queryBatteryOptimizationIgnored, requestAndroidNotificationPermission } from "../playback/mediaSession";
 import { isNativePipSupported } from "../playback/nativePip";
-import { useSettingsRowDrag } from "../../shared/ui/hooks/useSettingsRowDrag";
 import { useSettingsGroupDrag } from "../../shared/ui/hooks/useSettingsGroupDrag";
-import { DEFAULT_SETTINGS_GROUP_ORDER, DEFAULT_SETTINGS_ROW_SLOTS, isDefaultSettingsRowSlots, moveSettingsGroup, moveSettingsRowSlot } from "../../shared/model/settingsSections";
+import { DEFAULT_SETTINGS_GROUP_ORDER, moveSettingsGroup } from "../../shared/model/settingsSections";
 import { PictureEnhanceSetting } from "../playback/PictureEnhanceSetting";
 import IdleControlsSetting from "./IdleControlsSetting";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
@@ -158,7 +157,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     startupTab, setStartupTab, ambientGlow, setAmbientGlow, skipIntroSecs, skipOutroSecs,
     hlsAdFilter, setHlsAdFilter,
     hiddenPlaybackButtons, oledGuard, setOledGuard, backgroundPlay, setBackgroundPlay, autoPip, setAutoPip,
-    settingsRowSlots, setSettingsRowSlots,
     settingsGroupOrder, setSettingsGroupOrder, settingsGroupNames, setSettingsGroupName,
     strictSecurity, strictSecurityReady, securityPending, setStrictSecurity,
   } = usePreferences();
@@ -177,15 +175,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
   const searchActive = normalizedSearch.length > 0;
   const wideDesktop = wide && containerWide;
   const masterDetail = wideDesktop && !searchActive;
-  // 设置行跨组搬运：长按可拖行拖到任意分组即落位，悬停折叠组自动展开；搜索态禁用避免误排。
-  const rowDrag = useSettingsRowDrag({
-    enabled: !searchActive,
-    onMove: (rowId, group, beforeRowId) => setSettingsRowSlots(moveSettingsRowSlot(settingsRowSlots, rowId, group, beforeRowId)),
-    onExpandGroup: (group) => {
-      if (masterDetail) { setActiveGroup(group as SettingGroup); return; }
-      setOpenGroups((s) => (s.has(group as SettingGroup) ? s : new Set(s).add(group as SettingGroup)));
-    },
-  });
   // 后台播放白名单引导：仅在 Android 且开启后台播放时查询电池优化豁免状态，回前台时刷新。
   const [batteryIgnored, setBatteryIgnored] = useState<boolean | null>(null);
   useEffect(() => {
@@ -677,51 +666,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     });
   };
 
-  // 可拖行注册表：id → 行 JSX（键稳定，不随文案变化）；平台门控不满足的行为 null 不渲染但保留槽位。
-  const slotNodes: Record<string, ReactNode> = {
-    haptics: isMobile && (
-      <div key="haptics" data-settings-row-slot="haptics" onPointerDown={rowDrag.onPointerDown}
-        className={`ios-settings-row flex-wrap${rowDrag.dragId === "haptics" ? " is-row-dragging" : ""}`}>
-        <span className="ios-setting-icon"><IBoltF size={16} /></span>
-        <div className="flex-1 min-w-0">
-          <div className="text-[14px] text-on">{tr("settings.hapticFeedback")}</div>
-          <div className="text-[12px] text-mut">{tr("settings.vibrationStrengthForButtonTapsAnd")}</div>
-        </div>
-        <SegmentedControl className="w-full" aria-label={tr("settings.hapticFeedback")} activeIndex={HAPTIC_LEVELS.indexOf(hapticLevel)}>
-          {([["off", tr("common.off")], ["light", tr("settings.light2")], ["medium", tr("settings.medium")], ["strong", tr("player.strong")]] as readonly [HapticLevel, string][]).map(([level, label]) => (
-            <Button key={level} type="button" data-no-haptic aria-pressed={hapticLevel === level}
-              onClick={() => {
-                setHapticLevel(level);
-                if (level !== "off") triggerHaptic("tap", level);
-              }}>
-              {label}
-            </Button>
-          ))}
-        </SegmentedControl>
-      </div>
-    ),
-    language: (
-      <div key="language" data-settings-row-slot="language" onPointerDown={rowDrag.onPointerDown}
-        className={`ios-settings-row flex-wrap${rowDrag.dragId === "language" ? " is-row-dragging" : ""}`}>
-        <span className="ios-setting-icon"><IGlobe size={16} /></span>
-        <div className="flex-1 min-w-0">
-          <div className="text-[14px] text-on">{tr("settings.language.title")}</div>
-        </div>
-        <SettingsOptionPicker
-          ariaLabel={tr("settings.language.title")}
-          activeIndex={locale === "en" ? 1 : 0}
-          options={[
-            { key: "zh-CN", label: "简体中文", active: locale === "zh-CN", onSelect: () => { if (locale !== "zh-CN") void setLocale("zh-CN"); } },
-            { key: "en", label: "English", active: locale === "en", onSelect: () => { if (locale !== "en") void setLocale("en"); } },
-          ]}
-        />
-      </div>
-    ),
-  };
-  const renderSettingsSlots = (group: SettingGroup) => {
-    const nodes = settingsRowSlots.filter((s) => s.group === group).map((s) => slotNodes[s.id] ?? null);
-    return nodes.some(Boolean) ? <>{nodes}</> : null;
-  };
   const section = (group: SettingGroup, summary: ReactNode, renderBody: () => ReactNode) => {
     if (searchActive && !visibleGroupSet.has(group)) return null;
     const isOpen = isGroupVisible(group);
@@ -768,7 +712,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
           }
         }}
       >
-        {() => <>{renderBody()}{renderSettingsSlots(group)}</>}
+        {renderBody}
       </SettingsSection>
     );
   };
@@ -1286,19 +1230,50 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
           ))}
 
           {section("phGeneral", null, () => (
-            (!isDefaultSettingsRowSlots(settingsRowSlots)
-              || settingsGroupOrder.join(",") !== DEFAULT_SETTINGS_GROUP_ORDER.join(",")
-              || Object.keys(settingsGroupNames).length > 0) ? (
-              <Button type="button" onClick={() => {
-                setSettingsRowSlots(DEFAULT_SETTINGS_ROW_SLOTS);
-                setSettingsGroupOrder([...DEFAULT_SETTINGS_GROUP_ORDER]);
-                Object.keys(settingsGroupNames).forEach((g) => setSettingsGroupName(g, ""));
-                toast(tr("settings.layoutReset"), "ok");
-              }} className="ios-settings-row ios-button pressable w-full text-left">
-                <span className="ios-setting-icon"><IRefresh size={16} /></span>
-                <span className="flex-1 min-w-0 text-[14px] text-on">{tr("settings.resetLayout")}</span>
-              </Button>
-            ) : null
+            <>
+              {isMobile && <div className="ios-settings-row flex-wrap">
+                <span className="ios-setting-icon"><IBoltF size={16} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[14px] text-on">{tr("settings.hapticFeedback")}</div>
+                  <div className="text-[12px] text-mut">{tr("settings.vibrationStrengthForButtonTapsAnd")}</div>
+                </div>
+                <SegmentedControl className="w-full" aria-label={tr("settings.hapticFeedback")} activeIndex={HAPTIC_LEVELS.indexOf(hapticLevel)}>
+                  {([["off", tr("common.off")], ["light", tr("settings.light2")], ["medium", tr("settings.medium")], ["strong", tr("player.strong")]] as readonly [HapticLevel, string][]).map(([level, label]) => (
+                    <Button key={level} type="button" data-no-haptic aria-pressed={hapticLevel === level}
+                      onClick={() => {
+                        setHapticLevel(level);
+                        if (level !== "off") triggerHaptic("tap", level);
+                      }}>
+                      {label}
+                    </Button>
+                  ))}
+                </SegmentedControl>
+              </div>}
+              <div className="ios-settings-row flex-wrap">
+                <span className="ios-setting-icon"><IGlobe size={16} /></span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-[14px] text-on">{tr("settings.language.title")}</div>
+                </div>
+                <SettingsOptionPicker
+                  ariaLabel={tr("settings.language.title")}
+                  activeIndex={locale === "en" ? 1 : 0}
+                  options={[
+                    { key: "zh-CN", label: "简体中文", active: locale === "zh-CN", onSelect: () => { if (locale !== "zh-CN") void setLocale("zh-CN"); } },
+                    { key: "en", label: "English", active: locale === "en", onSelect: () => { if (locale !== "en") void setLocale("en"); } },
+                  ]}
+                />
+              </div>
+              {(settingsGroupOrder.join(",") !== DEFAULT_SETTINGS_GROUP_ORDER.join(",") || Object.keys(settingsGroupNames).length > 0) && (
+                <Button type="button" onClick={() => {
+                  setSettingsGroupOrder([...DEFAULT_SETTINGS_GROUP_ORDER]);
+                  Object.keys(settingsGroupNames).forEach((g) => setSettingsGroupName(g, ""));
+                  toast(tr("settings.layoutReset"), "ok");
+                }} className="ios-settings-row ios-button pressable w-full text-left">
+                  <span className="ios-setting-icon"><IRefresh size={16} /></span>
+                  <span className="flex-1 min-w-0 text-[14px] text-on">{tr("settings.resetLayout")}</span>
+                </Button>
+              )}
+            </>
           ))}
 
           {section("phSpareA", null, () => (

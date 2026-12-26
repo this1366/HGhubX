@@ -48,7 +48,7 @@ import {
 } from "./accountData";
 import type { LanSourceLibraryBucket } from "../lan/types";
 import { normalizeHiddenPlaybackButtons, normalizePlaybackTileOrder, type PlaybackButton } from "./playbackControls";
-import { DEFAULT_SETTINGS_GROUP_ORDER, DEFAULT_SETTINGS_ROW_SLOTS, normalizeSettingsGroupNames, normalizeSettingsGroupOrder, normalizeSettingsRowSlots, type SettingsRowSlot } from "./settingsSections";
+import { DEFAULT_SETTINGS_GROUP_ORDER, normalizeSettingsGroupNames, normalizeSettingsGroupOrder } from "./settingsSections";
 import { runSilentSourceUpdate } from "./sourceAutoUpdate";
 import { tr } from "../i18n";
 
@@ -181,8 +181,6 @@ type Persist = GuestData & {
   hiddenPlaybackButtons: PlaybackButton[];
   /** 「播放设置」面板磁贴的用户自定义排序（规范键全量列表，见 playbackControls）。 */
   playbackTileOrder: string[];
-  /** 设置页可拖行的跨组落位表（有序槽位，见 settingsSections）。 */
-  settingsRowSlots: SettingsRowSlot[];
   /** 设置页顶层大栏目的用户自定义顺序（见 settingsSections）。 */
   settingsGroupOrder: string[];
   /** 设置页大栏目的用户自定义显示名（仅改显示名，内部键不变）。 */
@@ -197,7 +195,7 @@ const DEFAULTS: Persist = {
   muted: true, muteOnStartup: true, volume: 0.7, searchHist: [], swipeEp: true, preferHevc: true,
   balanceVolume: false, fsIdleSecs: 3, startupTab: "profile", ambientGlow: false, enhanceMode: "off", enhanceStrength: "standard",
   idleControlsTransparency: 60,
-  skipIntroSecs: 0, skipOutroSecs: 0, hlsAdFilter: false, holdSlowEnabled: false, hiddenPlaybackButtons: [], playbackTileOrder: normalizePlaybackTileOrder(null), settingsRowSlots: DEFAULT_SETTINGS_ROW_SLOTS, settingsGroupOrder: [...DEFAULT_SETTINGS_GROUP_ORDER], settingsGroupNames: {}, oledGuard: false,
+  skipIntroSecs: 0, skipOutroSecs: 0, hlsAdFilter: false, holdSlowEnabled: false, hiddenPlaybackButtons: [], playbackTileOrder: normalizePlaybackTileOrder(null), settingsGroupOrder: [...DEFAULT_SETTINGS_GROUP_ORDER], settingsGroupNames: {}, oledGuard: false,
 };
 
 function clampSkipSecs(raw: unknown): number {
@@ -239,16 +237,6 @@ function sameStringArray(raw: unknown, normalized: readonly string[]): boolean {
   if (!Array.isArray(raw) || raw.length !== normalized.length) return false;
   for (let i = 0; i < normalized.length; i++) {
     if (raw[i] !== normalized[i]) return false;
-  }
-  return true;
-}
-
-/** 落位表（对象数组）逐项比对 id+group。 */
-function sameRowSlots(raw: unknown, normalized: readonly SettingsRowSlot[]): boolean {
-  if (!Array.isArray(raw) || raw.length !== normalized.length) return false;
-  for (let i = 0; i < normalized.length; i++) {
-    const entry = raw[i] as { id?: unknown; group?: unknown } | null;
-    if (!entry || entry.id !== normalized[i].id || entry.group !== normalized[i].group) return false;
   }
   return true;
 }
@@ -343,7 +331,6 @@ function loadPersistWithMeta(): LoadedPersist {
     const holdSlowEnabled = p.holdSlowEnabled === true;
     const hiddenPlaybackButtons = normalizeHiddenPlaybackButtons(p.hiddenPlaybackButtons);
     const playbackTileOrder = normalizePlaybackTileOrder(p.playbackTileOrder);
-    const settingsRowSlots = normalizeSettingsRowSlots(p.settingsRowSlots);
     const settingsGroupOrder = normalizeSettingsGroupOrder(p.settingsGroupOrder);
     const settingsGroupNames = normalizeSettingsGroupNames(p.settingsGroupNames);
     const oledGuard = p.oledGuard === true;
@@ -381,7 +368,6 @@ function loadPersistWithMeta(): LoadedPersist {
       holdSlowEnabled,
       hiddenPlaybackButtons,
       playbackTileOrder,
-      settingsRowSlots,
       settingsGroupOrder,
       settingsGroupNames,
       oledGuard,
@@ -392,7 +378,6 @@ function loadPersistWithMeta(): LoadedPersist {
       || !sameStringArray(savedObj.hiddenPlaybackButtons, hiddenPlaybackButtons)
       || !sameStringArray(savedObj.playbackTileOrder, playbackTileOrder)
       // 落位表是对象数组，需专用比对，否则每次加载都会误判 changed 触发多余写回。
-      || !sameRowSlots(savedObj.settingsRowSlots, settingsRowSlots)
       || !sameStringArray(savedObj.settingsGroupOrder, settingsGroupOrder)
       || !sameStringMap(savedObj.settingsGroupNames, settingsGroupNames);
     if (!changed && savedObj) {
@@ -409,7 +394,7 @@ function loadPersistWithMeta(): LoadedPersist {
           changed = true;
           break;
         }
-        if (key === "history" || key === "hiddenPlaybackButtons" || key === "playbackTileOrder" || key === "settingsRowSlots" || key === "settingsGroupOrder" || key === "settingsGroupNames") continue;
+        if (key === "history" || key === "hiddenPlaybackButtons" || key === "playbackTileOrder" || key === "settingsGroupOrder" || key === "settingsGroupNames") continue;
         if (key === "muted") {
           if (savedObj.muted !== normalized.muted && !(muteOnStartup && savedObj.muted === false)) {
             changed = true;
@@ -526,7 +511,6 @@ type Store = {
   holdSlowEnabled: boolean; setHoldSlowEnabled: (on: boolean) => void;
   hiddenPlaybackButtons: PlaybackButton[]; setHiddenPlaybackButtons: (buttons: PlaybackButton[]) => void;
   playbackTileOrder: string[]; setPlaybackTileOrder: (order: string[]) => void;
-  settingsRowSlots: SettingsRowSlot[]; setSettingsRowSlots: (slots: SettingsRowSlot[]) => void;
   settingsGroupOrder: string[]; setSettingsGroupOrder: (order: string[]) => void;
   settingsGroupNames: Record<string, string>; setSettingsGroupName: (group: string, name: string) => void;
   oledGuard: boolean; setOledGuard: (on: boolean) => void;
@@ -666,7 +650,6 @@ export type PreferencesState = Pick<
   | "holdSlowEnabled" | "setHoldSlowEnabled"
   | "hiddenPlaybackButtons" | "setHiddenPlaybackButtons"
   | "playbackTileOrder" | "setPlaybackTileOrder"
-  | "settingsRowSlots" | "setSettingsRowSlots"
   | "settingsGroupOrder" | "setSettingsGroupOrder"
   | "settingsGroupNames" | "setSettingsGroupName"
   | "oledGuard" | "setOledGuard"
@@ -1564,9 +1547,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setPlaybackTileOrder = useCallback((order: string[]) => {
     setP((s) => ({ ...s, playbackTileOrder: normalizePlaybackTileOrder(order) }));
   }, []);
-  const setSettingsRowSlots = useCallback((slots: SettingsRowSlot[]) => {
-    setP((s) => ({ ...s, settingsRowSlots: normalizeSettingsRowSlots(slots) }));
-  }, []);
   const setSettingsGroupOrder = useCallback((order: string[]) => {
     setP((s) => ({ ...s, settingsGroupOrder: normalizeSettingsGroupOrder(order) }));
   }, []);
@@ -1671,7 +1651,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     holdSlowEnabled: p.holdSlowEnabled, setHoldSlowEnabled,
     hiddenPlaybackButtons: p.hiddenPlaybackButtons, setHiddenPlaybackButtons,
     playbackTileOrder: p.playbackTileOrder, setPlaybackTileOrder,
-    settingsRowSlots: p.settingsRowSlots, setSettingsRowSlots,
     settingsGroupOrder: p.settingsGroupOrder, setSettingsGroupOrder,
     settingsGroupNames: p.settingsGroupNames, setSettingsGroupName,
     oledGuard: p.oledGuard, setOledGuard,
@@ -1707,7 +1686,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     p.holdSlowEnabled, setHoldSlowEnabled,
     p.hiddenPlaybackButtons, setHiddenPlaybackButtons,
     p.playbackTileOrder, setPlaybackTileOrder,
-    p.settingsRowSlots, setSettingsRowSlots,
     p.settingsGroupOrder, setSettingsGroupOrder,
     p.settingsGroupNames, setSettingsGroupName,
     p.oledGuard, setOledGuard,
