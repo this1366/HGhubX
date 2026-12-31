@@ -29,7 +29,7 @@
 | `/api/authors/me/library` | GET | Cookie | 带账号标识（字段名待核实）；账号变化时返回 `409`、`{code:"LIBRARY_ACCOUNT_CHANGED"}` | 待核实 |
 | `/api/challenge?action=upload` | GET | Cookie | 无 | `{ token, salt, difficulty }`；PoW 为 SHA-256(`${salt}:${nonce.toString(36)}`) 前 `difficulty` 位为 0 |
 | `/api/sources` | POST | Cookie + PoW | `{ packageInput, manageToken?, authorNote?, isAdult?, allowReplaceSignature?, powToken, powSolution, website }`；单源包 ≤ 2 MiB | `{ status, action, slug, version, item, ... }`；`SIGNATURE_MISMATCH_OWNER_CAN_OVERRIDE` 可开启替换自签名重试，`TURNSTILE_REQUIRED`/`CAPTCHA_REQUIRED` 需网页人机验证 |
-| `/api/download-urls` | POST | Cookie + `X-Plaza-Download: <authorId>` | `{ account, slugs:[...] }`；批量/预设另有 `{ account, preset, selection }` | `{ mode:"direct", items:[{slug,url}] }` 或 `{ mode:"preset", url }`；`402` 需解锁、`404`/`409` 集合已变更 |
+| `/api/download-urls` | POST | Cookie（**不带** `X-Plaza-Download`；该头仅用于 `/s/<slug>.json` 与 `/api/bundle`） | `{ account, slugs:[...] }`（`slugs` 按字典序排序）；批量/预设另有 `{ account, preset, selection }` | `{ mode:"direct", items:[{slug,url}] }` 或 `{ mode:"preset", url }`；`402` 需解锁、`404`/`409` 集合已变更 |
 | `/api/bundle` | GET | Cookie + `X-Plaza-Download` | `?slugs=a,b,c` 或 `?preset=all&selection=<hash>` | `{ bundleVersion:1, sources:[...] }`；`413` 时页面按半数拆分重试 |
 | `/s/<slug>.json` | GET | **需登录**（匿名返回 `{"error":"链接无效，请登录源广场重新获取"}`） | 头同上 | 单个源包（`.hgsrc` 同款 JSON） |
 | 下载 CDN（`download-urls` 返回的 `url`） | GET | 无（`credentials: omit`） | 无 | 源包 JSON |

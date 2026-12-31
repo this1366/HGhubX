@@ -501,16 +501,19 @@ pub async fn hub_logout() -> Result<(), String> {
     Ok(())
 }
 
-/// 取下载地址：`POST /api/download-urls` `{ account, slugs }`。
-/// `402` 映射为需解锁、`404/409` 映射为目录已变更；成功原样返回服务端文档。
+/// 取下载地址：`POST /api/download-urls` `{ account, slugs }`，与网页 `CartModal.ge` 同口径。
+/// 注意此接口**不带** `X-Plaza-Download`（该头仅用于 `/s/<slug>.json` 与 `/api/bundle`），
+/// 且 `slugs` 需按字典序排序。402 映射为需解锁、404/409 映射为目录已变更。
 #[tauri::command]
 pub async fn hub_download_urls(slugs: Vec<String>) -> Result<Value, String> {
-    let slugs: Vec<String> = slugs
+    let mut slugs: Vec<String> = slugs
         .into_iter()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty() && s.len() <= 200 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')))
         .collect();
-    if slugs.is_empty() || slugs.len() > 100 {
+    slugs.sort();
+    slugs.dedup();
+    if slugs.is_empty() || slugs.len() > 1000 {
         return Err(crate::i18n_err::key("error.hubCatalogChanged"));
     }
     let cookie = cookie_header();
@@ -535,7 +538,10 @@ pub async fn hub_download_urls(slugs: Vec<String>) -> Result<Value, String> {
         DOWNLOAD_URLS_PATH,
         Some(serde_json::json!({ "account": author_id, "slugs": slugs })),
         Some(&cookie),
-        &[("X-Plaza-Download", author_id.as_str())],
+        &[
+            ("Origin", HUB_ORIGIN),
+            ("Referer", "https://hub.zxsos.codes/"),
+        ],
     )
     .await?;
     match status {
