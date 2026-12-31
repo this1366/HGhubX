@@ -785,20 +785,10 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const content = (
     <>
       <DialogHeader
-        /* 列表态与详情态都不显示标题文字：仅图标行 / 返回+关闭。 */
+        /* 列表态与详情态都不显示标题文字：列表态为图标行，详情态仅保留关闭 ×
+           （返回到列表走系统返回键 / Escape / 遮罩 / 下滑把手）。 */
         title=""
         onClose={handleClose}
-        leading={selected ? (
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={handleClose}
-            aria-label={tr("hub.back")}
-            className="ios-icon-button ios-dialog-header-close"
-          >
-            <span aria-hidden="true">‹</span>
-          </Button>
-        ) : undefined}
         actions={selected ? undefined : (
           <>
             {catalog?.site?.uploadsEnabled !== false && (
