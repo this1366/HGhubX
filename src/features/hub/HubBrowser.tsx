@@ -115,6 +115,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     try {
       setCatalog(await api.hubCatalog(true));
       setError("");
+      toast(tr("hub.refreshed"), "ok");
     } catch (err) {
       toast(`${tr("hub.loadFailed", formatUserError(err))}`, "info");
     } finally {
@@ -843,17 +844,20 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 </span>
               )}
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => void refreshCatalog()}
-              disabled={loading || refreshing}
-              aria-label={tr("common.refresh")}
-              title={tr("common.refresh")}
-              className="ios-icon-button ios-dialog-header-close"
-            >
-              <IRefresh size={16} className={refreshing ? "animate-spin" : ""} />
-            </Button>
+            {/* 移动端走下拉刷新，顶栏不再放刷新按钮；桌面端无下拉，保留。 */}
+            {!isMobile && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => void refreshCatalog()}
+                disabled={loading || refreshing}
+                aria-label={tr("common.refresh")}
+                title={tr("common.refresh")}
+                className="ios-icon-button ios-dialog-header-close"
+              >
+                <IRefresh size={16} className={refreshing ? "animate-spin" : ""} />
+              </Button>
+            )}
           </>
         )}
       />

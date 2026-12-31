@@ -1481,6 +1481,7 @@
     "hub.pointsTransferring": "轉帳中…",
     "hub.pointsViewUnlocked": "已購源（{0}）",
     "hub.pullToRefresh": "下拉重新整理目錄",
+    "hub.refreshed": "已重新整理",
     "hub.reimportConfirm": "仍然重新匯入",
     "hub.reimportMessage": "「{0}」v{1} 已與本地安裝版本一致，無需重複匯入。",
     "hub.reimportTitle": "已安裝相同版本",

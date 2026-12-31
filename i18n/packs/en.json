@@ -1481,6 +1481,7 @@
     "hub.pointsTransferring": "Transferring…",
     "hub.pointsViewUnlocked": "Unlocked ({0})",
     "hub.pullToRefresh": "Pull down to refresh catalog",
+    "hub.refreshed": "Refreshed",
     "hub.reimportConfirm": "Reinstall anyway",
     "hub.reimportMessage": "\"{0}\" v{1} matches the locally installed version — no need to import again.",
     "hub.reimportTitle": "Same version installed",
