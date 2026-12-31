@@ -548,11 +548,18 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   }, [myAuthorId, myAuthorName]);
 
   const statusOf = useCallback((item: HubCatalogItem): HubItemStatus | null => {
-    const local = installedById.get(item.slug) ?? installedById.get(item.baseManifestId);
-    if (local) return semverGt(item.version, local.version) ? "updatable" : "installed";
     // 自己上传的源在广场免费，无需积分解锁。
-    if (isMineItem(item)) return "unlocked";
-    if (!unlockedSet.has(item.slug) && !unlockedSet.has(item.baseManifestId)) return "locked";
+    const unlocked = isMineItem(item)
+      || unlockedSet.has(item.slug) || unlockedSet.has(item.baseManifestId);
+    const local = installedById.get(item.slug) ?? installedById.get(item.baseManifestId);
+    if (local) {
+      // 同族（同 baseManifestId）不同 slug 的命中：本地装的是同组其他作者的版本，
+      // 导入这个条目等于新装一个源；服务端按 slug 逐个解锁校验，未解锁会被拒绝，
+      // 因此这种情况按「未解锁」处理，走积分解锁确认而不是直接标「可更新」。
+      if (!unlocked && local.id !== item.slug) return "locked";
+      return semverGt(item.version, local.version) ? "updatable" : "installed";
+    }
+    if (!unlocked) return "locked";
     return "unlocked";
   }, [installedById, unlockedSet, isMineItem]);
 
