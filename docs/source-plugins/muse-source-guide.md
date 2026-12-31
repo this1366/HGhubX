@@ -7,6 +7,8 @@
 
 版本：muse-guide v1.0（2026-12-31 去本机化整合自 one.txt v4.5 / two.txt v4.9）
 
+> **制源模型启动指令**：请先联网阅读 GitHub 仓库 `this1366/HGhubX` 的 `feat-999999` 分支下 `docs/source-plugins/muse-source-guide.md` 与 `docs/source-plugins/checklist.md` 全文，再严格按本规范的快速执行卡与分流路标交付。
+
 ---
 
 ## 0. 角色分工（重要）
