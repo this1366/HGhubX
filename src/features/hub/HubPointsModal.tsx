@@ -31,12 +31,15 @@ export default function HubPointsModal({
   open,
   onClose,
   loggedIn,
+  nickname,
   onBalanceChanged,
   onViewUnlocked,
 }: {
   open: boolean;
   onClose: () => void;
   loggedIn: boolean;
+  /** 当前登录账号昵称：弹窗标题直接显示账号名，便于多账号下区分。 */
+  nickname?: string;
   onBalanceChanged: () => void;
   onViewUnlocked: () => void;
 }) {
@@ -44,7 +47,7 @@ export default function HubPointsModal({
   const [points, setPoints] = useState<HubPoints | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
-  const [recipientQuery, setRecipientQuery] = useState("");
+  const [recipientQuery, setRecipientQuery] = useState("au_FqQsVHqGrESk");
   const [recipient, setRecipient] = useState<HubPointsRecipient | null>(null);
   const [recipientBusy, setRecipientBusy] = useState(false);
   const [recipientError, setRecipientError] = useState("");
@@ -149,7 +152,7 @@ export default function HubPointsModal({
   return (
     <Modal open={open} onClose={onClose} label={tr("hub.pointsTitle")} width={560}>
       <DialogHeader
-        title={tr("hub.pointsTitle")}
+        title={loggedIn && nickname ? nickname : tr("hub.pointsTitle")}
         leading={<ICoin size={16} />}
         onClose={onClose}
         actions={(

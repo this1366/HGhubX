@@ -1377,6 +1377,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         open={pointsOpen}
         onClose={() => setPointsOpen(false)}
         loggedIn={account?.authed === true}
+        nickname={account?.author?.nickname}
         onBalanceChanged={() => { void api.hubAccount().then(setAccount).catch(() => {}); }}
         onViewUnlocked={() => { setFilter("unlocked"); setSelectedSlug(null); }}
       />
