@@ -1,24 +1,33 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, isMobile } from "../../shared/api/api";
-import type { HubCatalog, HubCatalogItem } from "../../shared/api/types";
+import type { HubAccount, HubCatalog, HubCatalogItem } from "../../shared/api/types";
 import { formatUserError } from "../../shared/api/errorFormat";
 import { tr, useLocale } from "../../shared/i18n";
+import { notifySourceChanged } from "../../shared/lib/sourceEvents";
+import { useToast } from "../../shared/model/store";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
 import { DialogHeader, Modal, Sheet } from "../../shared/ui/ui";
 
 /**
- * 源广场目录浏览（只读）。
- * 契约见 docs/rfc/0002-hub-client.md：仅调用匿名可用的 GET /api/catalog，
- * 不涉及登录、解锁、下载与导入。
+ * 源广场：目录浏览 + 登录 + 单源导入。
+ * 契约见 docs/rfc/0002-hub-client.md。导入经 `source_resolve_import` 走既有
+ * 预览/验签/安装管线，广场包不享受任何信任豁免。
  */
 export default function HubBrowser({ open, onClose }: { open: boolean; onClose: () => void }) {
   const locale = useLocale();
+  const toast = useToast();
   const [catalog, setCatalog] = useState<HubCatalog | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
+  const [account, setAccount] = useState<HubAccount | null>(null);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [keyInput, setKeyInput] = useState("");
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState("");
+  const [importingSlug, setImportingSlug] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -35,6 +44,78 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   useEffect(() => {
     if (open && !catalog && !loading && !error) void load();
   }, [open, catalog, loading, error, load]);
+
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    api.hubAccount()
+      .then((res) => { if (alive) setAccount(res); })
+      .catch(() => { if (alive) setAccount(null); });
+    return () => { alive = false; };
+  }, [open]);
+
+  const submitLogin = async () => {
+    const key = keyInput.trim();
+    if (!key) {
+      setLoginError(tr("hub.keyEmpty"));
+      return;
+    }
+    setLoginBusy(true);
+    setLoginError("");
+    try {
+      const res = await api.hubLogin(key);
+      if (res?.authed) {
+        setAccount(res);
+        setKeyInput("");
+        setLoginOpen(false);
+      } else {
+        setLoginError(tr("error.hubLoginFailed"));
+      }
+    } catch (err) {
+      setLoginError(formatUserError(err));
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const logout = async () => {
+    try {
+      await api.hubLogout();
+    } catch {
+      /* 本地会话已清空即可 */
+    }
+    setAccount({ authed: false });
+  };
+
+  const importSource = async (slug: string) => {
+    if (!account?.authed) {
+      setLoginOpen(true);
+      return;
+    }
+    if (importingSlug) return;
+    setImportingSlug(slug);
+    try {
+      const urls = await api.hubDownloadUrls([slug]);
+      const url = urls.mode === "preset"
+        ? urls.url
+        : urls.items?.find((item) => item.slug === slug)?.url;
+      if (!url) throw new Error(tr("hub.importFailed"));
+      const res = await api.sourceResolveImport(url, true);
+      if (res.kind === "imported") {
+        toast(tr("hub.imported", res.summary.name, res.summary.version), "ok");
+        notifySourceChanged();
+      } else if (res.kind === "bundleImported") {
+        toast(tr("hub.sourceVerdict", res.imported.length, res.failed.length), res.failed.length ? "info" : "ok");
+        if (res.imported.length) notifySourceChanged();
+      } else {
+        toast(tr("hub.importFailed"), "info");
+      }
+    } catch (err) {
+      toast(`${tr("hub.importFailed")}：${formatUserError(err)}`, "info");
+    } finally {
+      setImportingSlug(null);
+    }
+  };
 
   const items = catalog?.items ?? [];
   const filtered = useMemo(() => {
@@ -61,6 +142,33 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     }
   };
 
+  const loginDialog = (
+    <Modal open={loginOpen} onClose={() => { if (!loginBusy) { setLoginOpen(false); setLoginError(""); } }} label={tr("hub.loginTitle")} width={420}>
+      <DialogHeader title={tr("hub.loginTitle")} onClose={() => { if (!loginBusy) { setLoginOpen(false); setLoginError(""); } }} />
+      <div className="p-4 flex flex-col gap-3">
+        <p className="text-[12px] text-mut m-0">{tr("hub.loginRequired")}</p>
+        <Input
+          type="password"
+          autoComplete="off"
+          value={keyInput}
+          onChange={(e) => setKeyInput(e.target.value)}
+          placeholder={tr("hub.keyPlaceholder")}
+          aria-label={tr("hub.keyLabel")}
+          disabled={loginBusy}
+        />
+        {loginError && <p role="alert" className="text-[12px] text-danger break-words">{loginError}</p>}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" disabled={loginBusy} onClick={() => { setLoginOpen(false); setLoginError(""); }}>
+            {tr("common.cancel")}
+          </Button>
+          <Button variant="primary" disabled={loginBusy} onClick={() => void submitLogin()}>
+            {loginBusy ? tr("hub.signingIn") : tr("hub.login")}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+
   const content = (
     <>
       <DialogHeader
@@ -79,6 +187,29 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         ) : undefined}
       />
       <div className="flex-1 min-h-0 overflow-y-auto scroll-y p-4 flex flex-col gap-3">
+        {account?.authed ? (
+          <div className="flex items-center gap-2 justify-between flex-wrap">
+            <span className="text-[12px] text-mut">
+              {tr(
+                "hub.accountSummary",
+                account.author?.nickname ?? "",
+                account.points ?? 0,
+                account.unlockedSlugs?.length ?? 0,
+              )}
+            </span>
+            <Button variant="ghost" onClick={() => void logout()} className="min-h-[32px] text-[12px]">
+              {tr("hub.logout")}
+            </Button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12px] text-mut">{tr("hub.loginRequired")}</span>
+            <Button variant="secondary" onClick={() => setLoginOpen(true)} className="min-h-[32px] text-[12px]">
+              {tr("hub.login")}
+            </Button>
+          </div>
+        )}
+
         {loading && !catalog && (
           <div className="flex flex-col items-center gap-2 py-10">
             <Loader className="w-6 h-6" />
@@ -149,6 +280,16 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
             <p className="text-[12.5px] text-on m-0">{selected.description}</p>
             <p className="text-[12px] text-mut m-0">{tr("hub.author", selected.authorNickname)}</p>
 
+            <div>
+              <Button
+                variant="primary"
+                disabled={importingSlug !== null}
+                onClick={() => void importSource(selected.slug)}
+              >
+                {importingSlug === selected.slug ? tr("hub.importing") : tr("hub.import")}
+              </Button>
+            </div>
+
             <div className="flex flex-col gap-1">
               <span className="text-[12px] font-semibold text-on">{tr("hub.topics")}</span>
               <span className="text-[12px] text-mut">{(selected.topics ?? []).join(" / ")}</span>
@@ -196,9 +337,14 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     </>
   );
 
-  return isMobile ? (
-    <Sheet open={open} onClose={onClose} label={tr("hub.title")}>{content}</Sheet>
-  ) : (
-    <Modal open={open} onClose={onClose} label={tr("hub.title")} width={720}>{content}</Modal>
+  return (
+    <>
+      {isMobile ? (
+        <Sheet open={open} onClose={onClose} label={tr("hub.title")}>{content}</Sheet>
+      ) : (
+        <Modal open={open} onClose={onClose} label={tr("hub.title")} width={720}>{content}</Modal>
+      )}
+      {loginDialog}
+    </>
   );
 }
