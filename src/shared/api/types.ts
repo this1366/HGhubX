@@ -325,3 +325,82 @@ export type AccountHistoryPage = {
   items: AccountHistoryItem[];
   pagination: { page: number; pages: number; size: number; total: number };
 };
+
+export type HubCapabilities = {
+  home: boolean; search: boolean; categories: boolean; rankings: boolean;
+  authors: boolean; posts: boolean; account: boolean; lines: boolean;
+  hls: boolean; mp4: boolean;
+};
+
+export type HubCoowner = { authorId: string; nickname: string; joinedAt: number };
+
+/** 源广场目录条目（GET /api/catalog 的 items 元素），契约见 docs/rfc/0002-hub-client.md。 */
+export type HubCatalogItem = {
+  slug: string;
+  baseManifestId: string;
+  groupId: string;
+  groupName: string;
+  isGroupPinned: boolean;
+  name: string;
+  version: string;
+  description: string;
+  topics: string[];
+  authorNote: string;
+  author: string;
+  authorId: string;
+  authorNickname: string;
+  coowners: HubCoowner[];
+  networkMode: string;
+  origins: string[];
+  capabilities: HubCapabilities;
+  signatureStatus: string;
+  signatureFingerprint: string;
+  rawBytes: number;
+  originalRawBytes: number;
+  codeMinified: boolean;
+  importCount: number;
+  likeCount: number;
+  unavailableCount: number;
+  commentCount: number;
+  recentUnavailable7d: number;
+  recentLikes7d: number;
+  healthWarning: boolean;
+  isFeatured: boolean;
+  isAdult: boolean;
+  updateCount: number;
+  contentUpdatedAt: number;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type HubGroup = { id: string; name: string; pinnedSlug: string | null; updatedAt: number };
+
+export type HubBundlePreset = {
+  preset: string;
+  selectionHash: string;
+  contentHash: string;
+  sourceCount: number;
+  rawBytes: number;
+  encodedBytes: number;
+  updatedAt: number;
+  ready: boolean;
+};
+
+export type HubSiteConfig = {
+  uploadsEnabled: boolean;
+  registrationsEnabled: boolean;
+  telegramRegistrationsEnabled: boolean;
+  publishMode: string;
+  points: Record<string, number>;
+};
+
+export type HubCatalog = {
+  items: HubCatalogItem[];
+  groups: HubGroup[];
+  bundles: Record<string, HubBundlePreset>;
+  leaderboard?: unknown[];
+  latestAnnouncement?: unknown | null;
+  announcementCount?: number;
+  announcements?: unknown[];
+  site?: HubSiteConfig;
+};

@@ -7,6 +7,7 @@ mod danmaku;
 mod desktop_mini_pip;
 mod desktop_portrait;
 mod env;
+mod hub;
 pub(crate) mod i18n_err;
 mod i18n_packs;
 #[cfg(target_os = "ios")]
@@ -1160,6 +1161,7 @@ pub fn run() {
             api::interact::api_like,
             api::interact::api_collect,
             api::interact::api_follow,
+            hub::hub_catalog,
             source::commands::source_state,
             source::commands::source_import,
             source::commands::source_resolve_import,
