@@ -404,3 +404,23 @@ export type HubCatalog = {
   announcements?: unknown[];
   site?: HubSiteConfig;
 };
+
+export type HubAccount = {
+  authed: boolean;
+  isAdmin?: boolean;
+  author?: { id: string; nickname: string; createdAt: number };
+  telegramBound?: boolean;
+  telegramSuffix?: string;
+  channelFrozen?: boolean;
+  points?: number;
+  checkinDays?: number;
+  checkinStreak?: number;
+  unlockedSlugs?: string[];
+  sources?: unknown[];
+};
+
+export type HubDownloadUrls = {
+  mode: "direct" | "preset";
+  items?: { slug: string; url: string }[];
+  url?: string;
+};

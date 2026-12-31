@@ -883,6 +883,7 @@ pub fn run() {
                 playback_log::bind(&dir);
                 source::bind(&dir);
                 i18n_packs::bind(&dir);
+                hub::bind(&dir);
                 let state: tauri::State<Api> = app.state();
                 state.session.bind_with_lazy_migration(dir, || {
                     (
@@ -1162,6 +1163,10 @@ pub fn run() {
             api::interact::api_collect,
             api::interact::api_follow,
             hub::hub_catalog,
+            hub::hub_login,
+            hub::hub_account,
+            hub::hub_logout,
+            hub::hub_download_urls,
             source::commands::source_state,
             source::commands::source_import,
             source::commands::source_resolve_import,

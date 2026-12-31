@@ -25,7 +25,7 @@
 | 下载 CDN（`download-urls` 返回的 `url`） | GET | 无（`credentials: omit`） | 无 | 源包 JSON |
 | `/api/authors/me/member` | POST | Cookie + `X-Plaza-Author: <authorId>` | `{ action:"preview"|…, ticket, suffix, reason? }` | Telegram 绑定/换绑（客户端不做，仅留档） |
 
-**登录接口：待核实。** `/api/authors/login` 与 `/api/authors/logout` 实测返回 `404 {"error":"接口不存在"}`，不是入口；登录成功所需的 Cookie 名、过期时间、密钥字段名都必须先抓一次真实登录请求再写进代码，不得凭猜测实现。
+**登录**：`POST /api/authors/login`（same-origin 凭据），请求体 `{"key":"hgak_…"}`；成功响应通过 `Set-Cookie` 下发会话，Cookie 名不固定，客户端按 `Set-Cookie` 原样保存 name=value，登录后再用 `GET /api/authors/me` 取账号态。`POST /api/authors/logout` 为登出入口。登录只保存 Cookie（`hub_session.json`，0600），不保存密钥本身。**待核实**：Cookie 过期时间与登录失败时的错误响应字段（当前任意非 2xx 均映射为 `error.hubLoginFailed`）。
 
 ### 目录条目字段
 
