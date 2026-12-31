@@ -62,6 +62,7 @@
 - 目录筛选状态（客户端口径）：以 `source_state().sources[].id` 匹配目录条目的 `slug` 或 `baseManifestId`（任一命中即视为已安装），`semver_gt(item.version, local.version)` 为「可更新」，否则「已安装」；未安装且 `unlockedSlugs` 同时不含 `slug` 与 `baseManifestId` 时为「未解锁」。版本比较与 Rust `source::manifest::semver_gt` 同口径（取 `major.minor.patch`，忽略 `-` 后缀）。
 - 「今日更新」筛选（客户端口径）：`item.updatedAt >= 本地时区当天 0 点（epoch 秒）`，随目录刷新重算。
 - 关注作者（纯本地，无服务端接口）：存 `localStorage`（`hghubx_hub_follow_authors_v1`，按 `authorId` 去重，作者维度含 `nickname`/`since`/`lastSeenUpdatedAt`）。详情页可关注/取关；「关注动态」按作者分组列出目录内其全部源，`updatedAt > lastSeenUpdatedAt` 视为「新」并计入口广场顶栏红点，点开作者条目或其任一源即把 `lastSeenUpdatedAt` 推进到该作者目录内最大 `updatedAt`。已屏蔽作者的条目不进入目录，天然不计入关注动态。
+- 「我的上传」筛选与一键试播（客户端口径）：以 `/api/authors/me` 的 `author.id`（缺失时退回 `author.nickname`）匹配目录条目的 `authorId`（或 `authorNickname`），列出当前登录账号发布的全部源；切换账号后自动跟随新身份。「试播检测」先确保本地已安装（未安装/需更新先导入，未解锁先走 `POST /api/points/unlock`），再 `source_activate` 激活该本地源、切回首页并触发 `hg:home-refresh`，随后从 `api_feed` 随机一页（前 20 页内）的视频中随机选一个进入播放页，用于快速验证源是否正常。
 
 ## 失败与状态
 

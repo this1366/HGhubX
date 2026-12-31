@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, isMobile, type InstalledSourceSummary } from "../../shared/api/api";
-import type { HubAccount, HubCatalog, HubCatalogItem, HubInbox, HubInboxMessage } from "../../shared/api/types";
+import { isPostCard } from "../../shared/api/cardKind";
+import type { HubAccount, HubCatalog, HubCatalogItem, HubInbox, HubInboxMessage, VideoCard } from "../../shared/api/types";
 import { formatUserError } from "../../shared/api/errorFormat";
 import { tr, useLocale } from "../../shared/i18n";
 import { notifySourceChanged } from "../../shared/lib/sourceEvents";
-import { useToast } from "../../shared/model/store";
+import { useNavigationActions, useToast } from "../../shared/model/store";
 import { PULL_REFRESHING_HEIGHT, usePullToRefresh } from "../account/usePullToRefresh";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
-import { IBell, ICoin, IEyeOff, IFlag, IHeart, IHeartF, IRefresh, IUpload } from "../../shared/ui/icons";
+import { IBell, ICoin, IEyeOff, IFlag, IHeart, IHeartF, IPlayF, IRefresh, IUpload } from "../../shared/ui/icons";
 import { DialogHeader, Modal, Sheet } from "../../shared/ui/ui";
 import { dedupeRules, isItemBlocked, loadBlockRules, saveBlockRules, type BlockRule } from "./blockRules";
 import HubAccountsModal from "./HubAccountsModal";
@@ -24,7 +25,7 @@ import {
   type FollowedAuthor,
 } from "./followAuthors";
 
-type HubFilter = "all" | "updatable" | "installed" | "unlocked" | "locked" | "today" | "follow";
+type HubFilter = "all" | "updatable" | "installed" | "unlocked" | "locked" | "today" | "follow" | "mine";
 type HubItemStatus = "updatable" | "installed" | "unlocked" | "locked";
 
 /** 与 Rust `source::manifest::parse_semver` / `semver_gt` 保持同一口径。 */
@@ -52,6 +53,7 @@ function semverGt(candidate: string, current: string): boolean {
 export default function HubBrowser({ open, onClose }: { open: boolean; onClose: () => void }) {
   const locale = useLocale();
   const toast = useToast();
+  const { setTab, push } = useNavigationActions();
   const [catalog, setCatalog] = useState<HubCatalog | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -81,12 +83,13 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [importingSlug, setImportingSlug] = useState<string | null>(null);
+  const [testBusy, setTestBusy] = useState(false);
   const [cart, setCart] = useState<string[]>([]);
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchProgress, setBatchProgress] = useState("");
   // 导入前置确认：与本地一致的重装确认 / 消耗积分解锁确认。
   const [reimportAsk, setReimportAsk] = useState<HubCatalogItem | null>(null);
-  const [unlockAsk, setUnlockAsk] = useState<{ slugs: string[]; names: string[]; after: string[] } | null>(null);
+  const [unlockAsk, setUnlockAsk] = useState<{ slugs: string[]; names: string[]; after: string[]; testSlug?: string } | null>(null);
   const [askBusy, setAskBusy] = useState(false);
   const [askError, setAskError] = useState("");
 
@@ -238,6 +241,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     setInbox({ items: [] });
     setInboxReadIds(new Set());
     setInboxOpen(false);
+    setFilter((prev) => (prev === "mine" ? "all" : prev));
   };
 
   /** 切换/删除账号后统一刷新账号态：未授权则清空消息与未读。 */
@@ -248,12 +252,13 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     } else {
       setInbox({ items: [] });
       setInboxReadIds(new Set());
+      setFilter((prev) => (prev === "mine" ? "all" : prev));
     }
     setAccountsOpen(false);
   }, [loadInbox]);
 
   /** 真正执行导入；成功后留在源广场列表页（toast 提示，本地源状态后台刷新）。 */
-  const runImport = async (slugs: string[]) => {
+  const runImport = async (slugs: string[], onDone?: () => void) => {
     if (!account?.authed) {
       setLoginOpen(true);
       return;
@@ -275,12 +280,14 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
           notifySourceChanged();
           void loadInstalled();
           setSelectedSlug(null);
+          onDone?.();
         } else if (res.kind === "bundleImported") {
           toast(tr("hub.sourceVerdict", res.imported.length, res.failed.length), res.failed.length ? "info" : "ok");
           if (res.imported.length) {
             notifySourceChanged();
             void loadInstalled();
             setSelectedSlug(null);
+            onDone?.();
           }
         } else {
           toast(tr("hub.importFailed"), "info");
@@ -324,6 +331,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         void loadInstalled();
         setCart([]);
         setSelectedSlug(null);
+        onDone?.();
       }
     } catch (err) {
       toast(`${tr("hub.importFailed")}：${formatUserError(err)}`, "info");
@@ -393,6 +401,75 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     void runImport(todo);
   };
 
+  /**
+   * 一键检测：切换到该本地源、随机抽一页视频并随机打开一个播放，
+   * 用来快速确认这个源能否正常加载/播放。返回时首页也同步刷新为该源内容。
+   */
+  const testPlay = async (item: HubCatalogItem) => {
+    if (testBusy) return;
+    setTestBusy(true);
+    try {
+      const state = await api.sourceState();
+      const local = state.sources.find((s) => s.id === item.slug || s.id === item.baseManifestId);
+      if (!local) {
+        toast(tr("hub.testPlayNotInstalled"), "info");
+        return;
+      }
+      const next = await api.sourceActivate(local.id);
+      const resolved = next?.sources?.find((s) => s.active)?.id ?? next?.activeSourceId ?? null;
+      if (resolved !== local.id) throw new Error(tr("hub.testPlayFailed"));
+      notifySourceChanged(next);
+      onClose();
+      setTab("home");
+      window.dispatchEvent(new Event("hg:home-refresh"));
+      let videos: VideoCard[] = [];
+      const first = await api.feed(1, 30);
+      const pages = Math.min(Math.max(first?.pagination?.pages ?? 1, 1), 20);
+      const targetPage = pages > 1 ? 1 + Math.floor(Math.random() * pages) : 1;
+      const res = targetPage === 1 ? first : await api.feed(targetPage, 30);
+      videos = (res?.items ?? []).filter((x) => !isPostCard(x));
+      if (!videos.length) {
+        const fallback = await api.feed(1, 30);
+        videos = (fallback?.items ?? []).filter((x) => !isPostCard(x));
+      }
+      if (!videos.length) {
+        toast(tr("hub.testPlayEmpty"), "info");
+        return;
+      }
+      const index = Math.floor(Math.random() * videos.length);
+      push({
+        kind: "feed",
+        videoIds: videos.map((v) => v.id),
+        index,
+        title: tr("hub.testPlayTitle", item.name),
+      });
+    } catch (err) {
+      toast(`${tr("hub.testPlayFailed")}：${formatUserError(err)}`, "info");
+    } finally {
+      setTestBusy(false);
+    }
+  };
+
+  /** 检测入口：未安装/需更新先导入（未解锁先走解锁确认），已安装直接切换试播。 */
+  const requestTestPlay = (item: HubCatalogItem) => {
+    if (!account?.authed) {
+      setLoginOpen(true);
+      return;
+    }
+    if (testBusy || importingSlug || batchBusy) return;
+    const status = statusOf(item);
+    if (status === "locked") {
+      setAskError("");
+      setUnlockAsk({ slugs: [item.slug], names: [item.name], after: [item.slug], testSlug: item.slug });
+      return;
+    }
+    if (status === "installed") {
+      void testPlay(item);
+      return;
+    }
+    void runImport([item.slug], () => void testPlay(item));
+  };
+
   /** 解锁确认：成功后刷新账号（余额/已解锁），并继续导入 `after` 中的源。 */
   const confirmUnlock = async () => {
     if (!unlockAsk || askBusy) return;
@@ -405,8 +482,10 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       toast(tr("hub.unlockSuccess", res.unlockedSlugs?.length ?? unlockAsk.slugs.length, balance), "ok");
       setUnlockAsk(null);
       const after = unlockAsk.after;
+      const testItem = unlockAsk.testSlug ? items.find((entry) => entry.slug === unlockAsk.testSlug) : undefined;
       setAccount(await api.hubAccount());
-      if (after.length) void runImport(after);
+      if (after.length) void runImport(after, testItem ? () => void testPlay(testItem) : undefined);
+      else if (testItem) void testPlay(testItem);
     } catch (err) {
       setAskError(formatUserError(err));
     } finally {
@@ -486,12 +565,22 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     [followIds],
   );
 
+  // “我的上传”：与当前登录账号的作者身份匹配（同账号切换后自动跟随）。
+  const myAuthorId = (account?.author?.id ?? "").toLowerCase();
+  const myAuthorName = (account?.author?.nickname ?? "").toLowerCase();
+  const isMineItem = useCallback((item: HubCatalogItem) => {
+    if (myAuthorId) return (item.authorId || "").toLowerCase() === myAuthorId;
+    if (!myAuthorName) return false;
+    return (item.authorNickname || "").toLowerCase() === myAuthorName;
+  }, [myAuthorId, myAuthorName]);
+
   const counts = useMemo(() => {
     let updatable = 0;
     let installedCount = 0;
     let locked = 0;
     let today = 0;
     let follow = 0;
+    let mine = 0;
     for (const item of items) {
       const status = statusOf(item);
       if (status === "updatable") { updatable += 1; installedCount += 1; }
@@ -499,6 +588,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       else if (status === "locked") locked += 1;
       if ((item.updatedAt ?? 0) >= startOfToday) today += 1;
       if (isFollowedItem(item)) follow += 1;
+      if (isMineItem(item)) mine += 1;
     }
     return {
       all: items.length,
@@ -508,18 +598,20 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       locked,
       today,
       follow,
+      mine,
     };
-  }, [items, statusOf, startOfToday, isFollowedItem]);
+  }, [items, statusOf, startOfToday, isFollowedItem, isMineItem]);
 
   const matchesFilter = useCallback((item: HubCatalogItem) => {
     if (filter === "all") return true;
     if (filter === "today") return (item.updatedAt ?? 0) >= startOfToday;
     if (filter === "follow") return isFollowedItem(item);
+    if (filter === "mine") return isMineItem(item);
     const status = statusOf(item);
     if (filter === "installed") return status === "installed" || status === "updatable";
     if (filter === "unlocked") return status !== "locked";
     return status === filter;
-  }, [filter, statusOf, startOfToday, isFollowedItem]);
+  }, [filter, statusOf, startOfToday, isFollowedItem, isMineItem]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -612,6 +704,17 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     }
     return null;
   };
+
+  const filterOptions: Array<[HubFilter, string]> = [
+    ["all", tr("hub.filterAll", counts.all)],
+    ["today", tr("hub.filterToday", counts.today)],
+    ["updatable", tr("hub.filterUpdatable", counts.updatable)],
+    ["installed", tr("hub.filterInstalled", counts.installed)],
+    ["unlocked", tr("hub.filterUnlocked", counts.unlocked)],
+    ["locked", tr("hub.filterLocked", counts.locked)],
+    ["follow", tr("hub.filterFollow", counts.follow)],
+    ...(account?.author ? [["mine", tr("hub.filterMine", counts.mine)] as [HubFilter, string]] : []),
+  ];
 
   const loginDialog = (
     <Modal open={loginOpen} onClose={() => { if (!loginBusy) { setLoginOpen(false); setLoginError(""); } }} label={tr("hub.loginTitle")} width={420}>
@@ -865,15 +968,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 className={isMobile ? "text-[16px]" : "text-[13px]"}
               />
               <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label={tr("hub.title")}>
-                {([
-                  ["all", tr("hub.filterAll", counts.all)],
-                  ["today", tr("hub.filterToday", counts.today)],
-                  ["updatable", tr("hub.filterUpdatable", counts.updatable)],
-                  ["installed", tr("hub.filterInstalled", counts.installed)],
-                  ["unlocked", tr("hub.filterUnlocked", counts.unlocked)],
-                  ["locked", tr("hub.filterLocked", counts.locked)],
-                  ["follow", tr("hub.filterFollow", counts.follow)],
-                ] as const).map(([key, label]) => (
+                {filterOptions.map(([key, label]) => (
                   <Button
                     key={key}
                     type="button"
@@ -935,14 +1030,28 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                           <span>{tr("hub.updated", dateText(item.updatedAt))}</span>
                         </span>
                       </Button>
-                      <Button
-                        variant={cart.includes(item.slug) ? "primary" : "secondary"}
-                        aria-pressed={cart.includes(item.slug)}
-                        onClick={() => toggleCart(item.slug)}
-                        className="shrink-0 text-[12px] min-w-[88px]"
-                      >
-                        {cart.includes(item.slug) ? tr("hub.removeFromCart") : tr("hub.addToCart")}
-                      </Button>
+                      <span className="flex flex-col gap-1.5 shrink-0">
+                        {filter === "mine" && (
+                          <Button
+                            variant="primary"
+                            disabled={testBusy || importingSlug !== null || batchBusy}
+                            onClick={() => requestTestPlay(item)}
+                            title={tr("hub.testPlay")}
+                            className="min-h-[30px] text-[12px] px-2 flex items-center justify-center gap-1"
+                          >
+                            <IPlayF size={11} />
+                            {testBusy ? tr("hub.testPlayBusy") : tr("hub.testPlay")}
+                          </Button>
+                        )}
+                        <Button
+                          variant={cart.includes(item.slug) ? "primary" : "secondary"}
+                          aria-pressed={cart.includes(item.slug)}
+                          onClick={() => toggleCart(item.slug)}
+                          className="text-[12px] min-w-[88px]"
+                        >
+                          {cart.includes(item.slug) ? tr("hub.removeFromCart") : tr("hub.addToCart")}
+                        </Button>
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -1003,6 +1112,15 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                     : statusOf(selected) === "locked"
                       ? tr("hub.unlockButton", unlockCost)
                       : statusOf(selected) === "updatable" ? tr("hub.update") : tr("hub.import")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={testBusy || importingSlug !== null || batchBusy}
+                  onClick={() => requestTestPlay(selected)}
+                  title={tr("hub.testPlay")}
+                >
+                  <IPlayF size={12} />
+                  {testBusy ? tr("hub.testPlayBusy") : tr("hub.testPlay")}
                 </Button>
                 <Button
                   variant={cart.includes(selected.slug) ? "primary" : "secondary"}
