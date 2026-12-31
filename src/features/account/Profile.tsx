@@ -43,7 +43,7 @@ import { classifyCoverAspect, type CoverAspect } from "../../shared/ui/coverFit"
 import { cardEpisodeLabel } from "../../shared/lib/episodeDisplay";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { CollectionLink, CollectionLinks } from "../../shared/ui/CollectionLink";
-import { ICheck, IChevR, IClock, IHeart, ILogout, IRefresh, IScan, ISearch, ISettingsF, IStar, IUser, IFilter } from "../../shared/ui/icons";
+import { ICheck, IChevR, IClock, IHeart, ILogout, IPlaza, IRefresh, IScan, ISearch, ISettingsF, IStar, IUser, IFilter } from "../../shared/ui/icons";
 import { ContinueWatchingRail, type ContinueWatchingItem } from "./ContinueWatchingRail";
 import { PULL_REFRESHING_HEIGHT, usePullToRefresh } from "./usePullToRefresh";
 import { formatI18nList, tr } from "../../shared/i18n";
@@ -55,6 +55,7 @@ import { useDelayedUnmount } from "../../shared/ui/hooks/useDelayedUnmount";
 import { registerOverlayBack } from "../../shared/lib/back";
 
 const TvQrSyncModal = lazy(() => import("../settings/TvQrSyncModal"));
+const HubBrowser = lazy(() => import("../hub/HubBrowser"));
 
 const FAVORITE_REFRESH_TOAST_TAG = "favorite-refresh";
 const MAX_CONTINUE_WATCHING = 8;
@@ -105,6 +106,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const sourceReady = sourceStateStatus !== "loading";
   const [tab, setTab] = useState<"fav" | "history">("fav");
   const [scanOpen, setScanOpen] = useState(false);
+  const [hubOpen, setHubOpen] = useState(false);
   const scanMounted = useDelayedUnmount(scanOpen);
   const [favKind, setFavKind] = useState<"video" | "post">("video");
   const [favSourceFilter, setFavSourceFilter] = useState<string>("all");
@@ -2250,6 +2252,10 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
                 className="ios-icon-button">
                 <IScan size={17} strokeWidth={1.7} />
               </Button>
+              <Button onClick={() => setHubOpen(true)} aria-label={tr("hub.entry")} title={tr("hub.entry")}
+                className="ios-icon-button">
+                <IPlaza size={18} strokeWidth={1.7} />
+              </Button>
               <Button onClick={() => push({ kind: "settings" })} aria-label={tr("nav.settings")} aria-describedby={updateDescription}
                 className="ios-icon-button">
                 <span className="relative inline-flex"><ISettingsF size={19} /><AppUpdateDot descriptionId={updateDescription} /></span>
@@ -2266,9 +2272,17 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
                 </span>
               )}
             </div>
+            <Button
+              onClick={() => setHubOpen(true)}
+              aria-label={tr("hub.entry")}
+              title={tr("hub.entry")}
+              className="ml-auto ios-icon-button shrink-0"
+            >
+              <IPlaza size={18} strokeWidth={1.7} />
+            </Button>
             {compactDesktop && !user && capabilities.account && (
               <Button onClick={() => setLoginOpen(true)}
-                className="ml-auto inline-flex items-center gap-0.5 h-9 pl-3.5 pr-2.5 rounded-full bg-primary text-on-primary text-[13px] font-semibold shrink-0 pressable">
+                className="inline-flex items-center gap-0.5 h-9 pl-3.5 pr-2.5 rounded-full bg-primary text-on-primary text-[13px] font-semibold shrink-0 pressable">
                 {tr("account.signIn2")}<IChevR size={14} />
               </Button>
             )}
@@ -2873,6 +2887,11 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
               window.dispatchEvent(new CustomEvent("hg:open-lan-interconnect", { detail: { initialTarget: raw } }));
             }}
           />
+        </Suspense>
+      )}
+      {hubOpen && (
+        <Suspense fallback={null}>
+          <HubBrowser open={hubOpen} onClose={() => setHubOpen(false)} />
         </Suspense>
       )}
     </div>

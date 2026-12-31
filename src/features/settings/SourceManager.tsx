@@ -38,7 +38,6 @@ const LanInterconnect = lazy(() => import("./LanInterconnect"));
 const SiteCookieManagerModal = lazy(() => import("./SiteCookieManagerModal"));
 const SubscriptionPicker = lazy(() => import("./SubscriptionPicker"));
 const TvQrSyncModal = lazy(() => import("./TvQrSyncModal"));
-const HubBrowser = lazy(() => import("../hub/HubBrowser"));
 const DIRECT_PASTE_IMPORT_BYTES = 64 * 1024;
 const RENDER_BATCH_SIZE = 60;
 
@@ -208,7 +207,6 @@ export default function SourceManager({
     return () => window.clearTimeout(timer);
   }, [scanOpen, scanRendered]);
   const [lanOpen, setLanOpen] = useState(false);
-  const [hubOpen, setHubOpen] = useState(false);
   const [lanTarget, setLanTarget] = useState<string | null>(null);
   const [cookieManagerOpen, setCookieManagerOpen] = useState(false);
   const [cookieBySource, setCookieBySource] = useState<ReadonlyMap<string, SourceCookieOverviewItem>>(() => new Map());
@@ -1162,10 +1160,7 @@ export default function SourceManager({
               <>
                 <div className={`src-import-header ${isMobile ? "is-mobile" : ""}`}>
                   <span className="text-[13px] font-semibold text-on">{tr("common.importSource")}</span>
-                  <div className={`src-import-actions ${isMobile ? "is-mobile" : ""}`} data-count={isMobile ? 5 : 4}>
-                    <Button variant="secondary" onClick={() => setHubOpen(true)} className={`${SOURCE_ACTION} src-import-action-btn inline-flex items-center justify-center gap-1.5`}>
-                      <span>{tr("hub.entry")}</span>
-                    </Button>
+                  <div className={`src-import-actions ${isMobile ? "is-mobile" : ""}`} data-count={isMobile ? 4 : 3}>
                     <Button variant="secondary" disabled={sourceActionsBusy} onClick={() => { setLanTarget(null); setLanOpen(true); }} className={`${SOURCE_ACTION} src-import-action-btn inline-flex items-center justify-center gap-1.5`}>
                       <LanInterconnectIcon size={14} />
                       <span>{tr("lan.quickTransfer")}</span>
@@ -1822,11 +1817,6 @@ export default function SourceManager({
         {lanDialog}
         {cookieManagerDialog}
         {mobileScanModal}
-        {open && hubOpen && (
-          <Suspense fallback={null}>
-            <HubBrowser open={open && hubOpen} onClose={() => setHubOpen(false)} />
-          </Suspense>
-        )}
       </>
     );
   }
@@ -1841,11 +1831,6 @@ export default function SourceManager({
       {lanDialog}
       {cookieManagerDialog}
       {mobileScanModal}
-      {open && hubOpen && (
-        <Suspense fallback={null}>
-          <HubBrowser open={open && hubOpen} onClose={() => setHubOpen(false)} />
-        </Suspense>
-      )}
     </>
   );
 }
