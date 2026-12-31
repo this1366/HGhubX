@@ -256,7 +256,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       setInboxReadIds(new Set());
       setFilter((prev) => (prev === "mine" ? "all" : prev));
     }
-    setAccountsOpen(false);
+    // 弹窗保持打开：用户可在列表内继续切换或退出登录。
   }, [loadInbox]);
 
   /** 真正执行导入；成功后留在源广场列表页（toast 提示，本地源状态后台刷新）。 */
@@ -360,7 +360,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       setReimportAsk(item);
       return;
     }
-    if (status === "locked") {
+    if (status === "locked" || needsUnlockFor(item)) {
       setAskError("");
       setUnlockAsk({ slugs: [item.slug], names: [item.name], after: [item.slug] });
       return;
@@ -386,7 +386,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       if (!item) continue;
       const status = statusOf(item);
       if (status === "installed") same.push(slug);
-      else if (status === "locked") locked.push(slug);
+      else if (status === "locked" || needsUnlockFor(item)) locked.push(slug);
       else todo.push(slug);
     }
     if (same.length) toast(tr("hub.skipInstalled", same.length), "info");
@@ -458,7 +458,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     }
     if (testBusy || importingSlug || batchBusy) return;
     const status = statusOf(item);
-    if (status === "locked") {
+    if (status === "locked" || needsUnlockFor(item)) {
       setAskError("");
       setUnlockAsk({ slugs: [item.slug], names: [item.name], after: [item.slug], testSlug: item.slug });
       return;
@@ -548,20 +548,36 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   }, [myAuthorId, myAuthorName]);
 
   const statusOf = useCallback((item: HubCatalogItem): HubItemStatus | null => {
+    // 已安装/可更新只看本地匹配，与账号解锁状态无关（否则切账号计数会跳动）。
+    const localExact = installedById.get(item.slug);
+    if (localExact) return semverGt(item.version, localExact.version) ? "updatable" : "installed";
     // 自己上传的源在广场免费，无需积分解锁。
     const unlocked = isMineItem(item)
       || unlockedSet.has(item.slug) || unlockedSet.has(item.baseManifestId);
-    const local = installedById.get(item.slug) ?? installedById.get(item.baseManifestId);
-    if (local) {
-      // 同族（同 baseManifestId）不同 slug 的命中：本地装的是同组其他作者的版本，
-      // 导入这个条目等于新装一个源；服务端按 slug 逐个解锁校验，未解锁会被拒绝，
-      // 因此这种情况按「未解锁」处理，走积分解锁确认而不是直接标「可更新」。
-      if (!unlocked && local.id !== item.slug) return "locked";
-      return semverGt(item.version, local.version) ? "updatable" : "installed";
+    const localFamily = installedById.get(item.baseManifestId);
+    if (localFamily) {
+      // 同族（同 baseManifestId）命中：同一作者的版本（自签换 slug）视为更新；
+      // 异作者的版本等于新装别人的源，未解锁时按「未解锁」显示，
+      // 导入前由 needsUnlockFor 走积分解锁确认（服务端按 slug 逐个解锁校验）。
+      const authorKey = (item.author || item.authorNickname || "").toLowerCase();
+      const sameAuthor = authorKey
+        && (localFamily.author || "").toLowerCase() === authorKey;
+      if (sameAuthor) return semverGt(item.version, localFamily.version) ? "updatable" : "installed";
+      return unlocked ? "unlocked" : "locked";
     }
     if (!unlocked) return "locked";
     return "unlocked";
   }, [installedById, unlockedSet, isMineItem]);
+
+  /**
+   * 导入前置解锁检查：本地没有这个 slug（重装已有 slug 免费），
+   * 且不是自己的源、解锁记录里也没有时，需要先消耗积分解锁。
+   */
+  const needsUnlockFor = useCallback((item: HubCatalogItem) => {
+    if (isMineItem(item)) return false;
+    if (unlockedSet.has(item.slug) || unlockedSet.has(item.baseManifestId)) return false;
+    return !installedById.get(item.slug);
+  }, [isMineItem, unlockedSet, installedById]);
 
   // 与网页 `site.points.unlockCost` 同口径；目录缺失时按常见默认值 10 估算。
   const unlockCost = catalog?.site?.points?.unlockCost ?? 10;
@@ -582,6 +598,20 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     (item: HubCatalogItem) => followIds.has((item.authorId || "").toLowerCase()),
     [followIds],
   );
+
+  /**
+   * 已购源中不在当前可见目录的数量（对应官网「另有 N 个暂不在当前可见目录中」）。
+   */
+  const hiddenUnlocked = useMemo(() => {
+    const slugs = account?.unlockedSlugs ?? [];
+    if (!slugs.length || !catalog) return 0;
+    const visible = new Set<string>();
+    for (const item of items) {
+      visible.add(item.slug);
+      visible.add(item.baseManifestId);
+    }
+    return slugs.filter((slug) => !visible.has(slug)).length;
+  }, [account?.unlockedSlugs, catalog, items]);
 
   const counts = useMemo(() => {
     let updatable = 0;
@@ -868,12 +898,8 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 title={tr("hub.filterUnlocked", counts.unlocked)}
                 className="min-h-[28px] text-[12px] text-mut px-2"
               >
-                {tr(
-                  "hub.accountSummary",
-                  account.author?.nickname ?? "",
-                  account.points ?? 0,
-                  account.unlockedSlugs?.length ?? 0,
-                )}
+                {tr("hub.accountSummary", account.author?.nickname ?? "", account.unlockedSlugs?.length ?? 0)}
+                {hiddenUnlocked > 0 ? ` · ${tr("hub.accountHiddenUnlocked", hiddenUnlocked)}` : ""}
               </Button>
               <span className="flex items-center gap-1">
                 <Button
@@ -904,9 +930,6 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 </Button>
                 <Button variant="ghost" onClick={() => setAccountsOpen(true)} className="min-h-[32px] text-[12px]">
                   {tr("hub.accountsTitle")}
-                </Button>
-                <Button variant="ghost" onClick={() => void logout()} className="min-h-[32px] text-[12px]">
-                  {tr("hub.logout")}
                 </Button>
               </span>
             </div>
@@ -1324,6 +1347,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         loggedIn={account?.authed === true}
         onSwitched={handleAccountSwitched}
         onLogin={() => { setAccountsOpen(false); setLoginOpen(true); }}
+        onLogout={() => void logout()}
       />
       <HubBlockModal
         open={blockOpen}

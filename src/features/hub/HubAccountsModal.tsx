@@ -17,6 +17,7 @@ export default function HubAccountsModal({
   loggedIn,
   onSwitched,
   onLogin,
+  onLogout,
 }: {
   open: boolean;
   onClose: () => void;
@@ -24,6 +25,8 @@ export default function HubAccountsModal({
   /** 切换成功后回调；`account.authed === false` 表示目标账号登录已失效。 */
   onSwitched: (account: HubAccount) => void;
   onLogin: () => void;
+  /** 退出当前登录（会话失效并从保存列表移除当前账号；其他保存账号不受影响）。 */
+  onLogout: () => void;
 }) {
   const toast = useToast();
   const [accounts, setAccounts] = useState<HubSavedAccount[] | null>(null);
@@ -157,9 +160,11 @@ export default function HubAccountsModal({
           <Button variant="secondary" onClick={onLogin} className="min-h-[32px] text-[12px]">
             {tr("hub.accountsAdd")}
           </Button>
-          <Button variant="secondary" onClick={onClose} className="min-h-[32px] text-[12px]">
-            {tr("common.close")}
-          </Button>
+          {loggedIn && (
+            <Button variant="ghost" onClick={onLogout} className="min-h-[32px] text-[12px] text-danger">
+              {tr("hub.logout")}
+            </Button>
+          )}
         </div>
       </div>
     </Modal>
