@@ -93,7 +93,7 @@ export default function HubPointsModal({
 
   const submitTransfer = async (event: FormEvent) => {
     event.preventDefault();
-    if (transferBusy || points?.authed === false) return;
+    if (transferBusy || !points || points.authed === false) return;
     const target = recipient?.authorId ?? recipientQuery.trim();
     const value = Number(amount.trim());
     setTransferError("");

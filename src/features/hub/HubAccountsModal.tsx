@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../shared/api/api";
-import type { HubSavedAccount } from "../../shared/api/types";
+import type { HubAccount, HubSavedAccount } from "../../shared/api/types";
 import { formatUserError } from "../../shared/api/errorFormat";
 import { tr } from "../../shared/i18n";
 import { useToast } from "../../shared/model/store";
@@ -22,7 +22,7 @@ export default function HubAccountsModal({
   onClose: () => void;
   loggedIn: boolean;
   /** 切换成功后回调；`account.authed === false` 表示目标账号登录已失效。 */
-  onSwitched: (account: { authed: boolean; author?: { id: string; nickname: string } }) => void;
+  onSwitched: (account: HubAccount) => void;
   onLogin: () => void;
 }) {
   const toast = useToast();

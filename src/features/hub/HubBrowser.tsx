@@ -245,7 +245,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   };
 
   /** 切换/删除账号后统一刷新账号态：未授权则清空消息与未读。 */
-  const handleAccountSwitched = useCallback((doc: { authed: boolean; author?: { id: string; nickname: string } }) => {
+  const handleAccountSwitched = useCallback((doc: HubAccount) => {
     setAccount(doc);
     if (doc.authed) {
       void loadInbox(true);

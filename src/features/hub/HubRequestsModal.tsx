@@ -87,7 +87,7 @@ export default function HubRequestsModal({
     setLoading(true);
     setError("");
     try {
-      const res = await api.hubRequests({ status, sort, page: targetPage, q: query || null });
+      const res = await api.hubRequests({ status, sort, page: targetPage, q: query || undefined });
       setItems(res.items ?? []);
       setPageInfo({
         page: res.page ?? targetPage,
