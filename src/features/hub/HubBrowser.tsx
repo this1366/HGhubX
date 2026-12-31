@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { api, isMobile } from "../../shared/api/api";
+import { api, isMobile, type InstalledSourceSummary } from "../../shared/api/api";
 import type { HubAccount, HubCatalog, HubCatalogItem } from "../../shared/api/types";
 import { formatUserError } from "../../shared/api/errorFormat";
 import { tr, useLocale } from "../../shared/i18n";
@@ -10,6 +10,26 @@ import { Button, Input } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
 import { IRefresh } from "../../shared/ui/icons";
 import { DialogHeader, Modal, Sheet } from "../../shared/ui/ui";
+
+type HubFilter = "all" | "updatable" | "installed" | "locked";
+type HubItemStatus = "updatable" | "installed" | "locked";
+
+/** 与 Rust `source::manifest::parse_semver` / `semver_gt` 保持同一口径。 */
+function parseSemver(version: string): [number, number, number] | null {
+  const core = version.trim().split("-")[0];
+  const parts = core.split(".");
+  if (parts.length !== 3) return null;
+  const nums = parts.map((part) => (/^\d+$/.test(part) ? Number(part) : NaN));
+  if (nums.some((n) => !Number.isSafeInteger(n))) return null;
+  return [nums[0], nums[1], nums[2]];
+}
+
+function semverGt(candidate: string, current: string): boolean {
+  const a = parseSemver(candidate);
+  const b = parseSemver(current);
+  if (!a || !b) return false;
+  return a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
+}
 
 /**
  * 源广场：目录浏览 + 登录 + 单源导入。
@@ -24,6 +44,8 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const [refreshing, setRefreshing] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const listScrollTopRef = useRef(0);
+  const [installed, setInstalled] = useState<InstalledSourceSummary[]>([]);
+  const [filter, setFilter] = useState<HubFilter>("all");
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
@@ -102,6 +124,19 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     return () => { alive = false; };
   }, [open]);
 
+  const loadInstalled = useCallback(async () => {
+    try {
+      const state = await api.sourceState();
+      setInstalled(state.sources ?? []);
+    } catch {
+      /* 本地源状态不可读时保持空，不阻塞目录浏览 */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open) void loadInstalled();
+  }, [open, loadInstalled]);
+
   const submitLogin = async () => {
     const key = keyInput.trim();
     if (!key) {
@@ -152,9 +187,13 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       if (res.kind === "imported") {
         toast(tr("hub.imported", res.summary.name, res.summary.version), "ok");
         notifySourceChanged();
+        void loadInstalled();
       } else if (res.kind === "bundleImported") {
         toast(tr("hub.sourceVerdict", res.imported.length, res.failed.length), res.failed.length ? "info" : "ok");
-        if (res.imported.length) notifySourceChanged();
+        if (res.imported.length) {
+          notifySourceChanged();
+          void loadInstalled();
+        }
       } else {
         toast(tr("hub.importFailed"), "info");
       }
@@ -203,6 +242,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       toast(tr("hub.sourceVerdict", okCount, failCount), failCount ? "info" : "ok");
       if (okCount > 0) {
         notifySourceChanged();
+        void loadInstalled();
         setCart([]);
       }
     } catch (err) {
@@ -214,13 +254,52 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   };
 
   const items = catalog?.items ?? [];
+  const installedById = useMemo(() => {
+    const map = new Map<string, InstalledSourceSummary>();
+    for (const source of installed) map.set(source.id, source);
+    return map;
+  }, [installed]);
+  const unlockedSet = useMemo(
+    () => new Set(account?.unlockedSlugs ?? []),
+    [account?.unlockedSlugs],
+  );
+
+  const statusOf = useCallback((item: HubCatalogItem): HubItemStatus | null => {
+    const local = installedById.get(item.slug) ?? installedById.get(item.baseManifestId);
+    if (local) return semverGt(item.version, local.version) ? "updatable" : "installed";
+    if (!unlockedSet.has(item.slug) && !unlockedSet.has(item.baseManifestId)) return "locked";
+    return null;
+  }, [installedById, unlockedSet]);
+
+  const counts = useMemo(() => {
+    let updatable = 0;
+    let installedCount = 0;
+    let locked = 0;
+    for (const item of items) {
+      const status = statusOf(item);
+      if (status === "updatable") { updatable += 1; installedCount += 1; }
+      else if (status === "installed") installedCount += 1;
+      else if (status === "locked") locked += 1;
+    }
+    return { all: items.length, updatable, installed: installedCount, locked };
+  }, [items, statusOf]);
+
+  const matchesFilter = useCallback((item: HubCatalogItem) => {
+    if (filter === "all") return true;
+    const status = statusOf(item);
+    if (filter === "installed") return status === "installed" || status === "updatable";
+    return status === filter;
+  }, [filter, statusOf]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter((item) =>
-      [item.name, item.slug, item.authorNickname, item.description, (item.topics ?? []).join(" ")]
-        .some((field) => String(field ?? "").toLowerCase().includes(q)));
-  }, [items, query]);
+    return items.filter((item) => {
+      if (!matchesFilter(item)) return false;
+      if (!q) return true;
+      return [item.name, item.slug, item.authorNickname, item.description, (item.topics ?? []).join(" ")]
+        .some((field) => String(field ?? "").toLowerCase().includes(q));
+    });
+  }, [items, query, matchesFilter]);
 
   const selected: HubCatalogItem | null = selectedSlug
     ? items.find((item) => item.slug === selectedSlug) ?? null
@@ -236,6 +315,19 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     } catch {
       return "";
     }
+  };
+
+  const statusBadge = (status: HubItemStatus | null) => {
+    if (status === "updatable") {
+      return <span className="text-[11px] font-semibold text-primary">{tr("hub.statusUpdatable")}</span>;
+    }
+    if (status === "installed") {
+      return <span className="text-[11px] text-mut">{tr("hub.statusInstalled")}</span>;
+    }
+    if (status === "locked") {
+      return <span className="text-[11px] text-warn">{tr("hub.statusLocked")}</span>;
+    }
+    return null;
   };
 
   const loginDialog = (
@@ -393,6 +485,25 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 aria-label={tr("hub.searchPlaceholder")}
                 className={isMobile ? "text-[16px]" : "text-[13px]"}
               />
+              <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label={tr("hub.title")}>
+                {([
+                  ["all", tr("hub.filterAll", counts.all)],
+                  ["updatable", tr("hub.filterUpdatable", counts.updatable)],
+                  ["installed", tr("hub.filterInstalled", counts.installed)],
+                  ["locked", tr("hub.filterLocked", counts.locked)],
+                ] as const).map(([key, label]) => (
+                  <Button
+                    key={key}
+                    type="button"
+                    variant={filter === key ? "primary" : "secondary"}
+                    aria-pressed={filter === key}
+                    onClick={() => setFilter(key)}
+                    className="min-h-[30px] text-[12px] px-2.5"
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
               {filtered.length === 0 ? (
                 <p className="text-[12px] text-mut py-6 text-center">{tr("hub.empty")}</p>
               ) : (
@@ -407,6 +518,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                         <span className="flex items-center gap-2 flex-wrap">
                           <span className="text-[13px] font-semibold text-on">{item.name}</span>
                           <span className="text-[11px] text-mut">{tr("hub.version", item.version)}</span>
+                          {statusBadge(statusOf(item))}
                           {item.isAdult && <span className="text-[11px] text-danger">{tr("hub.adult")}</span>}
                           {item.healthWarning && <span className="text-[11px] text-warn">{tr("hub.warning")}</span>}
                         </span>
@@ -438,6 +550,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
               <div className="flex items-baseline gap-2 flex-wrap">
                 <h3 className="text-[15px] font-bold text-on">{selected.name}</h3>
                 <span className="text-[12px] text-mut">{tr("hub.version", selected.version)}</span>
+                {statusBadge(statusOf(selected))}
                 {selected.isAdult && <span className="text-[11px] text-danger">{tr("hub.adult")}</span>}
               </div>
               <p className="text-[12.5px] text-on m-0">{selected.description}</p>
@@ -449,7 +562,9 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                   disabled={importingSlug !== null || batchBusy}
                   onClick={() => void importSource(selected.slug)}
                 >
-                  {importingSlug === selected.slug ? tr("hub.importing") : tr("hub.import")}
+                  {importingSlug === selected.slug
+                    ? tr("hub.importing")
+                    : statusOf(selected) === "updatable" ? tr("hub.update") : tr("hub.import")}
                 </Button>
                 <Button
                   variant={cart.includes(selected.slug) ? "primary" : "secondary"}

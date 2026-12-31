@@ -39,6 +39,7 @@
 - 同一 `groupId` 的目录条目互为「另有 N 版」；`groups[].pinnedSlug` 表示组内主推版本。
 - 源包与本地条目的比对规则与页面一致：`signatureStatus === "self_signed"` 时取 `baseManifestId`，否则取 `slug`，与包体 `manifest.id` 比较；不一致视为集合已变更（页面报「合集与选择不一致」）。
 - 更新判定：本地已装源的有效 id 与目录条目 id 匹配后，比较 `version`（以及 `updatedAt`/`updateCount` 用于提示）。**规则待核实**：版本比较必须与页面一致（页面按字符串还是语义版本比较，需再确认）。
+- 目录筛选状态（客户端口径）：以 `source_state().sources[].id` 匹配目录条目的 `slug` 或 `baseManifestId`（任一命中即视为已安装），`semver_gt(item.version, local.version)` 为「可更新」，否则「已安装」；未安装且 `unlockedSlugs` 同时不含 `slug` 与 `baseManifestId` 时为「未解锁」。版本比较与 Rust `source::manifest::semver_gt` 同口径（取 `major.minor.patch`，忽略 `-` 后缀）。
 
 ## 失败与状态
 
