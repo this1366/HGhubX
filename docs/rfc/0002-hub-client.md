@@ -8,7 +8,7 @@
 ## 边界与固定约束
 
 - **固定 origin**：只允许 `https://hub.zxsos.codes`。不新增「任意 URL 打开」入口，不为它放宽全局 CSP、Origin 白名单或 `trusted_auth_origin`（不变量 6）。
-- **只读优先**：目录浏览、搜索、详情只发 `GET /api/catalog`（匿名可用）。登录后才出现下载、解锁、点赞等写操作。
+- **只读优先**：目录浏览、搜索、详情只发 `GET /api/catalog`（匿名可用）。登录后才出现下载、上传、解锁、点赞等写操作。
 - **目录缓存**：`GET /api/catalog` 默认优先读应用数据目录的 `hub_catalog.json`（TTL 30 分钟、权限 `0600`、仅公开目录文档），实现打开秒开；下拉或点刷新按钮以 `hub_catalog({ refresh: true })` 强制联网，联网失败回退旧缓存。
 - **凭据**：广场登录凭据（密钥/会话 Cookie）视为秘密：单独存储且权限 `0600`、`Debug` 与日志一律脱敏（不变量 10）、不进入源包体、不进入 `hghubx-src://` 分享与局域网同步，作用域绑定账号与代次（不变量 3）。
 - **未知不是空**（不变量 1）：目录请求失败、未登录、认证失效必须分别显示为错误 / 未登录 / 需重新认证，不得显示为「已是最新」或「没有可用源」。
@@ -20,6 +20,8 @@
 | `/api/catalog` | GET | 匿名 | 无（一次返回全量目录，客户端本地筛选） | `items[]`、`groups[]`、`bundles{}`、`leaderboard[]`、`latestAnnouncement`、`announcementCount`、`announcements[]`、`site` |
 | `/api/authors/me` | GET | Cookie（same-origin） | 可选头 `X-Plaza-Home: 1`、`X-Plaza-Catalog: 1` | `authed`、`isAdmin`、`author{id,nickname,createdAt}`、`telegramBound`、`telegramSuffix`、`telegramRebind`、`channelFrozen`、`channelVerifiedAt`、`points`、`checkinDays`、`checkinStreak`、`unlockedSlugs[]`、`nicknameQuota`、`sources[]`、`incomingInvites[]`、`sentInvites[]` |
 | `/api/authors/me/library` | GET | Cookie | 带账号标识（字段名待核实）；账号变化时返回 `409`、`{code:"LIBRARY_ACCOUNT_CHANGED"}` | 待核实 |
+| `/api/challenge?action=upload` | GET | Cookie | 无 | `{ token, salt, difficulty }`；PoW 为 SHA-256(`${salt}:${nonce.toString(36)}`) 前 `difficulty` 位为 0 |
+| `/api/sources` | POST | Cookie + PoW | `{ packageInput, manageToken?, authorNote?, isAdult?, allowReplaceSignature?, powToken, powSolution, website }`；单源包 ≤ 2 MiB | `{ status, action, slug, version, item, ... }`；`SIGNATURE_MISMATCH_OWNER_CAN_OVERRIDE` 可开启替换自签名重试，`TURNSTILE_REQUIRED`/`CAPTCHA_REQUIRED` 需网页人机验证 |
 | `/api/download-urls` | POST | Cookie + `X-Plaza-Download: <authorId>` | `{ account, slugs:[...] }`；批量/预设另有 `{ account, preset, selection }` | `{ mode:"direct", items:[{slug,url}] }` 或 `{ mode:"preset", url }`；`402` 需解锁、`404`/`409` 集合已变更 |
 | `/api/bundle` | GET | Cookie + `X-Plaza-Download` | `?slugs=a,b,c` 或 `?preset=all&selection=<hash>` | `{ bundleVersion:1, sources:[...] }`；`413` 时页面按半数拆分重试 |
 | `/s/<slug>.json` | GET | **需登录**（匿名返回 `{"error":"链接无效，请登录源广场重新获取"}`） | 头同上 | 单个源包（`.hgsrc` 同款 JSON） |

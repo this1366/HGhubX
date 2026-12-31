@@ -1,7 +1,7 @@
 import { invoke, type Channel } from "@tauri-apps/api/core";
 import { tracePlayback } from "../diagnostics/playbackDiagnostics";
 import type {
-  AccountHistoryPage, AccountIdentity, AccountSnapshot, CommentPage, DanmakuAnimeOption, DanmakuEpisodeOption, DanmakuFetchResult, DanmakuMatchResult, DanmakuServerTestResult, Detail, HotSearchVideo, HotTagItem, HubAccount, HubCatalog, HubDownloadUrls, Paged, PlayInfo, Post, PostCategory, RankItem, SourceCategory, SourcePlaybackCapabilities, TagGroup, TopicCard, TopicDetail, User, UserDirectory, UserProfile, VideoCard,
+  AccountHistoryPage, AccountIdentity, AccountSnapshot, CommentPage, DanmakuAnimeOption, DanmakuEpisodeOption, DanmakuFetchResult, DanmakuMatchResult, DanmakuServerTestResult, Detail, HotSearchVideo, HotTagItem, HubAccount, HubCatalog, HubDownloadUrls, HubUploadResult, Paged, PlayInfo, Post, PostCategory, RankItem, SourceCategory, SourcePlaybackCapabilities, TagGroup, TopicCard, TopicDetail, User, UserDirectory, UserProfile, VideoCard,
 } from "./types";
 import type {
   LanConnectResult,
@@ -535,6 +535,13 @@ export const api = {
   hubAccount: () => call<HubAccount>("hub_account"),
   hubLogout: () => call<void>("hub_logout"),
   hubDownloadUrls: (slugs: string[]) => call<HubDownloadUrls>("hub_download_urls", { slugs }),
+  hubUploadSource: (payload: {
+    packageInput: string;
+    manageToken?: string;
+    isAdult?: boolean;
+    authorNote?: string;
+    allowReplaceSignature?: boolean;
+  }) => call<HubUploadResult>("hub_upload_source", { payload }),
   sourceSessions: (): Promise<Record<string, SourceSessionSummary>> =>
     invoke<Record<string, SourceSessionSummary>>("source_sessions").catch(() => ({})),
   sourceVideoDetail: (sourceId: string, id: number): Promise<Detail> =>

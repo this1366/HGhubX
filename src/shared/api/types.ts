@@ -424,3 +424,11 @@ export type HubDownloadUrls = {
   items?: { slug: string; url: string }[];
   url?: string;
 };
+
+export type HubUploadResult = {
+  status?: string;
+  action?: string;
+  slug?: string;
+  version?: string;
+  groupName?: string;
+};

@@ -8,8 +8,9 @@ import { useToast } from "../../shared/model/store";
 import { PULL_REFRESHING_HEIGHT, usePullToRefresh } from "../account/usePullToRefresh";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
-import { IRefresh } from "../../shared/ui/icons";
+import { IRefresh, IUpload } from "../../shared/ui/icons";
 import { DialogHeader, Modal, Sheet } from "../../shared/ui/ui";
+import HubUploadModal from "./HubUploadModal";
 
 type HubFilter = "all" | "updatable" | "installed" | "unlocked" | "locked";
 type HubItemStatus = "updatable" | "installed" | "unlocked" | "locked";
@@ -51,6 +52,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [account, setAccount] = useState<HubAccount | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
   const [keyInput, setKeyInput] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState("");
@@ -90,7 +92,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
 
   const { pullContentRef, pullIndicatorRef, pullStage } = usePullToRefresh({
     scrollRef,
-    active: open && !selectedSlug && !loginOpen,
+    active: open && !selectedSlug && !loginOpen && !uploadOpen,
     disabled: !isMobile || refreshing,
     refreshing,
     onRefresh: refreshCatalog,
@@ -384,17 +386,31 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
           </Button>
         ) : undefined}
         actions={selected ? undefined : (
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => void refreshCatalog()}
-            disabled={loading || refreshing}
-            aria-label={tr("common.refresh")}
-            title={tr("common.refresh")}
-            className="ios-icon-button ios-dialog-header-close"
-          >
-            <IRefresh size={16} className={refreshing ? "animate-spin" : ""} />
-          </Button>
+          <>
+            {catalog?.site?.uploadsEnabled !== false && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => { if (account?.authed) setUploadOpen(true); else setLoginOpen(true); }}
+                aria-label={tr("hub.upload")}
+                title={tr("hub.upload")}
+                className="ios-icon-button ios-dialog-header-close"
+              >
+                <IUpload size={16} />
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => void refreshCatalog()}
+              disabled={loading || refreshing}
+              aria-label={tr("common.refresh")}
+              title={tr("common.refresh")}
+              className="ios-icon-button ios-dialog-header-close"
+            >
+              <IRefresh size={16} className={refreshing ? "animate-spin" : ""} />
+            </Button>
+          </>
         )}
       />
       <div ref={scrollRef} className="relative flex-1 min-h-0 overflow-y-auto scroll-y">
@@ -649,6 +665,11 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         <Modal open={open} onClose={handleClose} label={tr("hub.title")} width={720}>{content}</Modal>
       )}
       {loginDialog}
+      <HubUploadModal
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        onUploaded={() => void refreshCatalog()}
+      />
     </>
   );
 }

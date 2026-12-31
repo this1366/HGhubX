@@ -24,6 +24,9 @@ const LOGIN_PATH: &str = "/api/authors/login";
 const LOGOUT_PATH: &str = "/api/authors/logout";
 const ME_PATH: &str = "/api/authors/me";
 const DOWNLOAD_URLS_PATH: &str = "/api/download-urls";
+const CHALLENGE_PATH: &str = "/api/challenge?action=upload";
+const SOURCES_PATH: &str = "/api/sources";
+const MAX_UPLOAD_BYTES: usize = 2 * 1024 * 1024;
 const SESSION_FILE: &str = "hub_session.json";
 const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
@@ -394,6 +397,147 @@ pub async fn hub_download_urls(slugs: Vec<String>) -> Result<Value, String> {
         200..=299 => serde_json::from_str(&text)
             .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource")),
         _ => Err(crate::i18n_err::fmt1("error.hubRequestFailed", status)),
+    }
+}
+
+fn base36(mut value: u64) -> String {
+    if value == 0 {
+        return "0".to_string();
+    }
+    const ALPHABET: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    let mut out = Vec::new();
+    while value > 0 {
+        out.push(ALPHABET[(value % 36) as usize] as char);
+        value /= 36;
+    }
+    out.into_iter().rev().collect()
+}
+
+/// 与广场 `pow.worker` 同口径：SHA-256(`${salt}:${nonce.toString(36)}`) 前 difficulty 位为 0。
+fn solve_pow(salt: &str, difficulty: u32) -> Option<String> {
+    if difficulty == 0 || difficulty > 256 {
+        return None;
+    }
+    let full_bytes = (difficulty / 8) as usize;
+    let rem_bits = difficulty % 8;
+    let mask = if rem_bits == 0 { 0 } else { 0xffu8 << (8 - rem_bits) };
+    for nonce in 0..50_000_000u64 {
+        let candidate = format!("{salt}:{}", base36(nonce));
+        let digest = ring::digest::digest(&ring::digest::SHA256, candidate.as_bytes());
+        let bytes = digest.as_ref();
+        if bytes[..full_bytes].iter().all(|&b| b == 0)
+            && (rem_bits == 0 || (bytes[full_bytes] & mask) == 0)
+        {
+            return Some(base36(nonce));
+        }
+    }
+    None
+}
+
+fn hub_error_code(text: &str) -> Option<String> {
+    serde_json::from_str::<Value>(text)
+        .ok()?
+        .get("code")
+        .and_then(Value::as_str)
+        .map(ToOwned::to_owned)
+}
+
+/// 上传单源包：`GET /api/challenge?action=upload` 取得 PoW 挑战，求解后 `POST /api/sources`。
+/// 只透传白名单字段，不记录源包内容或 Cookie；上传包体积上限 2 MiB。
+#[tauri::command]
+pub async fn hub_upload_source(payload: Value) -> Result<Value, String> {
+    let cookie = cookie_header();
+    if cookie.is_empty() {
+        return Err(crate::i18n_err::key("error.hubNotLoggedIn"));
+    }
+    let account = account_document().await?;
+    if account.get("authed").and_then(Value::as_bool) != Some(true) {
+        return Err(crate::i18n_err::key("error.hubNotLoggedIn"));
+    }
+    let package_input = payload
+        .get("packageInput")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if package_input.is_empty() || package_input.len() > MAX_UPLOAD_BYTES {
+        return Err(crate::i18n_err::key("error.hubUploadFailed"));
+    }
+    let (status, _cookies, text) = send_hub(
+        reqwest::Method::GET,
+        CHALLENGE_PATH,
+        None,
+        Some(&cookie),
+        &[],
+    )
+    .await?;
+    if !(200..300).contains(&status) {
+        return Err(crate::i18n_err::fmt1("error.hubRequestFailed", status));
+    }
+    let challenge: Value = serde_json::from_str(&text)
+        .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource"))?;
+    let token = challenge.get("token").and_then(Value::as_str).unwrap_or("").to_string();
+    let salt = challenge.get("salt").and_then(Value::as_str).unwrap_or("").to_string();
+    let difficulty = challenge.get("difficulty").and_then(Value::as_u64).unwrap_or(0) as u32;
+    if token.is_empty() || salt.is_empty() || difficulty == 0 || difficulty > 256 {
+        return Err(crate::i18n_err::key("error.hubUploadFailed"));
+    }
+    let solution = tokio::task::spawn_blocking(move || solve_pow(&salt, difficulty))
+        .await
+        .map_err(|_| crate::i18n_err::key("error.hubUploadFailed"))?
+        .ok_or_else(|| crate::i18n_err::key("error.hubUploadFailed"))?;
+
+    let mut body = serde_json::Map::new();
+    body.insert("packageInput".into(), Value::String(package_input));
+    for field in ["manageToken", "requestId", "groupMode", "groupName", "groupId", "authorNote"] {
+        if let Some(val) = payload.get(field).and_then(Value::as_str) {
+            body.insert(field.into(), Value::String(val.trim().to_string()));
+        }
+    }
+    if let Some(adult) = payload.get("isAdult").and_then(Value::as_bool) {
+        body.insert("isAdult".into(), Value::Bool(adult));
+    }
+    if let Some(topics) = payload.get("topics").and_then(Value::as_array) {
+        let list: Vec<Value> = topics
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .take(8)
+            .map(|s| Value::String(s.to_string()))
+            .collect();
+        if !list.is_empty() {
+            body.insert("topics".into(), Value::Array(list));
+        }
+    }
+    if payload.get("allowReplaceSignature").and_then(Value::as_bool) == Some(true) {
+        body.insert("allowReplaceSignature".into(), Value::Bool(true));
+    }
+    body.insert("powToken".into(), Value::String(token));
+    body.insert("powSolution".into(), Value::String(solution));
+    body.insert("website".into(), Value::String(String::new()));
+
+    let (status, _cookies, text) = send_hub(
+        reqwest::Method::POST,
+        SOURCES_PATH,
+        Some(Value::Object(body)),
+        Some(&cookie),
+        &[],
+    )
+    .await?;
+    match status {
+        200..=299 => serde_json::from_str(&text)
+            .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource")),
+        _ => {
+            let code = hub_error_code(&text).unwrap_or_default();
+            if code == "SIGNATURE_MISMATCH_OWNER_CAN_OVERRIDE" {
+                Err(crate::i18n_err::key("error.hubSignatureOverrideNeeded"))
+            } else if code == "TURNSTILE_REQUIRED" || code == "CAPTCHA_REQUIRED" {
+                Err(crate::i18n_err::key("error.hubUploadCaptchaRequired"))
+            } else {
+                Err(crate::i18n_err::fmt1("error.hubRequestFailed", status))
+            }
+        }
     }
 }
 
