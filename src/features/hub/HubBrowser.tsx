@@ -11,6 +11,7 @@ import { Loader } from "../../shared/ui/ios/effects";
 import { IBell, ICoin, IEyeOff, IFlag, IHeart, IHeartF, IRefresh, IUpload } from "../../shared/ui/icons";
 import { DialogHeader, Modal, Sheet } from "../../shared/ui/ui";
 import { dedupeRules, isItemBlocked, loadBlockRules, saveBlockRules, type BlockRule } from "./blockRules";
+import HubAccountsModal from "./HubAccountsModal";
 import HubBlockModal from "./HubBlockModal";
 import HubFollowModal from "./HubFollowModal";
 import HubInboxModal from "./HubInboxModal";
@@ -75,6 +76,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const [inboxError, setInboxError] = useState("");
   const [inboxReadIds, setInboxReadIds] = useState<Set<string>>(() => new Set());
   const [pointsOpen, setPointsOpen] = useState(false);
+  const [accountsOpen, setAccountsOpen] = useState(false);
   const [keyInput, setKeyInput] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState("");
@@ -119,7 +121,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
 
   const { pullContentRef, pullIndicatorRef, pullStage } = usePullToRefresh({
     scrollRef,
-    active: open && !selectedSlug && !loginOpen && !uploadOpen && !blockOpen && !inboxOpen && !pointsOpen && !requestsOpen && !followOpen && !reimportAsk && !unlockAsk,
+    active: open && !selectedSlug && !loginOpen && !uploadOpen && !blockOpen && !inboxOpen && !pointsOpen && !requestsOpen && !followOpen && !accountsOpen && !reimportAsk && !unlockAsk,
     disabled: !isMobile || refreshing,
     refreshing,
     onRefresh: refreshCatalog,
@@ -237,6 +239,18 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     setInboxReadIds(new Set());
     setInboxOpen(false);
   };
+
+  /** 切换/删除账号后统一刷新账号态：未授权则清空消息与未读。 */
+  const handleAccountSwitched = useCallback((doc: { authed: boolean; author?: { id: string; nickname: string } }) => {
+    setAccount(doc);
+    if (doc.authed) {
+      void loadInbox(true);
+    } else {
+      setInbox({ items: [] });
+      setInboxReadIds(new Set());
+    }
+    setAccountsOpen(false);
+  }, [loadInbox]);
 
   /** 真正执行导入；成功后留在源广场列表页（toast 提示，本地源状态后台刷新）。 */
   const runImport = async (slugs: string[]) => {
@@ -775,6 +789,9 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                     </span>
                   )}
                 </Button>
+                <Button variant="ghost" onClick={() => setAccountsOpen(true)} className="min-h-[32px] text-[12px]">
+                  {tr("hub.accountsTitle")}
+                </Button>
                 <Button variant="ghost" onClick={() => void logout()} className="min-h-[32px] text-[12px]">
                   {tr("hub.logout")}
                 </Button>
@@ -783,9 +800,14 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
           ) : (
             <div className="flex items-center justify-between gap-2">
               <span className="text-[12px] text-mut">{tr("hub.loginRequired")}</span>
-              <Button variant="secondary" onClick={() => setLoginOpen(true)} className="min-h-[32px] text-[12px]">
-                {tr("hub.login")}
-              </Button>
+              <span className="flex items-center gap-1">
+                <Button variant="ghost" onClick={() => setAccountsOpen(true)} className="min-h-[32px] text-[12px]">
+                  {tr("hub.accountsTitle")}
+                </Button>
+                <Button variant="secondary" onClick={() => setLoginOpen(true)} className="min-h-[32px] text-[12px]">
+                  {tr("hub.login")}
+                </Button>
+              </span>
             </div>
           )}
 
@@ -1167,6 +1189,13 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
           setInboxOpen(false);
           if (item.slug) setSelectedSlug(item.slug);
         }}
+      />
+      <HubAccountsModal
+        open={accountsOpen}
+        onClose={() => setAccountsOpen(false)}
+        loggedIn={account?.authed === true}
+        onSwitched={handleAccountSwitched}
+        onLogin={() => { setAccountsOpen(false); setLoginOpen(true); }}
       />
       <HubBlockModal
         open={blockOpen}

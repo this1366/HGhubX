@@ -424,6 +424,13 @@ export type HubUnlockResult = {
   balance?: number;
 };
 
+export type HubSavedAccount = {
+  authorId: string;
+  nickname: string;
+  savedAt?: number;
+  active: boolean;
+};
+
 export type HubRequestSubmission = {
   slug: string;
   name?: string;

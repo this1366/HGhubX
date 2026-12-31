@@ -1,0 +1,169 @@
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../../shared/api/api";
+import type { HubSavedAccount } from "../../shared/api/types";
+import { formatUserError } from "../../shared/api/errorFormat";
+import { tr } from "../../shared/i18n";
+import { useToast } from "../../shared/model/store";
+import { Button } from "../../shared/ui/ios/controls";
+import { DialogHeader, Modal } from "../../shared/ui/ui";
+
+/**
+ * 账号切换：列出本地保存的广场账号会话（Rust 侧 `hub_accounts.json`，仅 Cookie）。
+ * 切换即换会话直接生效，无需重新登录；已失效的会话在切换时自动移除。
+ */
+export default function HubAccountsModal({
+  open,
+  onClose,
+  loggedIn,
+  onSwitched,
+  onLogin,
+}: {
+  open: boolean;
+  onClose: () => void;
+  loggedIn: boolean;
+  /** 切换成功后回调；`account.authed === false` 表示目标账号登录已失效。 */
+  onSwitched: (account: { authed: boolean; author?: { id: string; nickname: string } }) => void;
+  onLogin: () => void;
+}) {
+  const toast = useToast();
+  const [accounts, setAccounts] = useState<HubSavedAccount[] | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [switchingId, setSwitchingId] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState("");
+
+  const reload = useCallback(async () => {
+    setLoadError("");
+    try {
+      const res = await api.hubSavedAccounts();
+      setAccounts(res.accounts ?? []);
+    } catch (err) {
+      setAccounts([]);
+      setLoadError(formatUserError(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    setSwitchError("");
+    setSwitchingId(null);
+    setAccounts(null);
+    void reload();
+  }, [open, reload]);
+
+  const switchTo = async (account: HubSavedAccount) => {
+    if (switchingId || account.active) return;
+    setSwitchingId(account.authorId);
+    setSwitchError("");
+    try {
+      const doc = await api.hubSwitchAccount(account.authorId);
+      if (doc?.authed) {
+        toast(tr("hub.accountSwitched", doc.author?.nickname || account.nickname || account.authorId), "ok");
+      } else {
+        // 登录已失效：Rust 侧已自动移除该保存账号
+        toast(tr("hub.accountsExpired"), "info");
+      }
+      setAccounts((prev) => prev?.map((row) => (row.authorId === account.authorId ? { ...row, active: doc?.authed === true } : row)) ?? prev);
+      onSwitched(doc ?? { authed: false });
+    } catch (err) {
+      setSwitchError(formatUserError(err));
+    } finally {
+      setSwitchingId(null);
+    }
+  };
+
+  const removeAccount = async (account: HubSavedAccount) => {
+    if (switchingId) return;
+    setSwitchingId(account.authorId);
+    setSwitchError("");
+    try {
+      await api.hubRemoveSavedAccount(account.authorId);
+      toast(tr("hub.accountsRemoved", account.nickname || account.authorId), "ok");
+      if (account.active) onSwitched({ authed: false });
+      await reload();
+    } catch (err) {
+      setSwitchError(formatUserError(err));
+    } finally {
+      setSwitchingId(null);
+    }
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} label={tr("hub.accountsTitle")} width={480}>
+      <DialogHeader title={tr("hub.accountsTitle")} onClose={onClose} />
+      <div className="p-4 flex flex-col gap-3 overflow-y-auto scroll-y">
+        {!loggedIn && (
+          <p className="text-[12px] text-mut m-0">{tr("hub.accountsNotLoggedInHint")}</p>
+        )}
+        {accounts === null ? (
+          <p className="text-[12px] text-mut m-0" role="status">{tr("hub.accountsLoading")}</p>
+        ) : loadError ? (
+          <p role="alert" className="text-[12px] text-danger break-words m-0">{loadError}</p>
+        ) : accounts.length === 0 ? (
+          <p className="text-[12px] text-mut m-0">{tr("hub.accountsEmpty")}</p>
+        ) : (
+          <ul className="flex flex-col gap-1.5 list-none p-0 m-0">
+            {accounts.map((account) => (
+              <li
+                key={account.authorId}
+                className="flex items-center gap-2 flex-wrap rounded-lg border border-[var(--ios-edge)] px-3 py-2"
+              >
+                <span className="flex flex-col flex-1 min-w-0">
+                  <span className="text-[13px] font-medium text-on truncate">
+                    {account.nickname || account.authorId}
+                    {account.active && (
+                      <span className="ml-2 text-[11px] font-semibold text-primary">{tr("hub.accountsCurrent")}</span>
+                    )}
+                  </span>
+                  <span className="text-[11px] text-mut truncate">{account.authorId}</span>
+                </span>
+                {account.active ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={switchingId !== null}
+                    onClick={() => void removeAccount(account)}
+                    className="min-h-[28px] text-[11px] px-2 text-danger"
+                  >
+                    {tr("hub.accountsRemove")}
+                  </Button>
+                ) : (
+                  <>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={switchingId !== null}
+                      onClick={() => void switchTo(account)}
+                      className="min-h-[28px] text-[11px] px-2"
+                    >
+                      {switchingId === account.authorId ? tr("hub.accountsSwitching") : tr("hub.accountsSwitch")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={switchingId !== null}
+                      onClick={() => void removeAccount(account)}
+                      className="min-h-[28px] text-[11px] px-2 text-mut"
+                    >
+                      {tr("hub.accountsRemove")}
+                    </Button>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {switchError && <p role="alert" className="text-[12px] text-danger break-words m-0">{switchError}</p>}
+        <div className="flex justify-end gap-2">
+          {!loggedIn && (
+            <Button variant="secondary" onClick={onLogin} className="min-h-[32px] text-[12px]">
+              {tr("hub.login")}
+            </Button>
+          )}
+          <Button variant="secondary" onClick={onClose} className="min-h-[32px] text-[12px]">
+            {tr("common.close")}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}

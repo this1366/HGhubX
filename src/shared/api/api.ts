@@ -1,7 +1,7 @@
 import { invoke, type Channel } from "@tauri-apps/api/core";
 import { tracePlayback } from "../diagnostics/playbackDiagnostics";
 import type {
-  AccountHistoryPage, AccountIdentity, AccountSnapshot, CommentPage, DanmakuAnimeOption, DanmakuEpisodeOption, DanmakuFetchResult, DanmakuMatchResult, DanmakuServerTestResult, Detail, HotSearchVideo, HotTagItem, HubAccount, HubCatalog, HubDownloadUrls, HubInbox, HubPoints, HubPointsRecipient, HubPointsTransferResult, HubRequestItem, HubRequestsList, HubUnlockResult, HubUploadResult, Paged, PlayInfo, Post, PostCategory, RankItem, SourceCategory, SourcePlaybackCapabilities, TagGroup, TopicCard, TopicDetail, User, UserDirectory, UserProfile, VideoCard,
+  AccountHistoryPage, AccountIdentity, AccountSnapshot, CommentPage, DanmakuAnimeOption, DanmakuEpisodeOption, DanmakuFetchResult, DanmakuMatchResult, DanmakuServerTestResult, Detail, HotSearchVideo, HotTagItem, HubAccount, HubCatalog, HubDownloadUrls, HubInbox, HubPoints, HubPointsRecipient, HubPointsTransferResult, HubRequestItem, HubRequestsList, HubSavedAccount, HubUnlockResult, HubUploadResult, Paged, PlayInfo, Post, PostCategory, RankItem, SourceCategory, SourcePlaybackCapabilities, TagGroup, TopicCard, TopicDetail, User, UserDirectory, UserProfile, VideoCard,
 } from "./types";
 import type {
   LanConnectResult,
@@ -560,6 +560,9 @@ export const api = {
   hubPointsTransfer: (toAuthorId: string, amount: number) =>
     call<HubPointsTransferResult>("hub_points_transfer", { toAuthorId, amount }),
   hubLogout: () => call<void>("hub_logout"),
+  hubSavedAccounts: () => call<{ accounts: HubSavedAccount[]; activeAuthorId?: string }>("hub_saved_accounts"),
+  hubSwitchAccount: (authorId: string) => call<HubAccount>("hub_switch_account", { authorId }),
+  hubRemoveSavedAccount: (authorId: string) => call<{ removed: boolean }>("hub_remove_saved_account", { authorId }),
   hubDownloadUrls: (slugs: string[]) => call<HubDownloadUrls>("hub_download_urls", { slugs }),
   hubUploadSource: (payload: {
     packageInput: string;

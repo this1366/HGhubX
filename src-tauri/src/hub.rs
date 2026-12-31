@@ -35,6 +35,9 @@ const CHALLENGE_MANAGE_PATH: &str = "/api/challenge?action=manage";
 const SOURCES_PATH: &str = "/api/sources";
 const MAX_UPLOAD_BYTES: usize = 2 * 1024 * 1024;
 const SESSION_FILE: &str = "hub_session.json";
+/// 已保存账号会话（仅 Cookie，不含登录密钥），与 `hub_session.json` 同目录、同 0600 权限。
+const ACCOUNTS_FILE: &str = "hub_accounts.json";
+const MAX_SAVED_ACCOUNTS: usize = 10;
 const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
 static SESSION_DIR: OnceLock<PathBuf> = OnceLock::new();
@@ -106,6 +109,106 @@ fn cookie_header() -> String {
         .map(|(name, value)| format!("{name}={value}"))
         .collect::<Vec<_>>()
         .join("; ")
+}
+
+/// 已保存的广场账号会话；`active` 记录当前生效的 `authorId`。
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct SavedAccounts {
+    #[serde(default)]
+    active: String,
+    #[serde(default)]
+    accounts: Vec<SavedAccount>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+struct SavedAccount {
+    #[serde(rename = "authorId")]
+    author_id: String,
+    #[serde(default)]
+    nickname: String,
+    #[serde(default)]
+    saved_at: u64,
+    #[serde(default)]
+    cookies: Vec<(String, String)>,
+}
+
+fn accounts_path() -> Option<PathBuf> {
+    SESSION_DIR.get().map(|dir| dir.join(ACCOUNTS_FILE))
+}
+
+fn load_saved_accounts() -> SavedAccounts {
+    let Some(path) = accounts_path() else { return SavedAccounts::default() };
+    let Ok(text) = std::fs::read_to_string(&path) else { return SavedAccounts::default() };
+    serde_json::from_str(&text).unwrap_or_default()
+}
+
+fn save_saved_accounts(doc: &SavedAccounts) -> Result<(), String> {
+    let Some(path) = accounts_path() else {
+        return Err(crate::i18n_err::key("error.hubLoginFailed"));
+    };
+    let text = serde_json::to_string(doc).map_err(|_| crate::i18n_err::key("error.hubLoginFailed"))?;
+    let temp = path.with_extension("json.tmp");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let written = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        let mut file = options.open(&temp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&temp, &path)
+    })();
+    written.map_err(|_| crate::i18n_err::key("error.hubLoginFailed"))
+}
+
+fn now_seconds() -> u64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// 登记一条账号会话并标记为当前账号；不保存登录密钥。
+fn upsert_saved_account(doc: &mut SavedAccounts, author_id: &str, nickname: &str, cookies: &[(String, String)]) {
+    let id = author_id.trim();
+    if id.is_empty() || cookies.is_empty() {
+        return;
+    }
+    let exists = doc.accounts.iter().any(|a| a.author_id == id);
+    if !exists && doc.accounts.len() >= MAX_SAVED_ACCOUNTS {
+        // 优先淘汰最旧的保存会话
+        if let Some(oldest) = doc.accounts.iter().min_by_key(|a| a.saved_at).map(|a| a.author_id.clone()) {
+            doc.accounts.retain(|a| a.author_id != oldest);
+        }
+    }
+    let entry = SavedAccount {
+        author_id: id.to_string(),
+        nickname: nickname.trim().to_string(),
+        saved_at: now_seconds(),
+        cookies: cookies.to_vec(),
+    };
+    if let Some(slot) = doc.accounts.iter_mut().find(|a| a.author_id == id) {
+        *slot = entry;
+    } else {
+        doc.accounts.push(entry);
+    }
+    doc.active = id.to_string();
+}
+
+/// 当前会话失效（401/403）时同步移除对应的保存账号。
+fn forget_active_saved_account() {
+    let mut saved = load_saved_accounts();
+    if saved.active.is_empty() {
+        return;
+    }
+    let active = saved.active.clone();
+    saved.accounts.retain(|a| a.author_id != active);
+    saved.active.clear();
+    let _ = save_saved_accounts(&saved);
 }
 
 fn parse_set_cookies(headers: &reqwest::header::HeaderMap) -> Vec<(String, String)> {
@@ -309,6 +412,7 @@ async fn account_document() -> Result<Value, String> {
     .await?;
     if matches!(status, 401 | 403) {
         clear_cookies();
+        forget_active_saved_account();
         return Ok(serde_json::json!({ "authed": false }));
     }
     if !(200..300).contains(&status) {
@@ -317,8 +421,31 @@ async fn account_document() -> Result<Value, String> {
     if !cookies.is_empty() {
         let _ = save_cookies(&cookies);
     }
-    serde_json::from_str(&text)
-        .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource"))
+    let doc: Value = serde_json::from_str(&text)
+        .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource"))?;
+    // 以 /me 身份为准登记当前会话：覆盖旧版 hub_session.json 的迁移、
+    // Cookie 轮换同步与切换账号后的激活，三者都由这里统一完成。
+    let author_id = doc
+        .get("author")
+        .and_then(|a| a.get("id"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if !author_id.is_empty() {
+        let session = load_cookies();
+        if !session.is_empty() {
+            let nickname = doc
+                .get("author")
+                .and_then(|a| a.get("nickname"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let mut saved = load_saved_accounts();
+            upsert_saved_account(&mut saved, &author_id, nickname, &session);
+            let _ = save_saved_accounts(&saved);
+        }
+    }
+    Ok(doc)
 }
 
 /// 个人消息中心：`GET /api/authors/me/inbox`，返回 `{ authorId, items }`。
@@ -863,14 +990,71 @@ pub async fn hub_account() -> Result<Value, String> {
 }
 
 /// 退出广场登录：尽力调用 `POST /api/authors/logout`，随后清空本地 Cookie。
+/// 服务端会话随登出失效，因此同步移除保存列表中的当前账号；其他保存账号不受影响。
 #[tauri::command]
 pub async fn hub_logout() -> Result<(), String> {
     let cookie = cookie_header();
     if !cookie.is_empty() {
         let _ = send_hub(reqwest::Method::POST, LOGOUT_PATH, None, Some(&cookie), &[]).await;
     }
+    forget_active_saved_account();
     clear_cookies();
     Ok(())
+}
+
+/// 已保存的账号列表（不含 Cookie 内容）；`active` 标记当前生效账号。
+#[tauri::command]
+pub async fn hub_saved_accounts() -> Result<Value, String> {
+    let saved = load_saved_accounts();
+    let accounts: Vec<Value> = saved
+        .accounts
+        .iter()
+        .map(|account| {
+            serde_json::json!({
+                "authorId": account.author_id,
+                "nickname": account.nickname,
+                "savedAt": account.saved_at,
+                "active": account.author_id == saved.active,
+            })
+        })
+        .collect();
+    Ok(serde_json::json!({ "accounts": accounts, "activeAuthorId": saved.active }))
+}
+
+/// 切换到已保存的账号：换上其 Cookie 后立即请求 /me 校验并激活；
+/// 登录已失效时该账号会被自动移除并返回 `{ authed: false }`。
+#[tauri::command]
+pub async fn hub_switch_account(author_id: String) -> Result<Value, String> {
+    let author_id = author_id.trim().to_string();
+    if !is_valid_author_ref(&author_id) {
+        return Err(crate::i18n_err::key("error.hubSavedAccountMissing"));
+    }
+    let saved = load_saved_accounts();
+    let Some(entry) = saved.accounts.iter().find(|a| a.author_id == author_id).cloned() else {
+        return Err(crate::i18n_err::key("error.hubSavedAccountMissing"));
+    };
+    save_cookies(&entry.cookies)?;
+    account_document().await
+}
+
+/// 删除已保存的账号；删除当前生效账号时同时清空本地会话。
+#[tauri::command]
+pub async fn hub_remove_saved_account(author_id: String) -> Result<Value, String> {
+    let author_id = author_id.trim().to_string();
+    if !is_valid_author_ref(&author_id) {
+        return Err(crate::i18n_err::key("error.hubSavedAccountMissing"));
+    }
+    let mut saved = load_saved_accounts();
+    if !saved.accounts.iter().any(|a| a.author_id == author_id) {
+        return Err(crate::i18n_err::key("error.hubSavedAccountMissing"));
+    }
+    saved.accounts.retain(|a| a.author_id != author_id);
+    if saved.active == author_id {
+        saved.active.clear();
+        clear_cookies();
+    }
+    save_saved_accounts(&saved)?;
+    Ok(serde_json::json!({ "removed": true }))
 }
 
 /// 取下载地址：`POST /api/download-urls` `{ account, slugs }`，与网页 `CartModal.ge` 同口径。
