@@ -785,8 +785,8 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const content = (
     <>
       <DialogHeader
-        /* 移动端列表态标题隐藏：窄屏里图标挤成竖排很难看，仅详情态保留返回提示。 */
-        title={selected ? tr("hub.title") : ""}
+        /* 列表态与详情态都不显示标题文字：仅图标行 / 返回+关闭。 */
+        title=""
         onClose={handleClose}
         leading={selected ? (
           <Button
@@ -889,7 +889,8 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
           </div>
         )}
         <div ref={pullContentRef} className="p-4 flex flex-col gap-3">
-          {account?.authed ? (
+          {/* 详情态隐藏账号摘要与登录入口，专注展示源信息；顶栏仅留返回与关闭。 */}
+          {!selected && (account?.authed ? (
             <div className="flex items-center gap-2 justify-between flex-wrap">
               <Button
                 type="button"
@@ -945,7 +946,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 </Button>
               </span>
             </div>
-          )}
+          ))}
 
           {cart.length > 0 && (
             <div className="flex items-center gap-2 justify-between flex-wrap rounded-(--r-sm) px-3 py-2 bg-s3">
@@ -1104,34 +1105,45 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
               <p className="text-[12.5px] text-on m-0">{selected.description}</p>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[12px] text-mut">{tr("hub.author", selected.authorNickname)}</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => toggleFollow(selected.authorId || selected.author, selected.authorNickname)}
-                  className="min-h-[26px] text-[11px] px-2"
-                  aria-pressed={isAuthorFollowed(follows, selected.authorId || selected.author)}
-                >
-                  {isAuthorFollowed(follows, selected.authorId || selected.author) ? (
-                    <>
-                      <IHeartF size={12} className="text-primary" />
-                      {tr("hub.following")}
-                    </>
-                  ) : (
-                    <>
-                      <IHeart size={12} />
-                      {tr("hub.follow")}
-                    </>
-                  )}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => blockItem("author", selected.authorId || selected.authorNickname, selected.authorNickname)}
-                  className="min-h-[26px] text-[11px] px-2 text-mut"
-                >
-                  <IEyeOff size={12} />
-                  {tr("hub.blockAuthor")}
-                </Button>
+                <span className="flex items-center gap-1.5 flex-wrap">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => toggleFollow(selected.authorId || selected.author, selected.authorNickname)}
+                    aria-pressed={isAuthorFollowed(follows, selected.authorId || selected.author)}
+                    className="min-h-[28px] text-[11px] px-2.5 whitespace-nowrap"
+                  >
+                    {isAuthorFollowed(follows, selected.authorId || selected.author) ? (
+                      <>
+                        <IHeartF size={12} className="text-primary" />
+                        {tr("hub.following")}
+                      </>
+                    ) : (
+                      <>
+                        <IHeart size={12} />
+                        {tr("hub.follow")}
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => blockItem("author", selected.authorId || selected.authorNickname, selected.authorNickname)}
+                    className="min-h-[28px] text-[11px] px-2.5 whitespace-nowrap text-mut"
+                  >
+                    <IEyeOff size={12} />
+                    {tr("hub.blockAuthor")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => blockItem("name", selected.name, selected.name)}
+                    className="min-h-[28px] text-[11px] px-2.5 whitespace-nowrap text-mut"
+                  >
+                    <IEyeOff size={12} />
+                    {tr("hub.blockName")}
+                  </Button>
+                </span>
               </div>
 
               <div className="flex gap-2 flex-wrap">
@@ -1162,15 +1174,6 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                   onClick={() => toggleCart(selected.slug)}
                 >
                   {cart.includes(selected.slug) ? tr("hub.removeFromCart") : tr("hub.addToCart")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => blockItem("name", selected.name, selected.name)}
-                  className="text-[12px] text-mut"
-                >
-                  <IEyeOff size={13} />
-                  {tr("hub.blockName")}
                 </Button>
               </div>
 
