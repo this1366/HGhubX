@@ -8,13 +8,14 @@ import { useToast } from "../../shared/model/store";
 import { PULL_REFRESHING_HEIGHT, usePullToRefresh } from "../account/usePullToRefresh";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
-import { IBell, ICoin, IEyeOff, IRefresh, IUpload } from "../../shared/ui/icons";
+import { IBell, ICoin, IEyeOff, IFlag, IRefresh, IUpload } from "../../shared/ui/icons";
 import { DialogHeader, Modal, Sheet } from "../../shared/ui/ui";
 import { dedupeRules, isItemBlocked, loadBlockRules, saveBlockRules, type BlockRule } from "./blockRules";
 import HubBlockModal from "./HubBlockModal";
 import HubInboxModal from "./HubInboxModal";
-import { loadReadIds, messageKey, saveReadIds } from "./inboxRead";
 import HubPointsModal from "./HubPointsModal";
+import HubRequestsModal from "./HubRequestsModal";
+import { loadReadIds, messageKey, saveReadIds } from "./inboxRead";
 import HubUploadModal from "./HubUploadModal";
 
 type HubFilter = "all" | "updatable" | "installed" | "unlocked" | "locked";
@@ -61,6 +62,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const [blockOpen, setBlockOpen] = useState(false);
   const [blockRules, setBlockRules] = useState<BlockRule[]>(() => loadBlockRules());
   const [inboxOpen, setInboxOpen] = useState(false);
+  const [requestsOpen, setRequestsOpen] = useState(false);
   const [inbox, setInbox] = useState<HubInbox>({ items: [] });
   const [inboxLoading, setInboxLoading] = useState(false);
   const [inboxError, setInboxError] = useState("");
@@ -110,7 +112,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
 
   const { pullContentRef, pullIndicatorRef, pullStage } = usePullToRefresh({
     scrollRef,
-    active: open && !selectedSlug && !loginOpen && !uploadOpen && !blockOpen && !inboxOpen && !pointsOpen && !reimportAsk && !unlockAsk,
+    active: open && !selectedSlug && !loginOpen && !uploadOpen && !blockOpen && !inboxOpen && !pointsOpen && !requestsOpen && !reimportAsk && !unlockAsk,
     disabled: !isMobile || refreshing,
     refreshing,
     onRefresh: refreshCatalog,
@@ -590,6 +592,16 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 <IUpload size={16} />
               </Button>
             )}
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setRequestsOpen(true)}
+              aria-label={tr("hub.requests")}
+              title={tr("hub.requests")}
+              className="ios-icon-button ios-dialog-header-close"
+            >
+              <IFlag size={16} />
+            </Button>
             <Button
               type="button"
               variant="ghost"
@@ -1073,6 +1085,19 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         loggedIn={account?.authed === true}
         onBalanceChanged={() => { void api.hubAccount().then(setAccount).catch(() => {}); }}
         onViewUnlocked={() => { setFilter("unlocked"); setSelectedSlug(null); }}
+      />
+      <HubRequestsModal
+        open={requestsOpen}
+        onClose={() => setRequestsOpen(false)}
+        loggedIn={account?.authed === true}
+        authorId={account?.author?.id ?? ""}
+        onLogin={() => { setRequestsOpen(false); setLoginOpen(true); }}
+        onBalanceChanged={() => { void api.hubAccount().then(setAccount).catch(() => {}); }}
+        onImportSlug={(slug) => {
+          setRequestsOpen(false);
+          setSelectedSlug(null);
+          requestImport(slug);
+        }}
       />
     </>
   );

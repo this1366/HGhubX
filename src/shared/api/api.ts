@@ -1,7 +1,7 @@
 import { invoke, type Channel } from "@tauri-apps/api/core";
 import { tracePlayback } from "../diagnostics/playbackDiagnostics";
 import type {
-  AccountHistoryPage, AccountIdentity, AccountSnapshot, CommentPage, DanmakuAnimeOption, DanmakuEpisodeOption, DanmakuFetchResult, DanmakuMatchResult, DanmakuServerTestResult, Detail, HotSearchVideo, HotTagItem, HubAccount, HubCatalog, HubDownloadUrls, HubInbox, HubPoints, HubPointsRecipient, HubPointsTransferResult, HubUnlockResult, HubUploadResult, Paged, PlayInfo, Post, PostCategory, RankItem, SourceCategory, SourcePlaybackCapabilities, TagGroup, TopicCard, TopicDetail, User, UserDirectory, UserProfile, VideoCard,
+  AccountHistoryPage, AccountIdentity, AccountSnapshot, CommentPage, DanmakuAnimeOption, DanmakuEpisodeOption, DanmakuFetchResult, DanmakuMatchResult, DanmakuServerTestResult, Detail, HotSearchVideo, HotTagItem, HubAccount, HubCatalog, HubDownloadUrls, HubInbox, HubPoints, HubPointsRecipient, HubPointsTransferResult, HubRequestItem, HubRequestsList, HubUnlockResult, HubUploadResult, Paged, PlayInfo, Post, PostCategory, RankItem, SourceCategory, SourcePlaybackCapabilities, TagGroup, TopicCard, TopicDetail, User, UserDirectory, UserProfile, VideoCard,
 } from "./types";
 import type {
   LanConnectResult,
@@ -536,6 +536,24 @@ export const api = {
   hubInbox: () => call<HubInbox>("hub_inbox"),
   hubUnlock: (slugs: string[], expectedCost: number) =>
     call<HubUnlockResult>("hub_unlock_source", { slugs, expectedCost }),
+  hubRequests: (params?: { status?: string; sort?: string; page?: number; q?: string }) =>
+    call<HubRequestsList>("hub_requests", {
+      status: params?.status ?? null,
+      sort: params?.sort ?? null,
+      page: params?.page ?? null,
+      q: params?.q ?? null,
+    }),
+  hubRequestCreate: (title: string, siteUrl: string | null, note: string | null, bounty: number) =>
+    call<HubRequestItem>("hub_request_create", { title, siteUrl, note, bounty }),
+  hubRequestUpvote: (id: string, active: boolean) =>
+    call<{ upvoteCount?: number }>("hub_request_upvote", { id, active }),
+  hubRequestBounty: (id: string, amount: number) =>
+    call<HubRequestItem>("hub_request_bounty", { id, amount }),
+  hubRequestSubmit: (id: string, slug: string, note: string | null) =>
+    call<HubRequestItem>("hub_request_submit", { id, slug, note }),
+  hubRequestResolve: (id: string, action: "resolve" | "reopen", slug: string | null) =>
+    call<{ bountyPaid?: number; bountyRefunded?: number; bountyRecipientNickname?: string }>(
+      "hub_request_resolve", { id, action, slug }),
   hubPoints: (limit = 25, offset = 0) => call<HubPoints>("hub_points", { limit, offset }),
   hubPointsRecipient: (q: string) => call<HubPointsRecipient>("hub_points_recipient", { q }),
   hubPointsTransfer: (toAuthorId: string, amount: number) =>

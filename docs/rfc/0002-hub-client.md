@@ -14,6 +14,7 @@
 - **消息中心**：登录态账号行显示铃铛与未读数，点开按互动 / 收藏更新 / 关注动态 / 求源 / 协作 / 系统分类浏览 `GET /api/authors/me/inbox`；已读状态按 `authorId` 存本地 `localStorage`（`hghubx_hub_inbox_read_v1`，每账号最多 500 条），不向服务端写已读，切换账号不串状态。
 - **积分与转账**：登录态账号行显示积分图标与余额，点开查看余额、签到/趣味点数/已解锁摘要、规则说明、最近流水与转账表单；转账前先核对收款人（支持作者 ID / @TG 用户名 / 数字 ID），按服务端 `transferFeePercent` 与 `transferMinCheckinDays` 做前端校验，提交走 `POST /api/points/transfer`，成功后刷新余额与账号态。不缓存余额、不保存收款账号或转账记录。
 - **解锁与导入前置检查**：详情页主按钮对未锁定源保持「导入/更新」，未解锁源显示「消耗 N 积分解锁」（N 取 `site.points.unlockCost`），点击弹确认（成本、余额、不足提示，网页同口径），确认后 `POST /api/points/unlock` 并自动继续导入。单源导入若目录版本与本地已装一致，弹「已安装相同版本」确认（可选不导入）；批量导入自动跳过与本地一致的源并提示跳过数量，未解锁的源合并为一次解锁确认后再导入。导入成功后停留在源广场列表页，本地源状态后台刷新。
+- **求源**：源广场标题栏旗帜图标进入求源广场，匿名可浏览 / 搜索 / 筛选（全部 / 求源中 / 悬赏中 / 已解决，排序同网页）/ 分页（每页 20）；登录后可发布求源（PoW `action=manage`，标题 2–40 字、悬赏 0–100,000 发布即托管、每 24 小时 1 条）、同求、加赏、指路已有源（提交候选 slug）；发起人可采纳候选（`resolve` + slug，结算返回 `bountyPaid`/`bountyRefunded`）或重开（`reopen`）；已解决的求源可直接一键导入其 `resolvedSlug`（走解锁/导入前置检查流程）。
 - **凭据**：广场登录凭据（密钥/会话 Cookie）视为秘密：单独存储且权限 `0600`、`Debug` 与日志一律脱敏（不变量 10）、不进入源包体、不进入 `hghubx-src://` 分享与局域网同步，作用域绑定账号与代次（不变量 3）。
 - **未知不是空**（不变量 1）：目录请求失败、未登录、认证失效必须分别显示为错误 / 未登录 / 需重新认证，不得显示为「已是最新」或「没有可用源」。
 
@@ -28,6 +29,12 @@
 | `/api/points/recipient` | GET | Cookie | `?q=<urlencoded>`（作者 ID / @TG 用户名 / 数字 ID） | `{ authorId, nickname, bound }`；`400`/`404`/`422` 映射为收款账号无效 |
 | `/api/points/transfer` | POST | Cookie | `{ toAuthorId, amount }`（`amount` 为正整数） | `{ recipientNickname, amount, fee, netAmount, balance }`；`402` 余额不足、`400`/`404`/`409`/`422` 不满足转账条件、`401`/`403` 登录失效 |
 | `/api/points/unlock` | POST | Cookie | `{ slugs, expectedCost }`（`expectedCost` = 条目数 × `site.points.unlockCost`，与网页 `UnlockConfirmModal` 同口径） | `{ unlockedSlugs, balance }`；`402` 余额不足、`400`/`409`/`422` 请求被拒（如成本校验不符）、`401`/`403` 登录失效 |
+| `/api/requests` | GET | 匿名可读（可带 Cookie） | `?status=all\|open\|bounty\|resolved&sort=hot\|bounty\|latest&page=N&limit=20&q=...` | `{ items, counts, page, totalPages, filteredTotal }`；条目含 `id/title/status/authorId/authorNickname/createdAt/siteUrl/note/upvoteCount/bountyPoints/bountyStatus/bountyContributors/resolvedSource/submissions` |
+| `/api/requests` | POST | Cookie + PoW（`GET /api/challenge?action=manage` → body `powToken`/`powSolution`） | `{ title(2–40字), siteUrl?, note?(≤300), bounty(0–100,000), website:""（蜜罐固定空） }` | 创建的求源条目；每位作者每 24 小时 1 条，超限 `429`；`402` 余额不足 |
+| `/api/requests/{id}/upvote` | POST | Cookie + `X-Plaza-Vote-Author: <authorId>` | `{ active: boolean }` | `{ upvoteCount }` |
+| `/api/requests/{id}/bounty` | POST | Cookie | `{ amount: 1–100,000 }` | 更新后的求源条目；`402` 余额不足 |
+| `/api/requests/{id}/submissions` | POST | Cookie | `{ slug, note? }` | 更新后的求源条目（候选源） |
+| `/api/requests/{id}/resolve` | POST | Cookie（发起人/管理员） | `{ action: "resolve"\|"reopen", slug? }`（resolve 需带候选 `slug`） | `{ bountyPaid, bountyRefunded, bountyRecipientNickname }`；采纳结算 100% 发放给源主作者，采纳本人作品则原路退还 |
 | `/api/authors/me/library` | GET | Cookie | 带账号标识（字段名待核实）；账号变化时返回 `409`、`{code:"LIBRARY_ACCOUNT_CHANGED"}` | 待核实 |
 | `/api/challenge?action=upload` | GET | Cookie | 无 | `{ token, salt, difficulty }`；PoW 为 SHA-256(`${salt}:${nonce.toString(36)}`) 前 `difficulty` 位为 0 |
 | `/api/sources` | POST | Cookie + PoW | `{ packageInput, manageToken?, authorNote?, isAdult?, allowReplaceSignature?, powToken, powSolution, website }`；单源包 ≤ 2 MiB | `{ status, action, slug, version, item, ... }`；`SIGNATURE_MISMATCH_OWNER_CAN_OVERRIDE` 可开启替换自签名重试，`TURNSTILE_REQUIRED`/`CAPTCHA_REQUIRED` 需网页人机验证 |

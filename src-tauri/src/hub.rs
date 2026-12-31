@@ -29,7 +29,9 @@ const POINTS_RECIPIENT_PATH: &str = "/api/points/recipient";
 const POINTS_TRANSFER_PATH: &str = "/api/points/transfer";
 const DOWNLOAD_URLS_PATH: &str = "/api/download-urls";
 const UNLOCK_PATH: &str = "/api/points/unlock";
-const CHALLENGE_PATH: &str = "/api/challenge?action=upload";
+const REQUESTS_PATH: &str = "/api/requests";
+const CHALLENGE_UPLOAD_PATH: &str = "/api/challenge?action=upload";
+const CHALLENGE_MANAGE_PATH: &str = "/api/challenge?action=manage";
 const SOURCES_PATH: &str = "/api/sources";
 const MAX_UPLOAD_BYTES: usize = 2 * 1024 * 1024;
 const SESSION_FILE: &str = "hub_session.json";
@@ -462,6 +464,326 @@ pub async fn hub_points_transfer(to_author_id: String, amount: u64) -> Result<Va
     }
 }
 
+fn valid_request_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+/// 取 PoW 挑战并在阻塞线程求解，返回 `(powToken, powSolution)`。
+async fn solve_challenge(
+    cookie: &str,
+    path: &str,
+    fallback_error: &str,
+) -> Result<(String, String), String> {
+    let (status, _cookies, text) = send_hub(reqwest::Method::GET, path, None, Some(cookie), &[]).await?;
+    if !(200..300).contains(&status) {
+        return Err(crate::i18n_err::fmt1("error.hubRequestFailed", status));
+    }
+    let challenge: Value = serde_json::from_str(&text)
+        .map_err(|_| crate::i18n_err::key(fallback_error))?;
+    let token = challenge.get("token").and_then(Value::as_str).unwrap_or("").to_string();
+    let salt = challenge.get("salt").and_then(Value::as_str).unwrap_or("").to_string();
+    let difficulty = challenge.get("difficulty").and_then(Value::as_u64).unwrap_or(0) as u32;
+    if token.is_empty() || salt.is_empty() || difficulty == 0 || difficulty > 256 {
+        return Err(crate::i18n_err::key(fallback_error));
+    }
+    let solution = tokio::task::spawn_blocking(move || solve_pow(&salt, difficulty))
+        .await
+        .map_err(|_| crate::i18n_err::key(fallback_error))?
+        .ok_or_else(|| crate::i18n_err::key(fallback_error))?;
+    Ok((token, solution))
+}
+
+/// 求源列表：`GET /api/requests`（匿名可读），支持 status/sort/page/q，每页 20 条。
+#[tauri::command]
+pub async fn hub_requests(
+    status: Option<String>,
+    sort: Option<String>,
+    page: Option<u32>,
+    q: Option<String>,
+) -> Result<Value, String> {
+    let mut params: Vec<(&str, String)> = Vec::new();
+    let status = status.unwrap_or_default();
+    if !status.is_empty() && status != "all" && status.len() <= 24 {
+        params.push(("status", status));
+    }
+    let sort = sort.unwrap_or_default();
+    if !sort.is_empty() && sort != "hot" && sort.len() <= 24 {
+        params.push(("sort", sort));
+    }
+    let page = page.unwrap_or(1).clamp(1, 1000);
+    if page > 1 {
+        params.push(("page", page.to_string()));
+    }
+    params.push(("limit", "20".to_string()));
+    if let Some(q) = q {
+        let q = q.trim().to_string();
+        if !q.is_empty() && q.len() <= 80 {
+            params.push(("q", q));
+        }
+    }
+    let query = params
+        .iter()
+        .map(|(k, v)| format!("{k}={}", encode_query_value(v)))
+        .collect::<Vec<_>>()
+        .join("&");
+    let path = if query.is_empty() { REQUESTS_PATH.to_string() } else { format!("{REQUESTS_PATH}?{query}") };
+    let cookie = cookie_header();
+    let (code, _cookies, text) = send_hub(
+        reqwest::Method::GET,
+        &path,
+        None,
+        if cookie.is_empty() { None } else { Some(&cookie) },
+        &[],
+    )
+    .await?;
+    if !(200..300).contains(&code) {
+        return Err(crate::i18n_err::fmt1("error.hubRequestFailed", code));
+    }
+    serde_json::from_str(&text)
+        .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource"))
+}
+
+/// 发布求源：`GET /api/challenge?action=manage` 取 PoW 后 `POST /api/requests`。
+/// 规则与网页一致：标题 2–40 字、站点链接 http/https ≤200、备注 ≤300 字、
+/// 悬赏 0–100,000 积分（发布即托管）；每位作者每 24 小时 1 条，超限返回 429。
+#[tauri::command]
+pub async fn hub_request_create(
+    title: String,
+    site_url: Option<String>,
+    note: Option<String>,
+    bounty: u64,
+) -> Result<Value, String> {
+    let title = title.trim().to_string();
+    let title_chars = title.chars().count();
+    if title_chars < 2 || title_chars > 40 || bounty > 100_000 {
+        return Err(crate::i18n_err::key("error.hubRequestActionFailed"));
+    }
+    let site_url = site_url.map(|s| s.trim().to_string()).unwrap_or_default();
+    if (!site_url.is_empty()
+        && (!site_url.starts_with("http://") && !site_url.starts_with("https://") || site_url.len() > 200))
+        || note.as_deref().map(|n| n.trim().chars().count() > 300).unwrap_or(false)
+    {
+        return Err(crate::i18n_err::key("error.hubRequestActionFailed"));
+    }
+    let cookie = cookie_header();
+    if cookie.is_empty() {
+        return Err(crate::i18n_err::key("error.hubNotLoggedIn"));
+    }
+    let (token, solution) = solve_challenge(&cookie, CHALLENGE_MANAGE_PATH, "error.hubRequestActionFailed").await?;
+    let mut body = serde_json::json!({
+        "title": title,
+        "bounty": bounty,
+        "website": "",
+        "powToken": token,
+        "powSolution": solution,
+    });
+    let obj = body.as_object_mut().expect("json! object");
+    if !site_url.is_empty() {
+        obj.insert("siteUrl".into(), Value::String(site_url));
+    }
+    if let Some(note) = note {
+        let note = note.trim().to_string();
+        if !note.is_empty() {
+            obj.insert("note".into(), Value::String(note));
+        }
+    }
+    let (code, _cookies, text) = send_hub(
+        reqwest::Method::POST,
+        REQUESTS_PATH,
+        Some(body),
+        Some(&cookie),
+        &[
+            ("Origin", HUB_ORIGIN),
+            ("Referer", "https://hub.zxsos.codes/"),
+        ],
+    )
+    .await?;
+    match code {
+        401 | 403 => {
+            clear_cookies();
+            Err(crate::i18n_err::key("error.hubNotLoggedIn"))
+        }
+        402 => Err(crate::i18n_err::key("error.hubInsufficientPoints")),
+        429 => Err(crate::i18n_err::key("error.hubRequestRateLimited")),
+        400 | 409 | 422 => Err(crate::i18n_err::key("error.hubRequestActionFailed")),
+        200..=299 => serde_json::from_str(&text)
+            .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource")),
+        _ => Err(crate::i18n_err::fmt1("error.hubRequestFailed", code)),
+    }
+}
+
+/// 求源同求 / 取消同求：`POST /api/requests/{id}/upvote` `{ active }`，
+/// 带 `X-Plaza-Vote-Author: <authorId>`（与网页 `H(e)` 同口径）。
+#[tauri::command]
+pub async fn hub_request_upvote(id: String, active: bool) -> Result<Value, String> {
+    let id = id.trim().to_string();
+    if !valid_request_id(&id) {
+        return Err(crate::i18n_err::key("error.hubRequestActionFailed"));
+    }
+    let cookie = cookie_header();
+    if cookie.is_empty() {
+        return Err(crate::i18n_err::key("error.hubNotLoggedIn"));
+    }
+    let account = account_document().await?;
+    if account.get("authed").and_then(Value::as_bool) != Some(true) {
+        return Err(crate::i18n_err::key("error.hubNotLoggedIn"));
+    }
+    let author_id = account
+        .get("author")
+        .and_then(|a| a.get("id"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if author_id.is_empty() {
+        return Err(crate::i18n_err::key("error.hubNotLoggedIn"));
+    }
+    let path = format!("{REQUESTS_PATH}/{}", encode_query_value(&id));
+    let (code, _cookies, text) = send_hub(
+        reqwest::Method::POST,
+        &format!("{path}/upvote"),
+        Some(serde_json::json!({ "active": active })),
+        Some(&cookie),
+        &[("X-Plaza-Vote-Author", author_id.as_str())],
+    )
+    .await?;
+    match code {
+        401 | 403 => {
+            clear_cookies();
+            Err(crate::i18n_err::key("error.hubNotLoggedIn"))
+        }
+        400 | 404 | 409 | 422 => Err(crate::i18n_err::key("error.hubRequestActionFailed")),
+        200..=299 => serde_json::from_str(&text)
+            .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource")),
+        _ => Err(crate::i18n_err::fmt1("error.hubRequestFailed", code)),
+    }
+}
+
+/// 求源加赏：`POST /api/requests/{id}/bounty` `{ amount }`（1–100,000，从余额托管扣除）。
+#[tauri::command]
+pub async fn hub_request_bounty(id: String, amount: u64) -> Result<Value, String> {
+    let id = id.trim().to_string();
+    if !valid_request_id(&id) || !(1..=100_000).contains(&amount) {
+        return Err(crate::i18n_err::key("error.hubRequestActionFailed"));
+    }
+    let cookie = cookie_header();
+    if cookie.is_empty() {
+        return Err(crate::i18n_err::key("error.hubNotLoggedIn"));
+    }
+    let path = format!("{REQUESTS_PATH}/{}", encode_query_value(&id));
+    let (code, _cookies, text) = send_hub(
+        reqwest::Method::POST,
+        &format!("{path}/bounty"),
+        Some(serde_json::json!({ "amount": amount })),
+        Some(&cookie),
+        &[],
+    )
+    .await?;
+    match code {
+        401 | 403 => {
+            clear_cookies();
+            Err(crate::i18n_err::key("error.hubNotLoggedIn"))
+        }
+        402 => Err(crate::i18n_err::key("error.hubInsufficientPoints")),
+        400 | 404 | 409 | 422 => Err(crate::i18n_err::key("error.hubRequestActionFailed")),
+        200..=299 => serde_json::from_str(&text)
+            .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource")),
+        _ => Err(crate::i18n_err::fmt1("error.hubRequestFailed", code)),
+    }
+}
+
+/// 为求源指路已有源：`POST /api/requests/{id}/submissions` `{ slug, note? }`。
+#[tauri::command]
+pub async fn hub_request_submit(id: String, slug: String, note: Option<String>) -> Result<Value, String> {
+    let id = id.trim().to_string();
+    let slug = slug.trim().to_string();
+    let slug_ok = !slug.is_empty()
+        && slug.len() <= 200
+        && slug.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+    if !valid_request_id(&id) || !slug_ok
+        || note.as_deref().map(|n| n.trim().chars().count() > 300).unwrap_or(false)
+    {
+        return Err(crate::i18n_err::key("error.hubRequestActionFailed"));
+    }
+    let cookie = cookie_header();
+    if cookie.is_empty() {
+        return Err(crate::i18n_err::key("error.hubNotLoggedIn"));
+    }
+    let mut body = serde_json::json!({ "slug": slug });
+    if let Some(note) = note {
+        let note = note.trim().to_string();
+        if !note.is_empty() {
+            body["note"] = Value::String(note);
+        }
+    }
+    let path = format!("{REQUESTS_PATH}/{}", encode_query_value(&id));
+    let (code, _cookies, text) = send_hub(
+        reqwest::Method::POST,
+        &format!("{path}/submissions"),
+        Some(body),
+        Some(&cookie),
+        &[],
+    )
+    .await?;
+    match code {
+        401 | 403 => {
+            clear_cookies();
+            Err(crate::i18n_err::key("error.hubNotLoggedIn"))
+        }
+        400 | 404 | 409 | 422 => Err(crate::i18n_err::key("error.hubRequestActionFailed")),
+        200..=299 => serde_json::from_str(&text)
+            .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource")),
+        _ => Err(crate::i18n_err::fmt1("error.hubRequestFailed", code)),
+    }
+}
+
+/// 发起人关闭 / 重开求源：`POST /api/requests/{id}/resolve` `{ action, slug? }`。
+/// 关闭时托管悬赏自动原路退还；采纳候选（action=resolve 带 slug）时 100% 发放给源主作者。
+#[tauri::command]
+pub async fn hub_request_resolve(id: String, action: String, slug: Option<String>) -> Result<Value, String> {
+    let id = id.trim().to_string();
+    let action = action.trim().to_string();
+    if !valid_request_id(&id) || !matches!(action.as_str(), "resolve" | "reopen") {
+        return Err(crate::i18n_err::key("error.hubRequestActionFailed"));
+    }
+    let cookie = cookie_header();
+    if cookie.is_empty() {
+        return Err(crate::i18n_err::key("error.hubNotLoggedIn"));
+    }
+    let mut body = serde_json::json!({ "action": action });
+    if action == "resolve" {
+        let slug = slug.map(|s| s.trim().to_string()).unwrap_or_default();
+        let slug_ok = !slug.is_empty()
+            && slug.len() <= 200
+            && slug.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+        if !slug_ok {
+            return Err(crate::i18n_err::key("error.hubRequestActionFailed"));
+        }
+        body["slug"] = Value::String(slug);
+    }
+    let path = format!("{REQUESTS_PATH}/{}", encode_query_value(&id));
+    let (code, _cookies, text) = send_hub(
+        reqwest::Method::POST,
+        &format!("{path}/resolve"),
+        Some(body),
+        Some(&cookie),
+        &[],
+    )
+    .await?;
+    match code {
+        401 | 403 => {
+            clear_cookies();
+            Err(crate::i18n_err::key("error.hubNotLoggedIn"))
+        }
+        402 => Err(crate::i18n_err::key("error.hubInsufficientPoints")),
+        400 | 404 | 409 | 422 => Err(crate::i18n_err::key("error.hubRequestActionFailed")),
+        200..=299 => serde_json::from_str(&text)
+            .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource")),
+        _ => Err(crate::i18n_err::fmt1("error.hubRequestFailed", code)),
+    }
+}
+
 /// 消耗积分解锁源：`POST /api/points/unlock` `{ slugs, expectedCost }`，
 /// 与网页 `UnlockConfirmModal` 同口径（expectedCost 由前端按 `site.points.unlockCost` 计算）。
 /// 成功返回 `{ unlockedSlugs, balance }`；402 映射为余额不足。
@@ -662,7 +984,7 @@ pub async fn hub_upload_source(payload: Value) -> Result<Value, String> {
     }
     let (status, _cookies, text) = send_hub(
         reqwest::Method::GET,
-        CHALLENGE_PATH,
+        CHALLENGE_UPLOAD_PATH,
         None,
         Some(&cookie),
         &[],

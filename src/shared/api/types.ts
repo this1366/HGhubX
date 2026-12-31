@@ -424,6 +424,43 @@ export type HubUnlockResult = {
   balance?: number;
 };
 
+export type HubRequestSubmission = {
+  slug: string;
+  name?: string;
+  version?: string;
+  networkMode?: string;
+  submittedByNickname?: string;
+  authorNickname?: string;
+  note?: string;
+};
+
+export type HubRequestItem = {
+  id: string;
+  title: string;
+  status: "open" | "resolved" | string;
+  authorId?: string;
+  authorNickname?: string;
+  createdAt?: number;
+  siteUrl?: string;
+  note?: string;
+  upvoteCount?: number;
+  bountyPoints?: number;
+  bountyStatus?: "none" | "locked" | "paid" | "refunded" | string;
+  bountyContributors?: { nickname: string; amount: number }[];
+  bountyRecipientNickname?: string;
+  resolvedSlug?: string;
+  resolvedSource?: { slug?: string; name?: string; version?: string; authorNickname?: string; deleted?: boolean };
+  submissions?: HubRequestSubmission[];
+};
+
+export type HubRequestsList = {
+  items: HubRequestItem[];
+  counts?: { all?: number; open?: number; bounty?: number; resolved?: number };
+  page?: number;
+  totalPages?: number;
+  filteredTotal?: number;
+};
+
 export type HubInboxMessage = {
   id?: string | number;
   kind: string;
