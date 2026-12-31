@@ -879,15 +879,16 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
           </div>
         )}
         <div ref={pullContentRef} className="p-4 flex flex-col gap-3">
-          {/* 详情态隐藏账号摘要与登录入口，专注展示源信息；顶栏仅留返回与关闭。 */}
+          {/* 详情态隐藏账号摘要与登录入口，专注展示源信息；顶栏仅留关闭。
+              名字即账号入口：登录后显示昵称、未登录显示「账号」，点击打开账号页。 */}
           {!selected && (account?.authed ? (
             <div className="flex items-center gap-2 justify-between flex-wrap">
               <Button
                 type="button"
                 variant="ghost"
-                onClick={() => { setFilter("unlocked"); setSelectedSlug(null); }}
-                title={tr("hub.filterUnlocked", counts.unlocked)}
-                className="min-h-[28px] text-[12px] text-mut px-2"
+                onClick={() => setAccountsOpen(true)}
+                title={tr("hub.accountsTitle")}
+                className="min-h-[28px] text-[12px] text-mut px-2 whitespace-nowrap"
               >
                 {tr("hub.accountSummary", account.author?.nickname ?? "", account.unlockedSlugs?.length ?? 0)}
                 {hiddenUnlocked > 0 ? ` · ${tr("hub.accountHiddenUnlocked", hiddenUnlocked)}` : ""}
@@ -919,22 +920,18 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                     </span>
                   )}
                 </Button>
-                <Button variant="ghost" onClick={() => setAccountsOpen(true)} className="min-h-[32px] text-[12px]">
-                  {tr("hub.accountsTitle")}
-                </Button>
               </span>
             </div>
           ) : (
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[12px] text-mut">{tr("hub.loginRequired")}</span>
-              <span className="flex items-center gap-1">
-                <Button variant="ghost" onClick={() => setAccountsOpen(true)} className="min-h-[32px] text-[12px]">
-                  {tr("hub.accountsTitle")}
-                </Button>
-                <Button variant="secondary" onClick={() => setLoginOpen(true)} className="min-h-[32px] text-[12px]">
-                  {tr("hub.login")}
-                </Button>
-              </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setAccountsOpen(true)}
+                className="min-h-[28px] text-[12px] text-mut px-2"
+              >
+                {tr("hub.accountsTitle")}
+              </Button>
             </div>
           ))}
 
