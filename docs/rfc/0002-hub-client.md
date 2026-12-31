@@ -58,6 +58,8 @@
 - 源包与本地条目的比对规则与页面一致：`signatureStatus === "self_signed"` 时取 `baseManifestId`，否则取 `slug`，与包体 `manifest.id` 比较；不一致视为集合已变更（页面报「合集与选择不一致」）。
 - 更新判定：本地已装源的有效 id 与目录条目 id 匹配后，比较 `version`（以及 `updatedAt`/`updateCount` 用于提示）。**规则待核实**：版本比较必须与页面一致（页面按字符串还是语义版本比较，需再确认）。
 - 目录筛选状态（客户端口径）：以 `source_state().sources[].id` 匹配目录条目的 `slug` 或 `baseManifestId`（任一命中即视为已安装），`semver_gt(item.version, local.version)` 为「可更新」，否则「已安装」；未安装且 `unlockedSlugs` 同时不含 `slug` 与 `baseManifestId` 时为「未解锁」。版本比较与 Rust `source::manifest::semver_gt` 同口径（取 `major.minor.patch`，忽略 `-` 后缀）。
+- 「今日更新」筛选（客户端口径）：`item.updatedAt >= 本地时区当天 0 点（epoch 秒）`，随目录刷新重算。
+- 关注作者（纯本地，无服务端接口）：存 `localStorage`（`hghubx_hub_follow_authors_v1`，按 `authorId` 去重，作者维度含 `nickname`/`since`/`lastSeenUpdatedAt`）。详情页可关注/取关；「关注动态」按作者分组列出目录内其全部源，`updatedAt > lastSeenUpdatedAt` 视为「新」并计入口广场顶栏红点，点开作者条目或其任一源即把 `lastSeenUpdatedAt` 推进到该作者目录内最大 `updatedAt`。已屏蔽作者的条目不进入目录，天然不计入关注动态。
 
 ## 失败与状态
 

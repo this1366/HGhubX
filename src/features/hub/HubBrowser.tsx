@@ -8,17 +8,22 @@ import { useToast } from "../../shared/model/store";
 import { PULL_REFRESHING_HEIGHT, usePullToRefresh } from "../account/usePullToRefresh";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
-import { IBell, ICoin, IEyeOff, IFlag, IRefresh, IUpload } from "../../shared/ui/icons";
+import { IBell, ICoin, IEyeOff, IFlag, IHeart, IHeartF, IRefresh, IUpload } from "../../shared/ui/icons";
 import { DialogHeader, Modal, Sheet } from "../../shared/ui/ui";
 import { dedupeRules, isItemBlocked, loadBlockRules, saveBlockRules, type BlockRule } from "./blockRules";
 import HubBlockModal from "./HubBlockModal";
+import HubFollowModal from "./HubFollowModal";
 import HubInboxModal from "./HubInboxModal";
 import HubPointsModal from "./HubPointsModal";
 import HubRequestsModal from "./HubRequestsModal";
 import { loadReadIds, messageKey, saveReadIds } from "./inboxRead";
 import HubUploadModal from "./HubUploadModal";
+import {
+  isAuthorFollowed, loadFollowedAuthors, markAuthorSeen, saveFollowedAuthors, toggleFollowAuthor,
+  type FollowedAuthor,
+} from "./followAuthors";
 
-type HubFilter = "all" | "updatable" | "installed" | "unlocked" | "locked";
+type HubFilter = "all" | "updatable" | "installed" | "unlocked" | "locked" | "today" | "follow";
 type HubItemStatus = "updatable" | "installed" | "unlocked" | "locked";
 
 /** 与 Rust `source::manifest::parse_semver` / `semver_gt` 保持同一口径。 */
@@ -61,6 +66,8 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const [uploadOpen, setUploadOpen] = useState(false);
   const [blockOpen, setBlockOpen] = useState(false);
   const [blockRules, setBlockRules] = useState<BlockRule[]>(() => loadBlockRules());
+  const [follows, setFollows] = useState<FollowedAuthor[]>(() => loadFollowedAuthors());
+  const [followOpen, setFollowOpen] = useState(false);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [requestsOpen, setRequestsOpen] = useState(false);
   const [inbox, setInbox] = useState<HubInbox>({ items: [] });
@@ -112,7 +119,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
 
   const { pullContentRef, pullIndicatorRef, pullStage } = usePullToRefresh({
     scrollRef,
-    active: open && !selectedSlug && !loginOpen && !uploadOpen && !blockOpen && !inboxOpen && !pointsOpen && !requestsOpen && !reimportAsk && !unlockAsk,
+    active: open && !selectedSlug && !loginOpen && !uploadOpen && !blockOpen && !inboxOpen && !pointsOpen && !requestsOpen && !followOpen && !reimportAsk && !unlockAsk,
     disabled: !isMobile || refreshing,
     refreshing,
     onRefresh: refreshCatalog,
@@ -448,15 +455,36 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   // 与网页 `site.points.unlockCost` 同口径；目录缺失时按常见默认值 10 估算。
   const unlockCost = catalog?.site?.points?.unlockCost ?? 10;
 
+  // “今日更新”按本地时区的当天 0 点起算；随目录刷新重算，避免跨天滞留。
+  const startOfToday = useMemo(() => {
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    return Math.floor(now.getTime() / 1000);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items]);
+
+  const followIds = useMemo(
+    () => new Set(follows.map((author) => author.authorId.toLowerCase())),
+    [follows],
+  );
+  const isFollowedItem = useCallback(
+    (item: HubCatalogItem) => followIds.has((item.authorId || "").toLowerCase()),
+    [followIds],
+  );
+
   const counts = useMemo(() => {
     let updatable = 0;
     let installedCount = 0;
     let locked = 0;
+    let today = 0;
+    let follow = 0;
     for (const item of items) {
       const status = statusOf(item);
       if (status === "updatable") { updatable += 1; installedCount += 1; }
       else if (status === "installed") installedCount += 1;
       else if (status === "locked") locked += 1;
+      if ((item.updatedAt ?? 0) >= startOfToday) today += 1;
+      if (isFollowedItem(item)) follow += 1;
     }
     return {
       all: items.length,
@@ -464,16 +492,20 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       installed: installedCount,
       unlocked: items.length - locked,
       locked,
+      today,
+      follow,
     };
-  }, [items, statusOf]);
+  }, [items, statusOf, startOfToday, isFollowedItem]);
 
   const matchesFilter = useCallback((item: HubCatalogItem) => {
     if (filter === "all") return true;
+    if (filter === "today") return (item.updatedAt ?? 0) >= startOfToday;
+    if (filter === "follow") return isFollowedItem(item);
     const status = statusOf(item);
     if (filter === "installed") return status === "installed" || status === "updatable";
     if (filter === "unlocked") return status !== "locked";
     return status === filter;
-  }, [filter, statusOf]);
+  }, [filter, statusOf, startOfToday, isFollowedItem]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -514,6 +546,38 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     if (hasRule("topic", topic)) removeBlockRule({ kind: "topic", value: topic, label: topic });
     else blockItem("topic", topic, topic);
   };
+
+  /** 关注/取关作者（本地偏好），并持久化。 */
+  const toggleFollow = useCallback((authorId: string, nickname: string, silent = false) => {
+    const id = authorId.trim();
+    if (!id) return;
+    const res = toggleFollowAuthor(follows, id, nickname, Math.floor(Date.now() / 1000));
+    setFollows(res.list);
+    saveFollowedAuthors(res.list);
+    if (!silent) {
+      toast(res.following ? tr("hub.followed", nickname || id) : tr("hub.unfollowed", nickname || id), "ok");
+    }
+  }, [follows, toast]);
+
+  /** 标记某作者动态已查看（推进 lastSeenUpdatedAt）。 */
+  const markSeen = useCallback((authorId: string, maxUpdatedAt: number) => {
+    setFollows((prev) => {
+      const next = markAuthorSeen(prev, authorId, maxUpdatedAt);
+      saveFollowedAuthors(next);
+      return next;
+    });
+  }, []);
+
+  // 关注动态红点：关注作者的目录条目中更新时间晚于上次查看的数量（已屏蔽项不在 items 中，天然不计）。
+  const followNewTotal = useMemo(
+    () => follows.reduce((sum, author) => {
+      const needle = author.authorId.toLowerCase();
+      return sum + items.filter(
+        (item) => (item.authorId || "").toLowerCase() === needle && (item.updatedAt ?? 0) > author.lastSeenUpdatedAt,
+      ).length;
+    }, 0),
+    [follows, items],
+  );
 
   useEffect(() => {
     if (selectedSlug && !items.some((item) => item.slug === selectedSlug)) setSelectedSlug(null);
@@ -592,6 +656,21 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 <IUpload size={16} />
               </Button>
             )}
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setFollowOpen(true)}
+              aria-label={tr("hub.followTitle")}
+              title={tr("hub.followTitle")}
+              className="ios-icon-button ios-dialog-header-close relative"
+            >
+              <IHeart size={16} />
+              {followNewTotal > 0 && (
+                <span className="absolute top-0 right-0 min-w-[14px] h-[14px] px-0.5 rounded-full bg-primary text-on-primary text-[9px] font-semibold flex items-center justify-center leading-none">
+                  {followNewTotal > 99 ? "99+" : followNewTotal}
+                </span>
+              )}
+            </Button>
             <Button
               type="button"
               variant="ghost"
@@ -766,10 +845,12 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
               <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label={tr("hub.title")}>
                 {([
                   ["all", tr("hub.filterAll", counts.all)],
+                  ["today", tr("hub.filterToday", counts.today)],
                   ["updatable", tr("hub.filterUpdatable", counts.updatable)],
                   ["installed", tr("hub.filterInstalled", counts.installed)],
                   ["unlocked", tr("hub.filterUnlocked", counts.unlocked)],
                   ["locked", tr("hub.filterLocked", counts.locked)],
+                  ["follow", tr("hub.filterFollow", counts.follow)],
                 ] as const).map(([key, label]) => (
                   <Button
                     key={key}
@@ -859,6 +940,25 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
               <p className="text-[12.5px] text-on m-0">{selected.description}</p>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[12px] text-mut">{tr("hub.author", selected.authorNickname)}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => toggleFollow(selected.authorId || selected.author, selected.authorNickname)}
+                  className="min-h-[26px] text-[11px] px-2"
+                  aria-pressed={isAuthorFollowed(follows, selected.authorId || selected.author)}
+                >
+                  {isAuthorFollowed(follows, selected.authorId || selected.author) ? (
+                    <>
+                      <IHeartF size={12} className="text-primary" />
+                      {tr("hub.following")}
+                    </>
+                  ) : (
+                    <>
+                      <IHeart size={12} />
+                      {tr("hub.follow")}
+                    </>
+                  )}
+                </Button>
                 <Button
                   type="button"
                   variant="ghost"
@@ -1073,6 +1173,19 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         onClose={() => setBlockOpen(false)}
         rules={blockRules}
         onChange={updateBlockRules}
+      />
+      <HubFollowModal
+        open={followOpen}
+        onClose={() => setFollowOpen(false)}
+        items={items}
+        follows={follows}
+        onUnfollow={(authorId, nickname) => toggleFollow(authorId, nickname)}
+        onMarkSeen={markSeen}
+        onOpenSource={(slug) => {
+          setFollowOpen(false);
+          listScrollTopRef.current = scrollRef.current?.scrollTop ?? 0;
+          setSelectedSlug(slug);
+        }}
       />
       <HubUploadModal
         open={uploadOpen}

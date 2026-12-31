@@ -34,6 +34,7 @@ export const STORAGE_KEYS = {
   searchViewMode: "hghubx_search_view_v1",
   hubBlockRules: "hghubx_hub_block_rules_v1",
   hubInboxRead: "hghubx_hub_inbox_read_v1",
+  hubFollowAuthors: "hghubx_hub_follow_authors_v1",
 } as const;
 
 type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS];
