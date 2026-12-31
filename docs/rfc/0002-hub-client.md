@@ -1,0 +1,66 @@
+# RFC 0002：源广场（hub）客户端接入
+
+- 状态：草案（v0），未实现。实现落地后契约迁入 `docs/subsystems/`。
+- 接口字段来自 2026-12-31 对 `https://hub.zxsos.codes` 的实测抓包与页面脚本；标注「待核实」的项目不得凭猜测实现。
+
+客户端不内嵌源广场网页。源广场只提供「发现 + 授权下载」，源包体一律交回既有导入管线（`source_resolve_import` → `validate_package`/`verify_package` → 覆盖安装），广场不构成任何信任豁免。
+
+## 边界与固定约束
+
+- **固定 origin**：只允许 `https://hub.zxsos.codes`。不新增「任意 URL 打开」入口，不为它放宽全局 CSP、Origin 白名单或 `trusted_auth_origin`（不变量 6）。
+- **只读优先**：目录浏览、搜索、详情只发 `GET /api/catalog`（匿名可用）。登录后才出现下载、解锁、点赞等写操作。
+- **凭据**：广场登录凭据（密钥/会话 Cookie）视为秘密：单独存储且权限 `0600`、`Debug` 与日志一律脱敏（不变量 10）、不进入源包体、不进入 `hghubx-src://` 分享与局域网同步，作用域绑定账号与代次（不变量 3）。
+- **未知不是空**（不变量 1）：目录请求失败、未登录、认证失效必须分别显示为错误 / 未登录 / 需重新认证，不得显示为「已是最新」或「没有可用源」。
+
+## 已核实的接口
+
+| 接口 | 方法 | 鉴权 | 请求 | 响应要点 |
+| --- | --- | --- | --- | --- |
+| `/api/catalog` | GET | 匿名 | 无（一次返回全量目录，客户端本地筛选） | `items[]`、`groups[]`、`bundles{}`、`leaderboard[]`、`latestAnnouncement`、`announcementCount`、`announcements[]`、`site` |
+| `/api/authors/me` | GET | Cookie（same-origin） | 可选头 `X-Plaza-Home: 1`、`X-Plaza-Catalog: 1` | `authed`、`isAdmin`、`author{id,nickname,createdAt}`、`telegramBound`、`telegramSuffix`、`telegramRebind`、`channelFrozen`、`channelVerifiedAt`、`points`、`checkinDays`、`checkinStreak`、`unlockedSlugs[]`、`nicknameQuota`、`sources[]`、`incomingInvites[]`、`sentInvites[]` |
+| `/api/authors/me/library` | GET | Cookie | 带账号标识（字段名待核实）；账号变化时返回 `409`、`{code:"LIBRARY_ACCOUNT_CHANGED"}` | 待核实 |
+| `/api/download-urls` | POST | Cookie + `X-Plaza-Download: <authorId>` | `{ account, slugs:[...] }`；批量/预设另有 `{ account, preset, selection }` | `{ mode:"direct", items:[{slug,url}] }` 或 `{ mode:"preset", url }`；`402` 需解锁、`404`/`409` 集合已变更 |
+| `/api/bundle` | GET | Cookie + `X-Plaza-Download` | `?slugs=a,b,c` 或 `?preset=all&selection=<hash>` | `{ bundleVersion:1, sources:[...] }`；`413` 时页面按半数拆分重试 |
+| `/s/<slug>.json` | GET | **需登录**（匿名返回 `{"error":"链接无效，请登录源广场重新获取"}`） | 头同上 | 单个源包（`.hgsrc` 同款 JSON） |
+| 下载 CDN（`download-urls` 返回的 `url`） | GET | 无（`credentials: omit`） | 无 | 源包 JSON |
+| `/api/authors/me/member` | POST | Cookie + `X-Plaza-Author: <authorId>` | `{ action:"preview"|…, ticket, suffix, reason? }` | Telegram 绑定/换绑（客户端不做，仅留档） |
+
+**登录接口：待核实。** `/api/authors/login` 与 `/api/authors/logout` 实测返回 `404 {"error":"接口不存在"}`，不是入口；登录成功所需的 Cookie 名、过期时间、密钥字段名都必须先抓一次真实登录请求再写进代码，不得凭猜测实现。
+
+### 目录条目字段
+
+`slug`、`baseManifestId`、`groupId`、`groupName`、`isGroupPinned`、`name`、`version`、`description`、`topics[]`、`authorNote`、`author`、`authorId`、`authorNickname`、`coowners[{authorId,nickname,joinedAt}]`、`networkMode`（`http`/`browser`）、`origins[]`、`capabilities{home,search,categories,rankings,authors,posts,account,lines,hls,mp4}`、`signatureStatus`（`unsigned`/`self_signed`/…）、`signatureFingerprint`、`rawBytes`、`originalRawBytes`、`codeMinified`、`importCount`、`likeCount`、`unavailableCount`、`commentCount`、`recentUnavailable7d`、`recentLikes7d`、`healthWarning`、`isFeatured`、`isAdult`、`updateCount`、`contentUpdatedAt`、`createdAt`、`updatedAt`。
+
+`site.points` 提供积分口径（`unlockCost`、`unlockAuthorShare` 等），页面据此显示「首次获取需消耗 N 积分」。`bundles` 是页面预生成的预设合集（`all`/`safe`/…）元数据，**不是**客户端必用路径。
+
+## 版本分组与来源比对
+
+- 同一 `groupId` 的目录条目互为「另有 N 版」；`groups[].pinnedSlug` 表示组内主推版本。
+- 源包与本地条目的比对规则与页面一致：`signatureStatus === "self_signed"` 时取 `baseManifestId`，否则取 `slug`，与包体 `manifest.id` 比较；不一致视为集合已变更（页面报「合集与选择不一致」）。
+- 更新判定：本地已装源的有效 id 与目录条目 id 匹配后，比较 `version`（以及 `updatedAt`/`updateCount` 用于提示）。**规则待核实**：版本比较必须与页面一致（页面按字符串还是语义版本比较，需再确认）。
+
+## 失败与状态
+
+| 场景 | 客户端表现 |
+| --- | --- |
+| 目录请求失败 / 超时 | 显示错误与重试，保留上次成功的目录快照并标记「可能已过期」 |
+| 未登录 | 可浏览、可看详情；导入按钮引导登录，不显示「已是最新」 |
+| 登录失效 | 清除本地凭据，提示重新登录；已装源与本地数据不受影响 |
+| 下载 `402` | 提示需消耗积分解锁（数量取 `site.points.unlockCost`）；是否提供解锁确认待登录接口核实后定 |
+| 下载 `404`/`409` | 提示目录已变更，要求刷新目录后重试，不自动重试 |
+| 下载 `413` | 批量下载按半数拆分重试（仅批量路径） |
+| 下载 `429` | 遵守 `Retry-After`，超过 60 秒则直接报错，不循环重试 |
+| 包体验签失败 | 拒绝安装，保留旧版本；错误走既有 `verify_package` 语义键 |
+| 广场凭据 / 下载 URL | 不写入日志、不落盘到源包体、不进入 LAN 同步 |
+
+## 登录与导入（P2，待接口补齐后实现）
+
+1. 登录：待核实接口 → 存凭据 → `GET /api/authors/me` 刷新账号态。
+2. 导入：`POST /api/download-urls` → 逐个拉取 `url`（`direct`）或 `preset.url` → 校验 `schemaVersion`/`manifest.id`/`code` → 交 `source_resolve_import` 暂存预览 → `source_commit_preview` 安装；覆盖升级沿用 `SourceStore` 既有流程并保留分组、备注名与别名。
+3. 更新检查：按 `manifest.id` 对照目录 → 列出「可更新」→ 逐条走导入流程；不新增独立更新通道。
+
+## 验证
+
+- 单元测试（需维护者批准后新增）：目录解析与版本分组、`self_signed` 比对规则、`402/404/409` 分支。
+- 手工：匿名浏览 `GET /api/catalog` 与页面列表一致；登录态下导入一个已解锁源并覆盖升级。
+- 沙箱内 `hub.zxsos.codes` 受地区限制（302 到 `/region-blocked/`），本地联调需走代理；不得为联调绕过网络策略。
