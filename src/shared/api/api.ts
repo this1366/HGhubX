@@ -1,7 +1,7 @@
 import { invoke, type Channel } from "@tauri-apps/api/core";
 import { tracePlayback } from "../diagnostics/playbackDiagnostics";
 import type {
-  AccountHistoryPage, AccountIdentity, AccountSnapshot, CommentPage, DanmakuAnimeOption, DanmakuEpisodeOption, DanmakuFetchResult, DanmakuMatchResult, DanmakuServerTestResult, Detail, HotSearchVideo, HotTagItem, HubAccount, HubCatalog, HubDownloadUrls, HubUploadResult, Paged, PlayInfo, Post, PostCategory, RankItem, SourceCategory, SourcePlaybackCapabilities, TagGroup, TopicCard, TopicDetail, User, UserDirectory, UserProfile, VideoCard,
+  AccountHistoryPage, AccountIdentity, AccountSnapshot, CommentPage, DanmakuAnimeOption, DanmakuEpisodeOption, DanmakuFetchResult, DanmakuMatchResult, DanmakuServerTestResult, Detail, HotSearchVideo, HotTagItem, HubAccount, HubCatalog, HubDownloadUrls, HubInbox, HubUploadResult, Paged, PlayInfo, Post, PostCategory, RankItem, SourceCategory, SourcePlaybackCapabilities, TagGroup, TopicCard, TopicDetail, User, UserDirectory, UserProfile, VideoCard,
 } from "./types";
 import type {
   LanConnectResult,
@@ -533,6 +533,7 @@ export const api = {
   hubCatalog: (refresh = false) => call<HubCatalog>("hub_catalog", { refresh }),
   hubLogin: (key: string) => call<HubAccount>("hub_login", { key }),
   hubAccount: () => call<HubAccount>("hub_account"),
+  hubInbox: () => call<HubInbox>("hub_inbox"),
   hubLogout: () => call<void>("hub_logout"),
   hubDownloadUrls: (slugs: string[]) => call<HubDownloadUrls>("hub_download_urls", { slugs }),
   hubUploadSource: (payload: {

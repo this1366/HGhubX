@@ -1165,6 +1165,7 @@ pub fn run() {
             hub::hub_catalog,
             hub::hub_login,
             hub::hub_account,
+            hub::hub_inbox,
             hub::hub_logout,
             hub::hub_download_urls,
             hub::hub_upload_source,

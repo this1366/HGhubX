@@ -23,6 +23,7 @@ const CATALOG_TTL: Duration = Duration::from_secs(30 * 60);
 const LOGIN_PATH: &str = "/api/authors/login";
 const LOGOUT_PATH: &str = "/api/authors/logout";
 const ME_PATH: &str = "/api/authors/me";
+const INBOX_PATH: &str = "/api/authors/me/inbox";
 const DOWNLOAD_URLS_PATH: &str = "/api/download-urls";
 const CHALLENGE_PATH: &str = "/api/challenge?action=upload";
 const SOURCES_PATH: &str = "/api/sources";
@@ -309,6 +310,33 @@ async fn account_document() -> Result<Value, String> {
     }
     if !cookies.is_empty() {
         let _ = save_cookies(&cookies);
+    }
+    serde_json::from_str(&text)
+        .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource"))
+}
+
+/// 个人消息中心：`GET /api/authors/me/inbox`，返回 `{ authorId, items }`。
+/// 401/403 视为登录失效并清空本地 Cookie；已读状态仅在客户端本地维护。
+#[tauri::command]
+pub async fn hub_inbox() -> Result<Value, String> {
+    let cookie = cookie_header();
+    if cookie.is_empty() {
+        return Ok(serde_json::json!({ "authed": false, "items": [] }));
+    }
+    let (status, _cookies, text) = send_hub(
+        reqwest::Method::GET,
+        INBOX_PATH,
+        None,
+        Some(&cookie),
+        &[],
+    )
+    .await?;
+    if matches!(status, 401 | 403) {
+        clear_cookies();
+        return Ok(serde_json::json!({ "authed": false, "items": [] }));
+    }
+    if !(200..300).contains(&status) {
+        return Err(crate::i18n_err::fmt1("error.hubRequestFailed", status));
     }
     serde_json::from_str(&text)
         .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource"))

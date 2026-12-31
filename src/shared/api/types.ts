@@ -419,6 +419,22 @@ export type HubAccount = {
   sources?: unknown[];
 };
 
+export type HubInboxMessage = {
+  id?: string | number;
+  kind: string;
+  title: string;
+  text?: string;
+  time: number;
+  slug?: string;
+  unread?: boolean;
+};
+
+export type HubInbox = {
+  authed?: boolean;
+  authorId?: string;
+  items: HubInboxMessage[];
+};
+
 export type HubDownloadUrls = {
   mode: "direct" | "preset";
   items?: { slug: string; url: string }[];

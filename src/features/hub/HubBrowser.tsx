@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, isMobile, type InstalledSourceSummary } from "../../shared/api/api";
-import type { HubAccount, HubCatalog, HubCatalogItem } from "../../shared/api/types";
+import type { HubAccount, HubCatalog, HubCatalogItem, HubInbox, HubInboxMessage } from "../../shared/api/types";
 import { formatUserError } from "../../shared/api/errorFormat";
 import { tr, useLocale } from "../../shared/i18n";
 import { notifySourceChanged } from "../../shared/lib/sourceEvents";
@@ -8,10 +8,12 @@ import { useToast } from "../../shared/model/store";
 import { PULL_REFRESHING_HEIGHT, usePullToRefresh } from "../account/usePullToRefresh";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
-import { IEyeOff, IRefresh, IUpload } from "../../shared/ui/icons";
+import { IBell, IEyeOff, IRefresh, IUpload } from "../../shared/ui/icons";
 import { DialogHeader, Modal, Sheet } from "../../shared/ui/ui";
 import { dedupeRules, isItemBlocked, loadBlockRules, saveBlockRules, type BlockRule } from "./blockRules";
 import HubBlockModal from "./HubBlockModal";
+import HubInboxModal from "./HubInboxModal";
+import { loadReadIds, messageKey, saveReadIds } from "./inboxRead";
 import HubUploadModal from "./HubUploadModal";
 
 type HubFilter = "all" | "updatable" | "installed" | "unlocked" | "locked";
@@ -57,6 +59,11 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const [uploadOpen, setUploadOpen] = useState(false);
   const [blockOpen, setBlockOpen] = useState(false);
   const [blockRules, setBlockRules] = useState<BlockRule[]>(() => loadBlockRules());
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [inbox, setInbox] = useState<HubInbox>({ items: [] });
+  const [inboxLoading, setInboxLoading] = useState(false);
+  const [inboxError, setInboxError] = useState("");
+  const [inboxReadIds, setInboxReadIds] = useState<Set<string>>(() => new Set());
   const [keyInput, setKeyInput] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState("");
@@ -96,7 +103,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
 
   const { pullContentRef, pullIndicatorRef, pullStage } = usePullToRefresh({
     scrollRef,
-    active: open && !selectedSlug && !loginOpen && !uploadOpen && !blockOpen,
+    active: open && !selectedSlug && !loginOpen && !uploadOpen && !blockOpen && !inboxOpen,
     disabled: !isMobile || refreshing,
     refreshing,
     onRefresh: refreshCatalog,
@@ -143,6 +150,42 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     if (open) void loadInstalled();
   }, [open, loadInstalled]);
 
+  const authorId = account?.author?.id ?? "";
+  const loadInbox = useCallback(async (silent = false) => {
+    if (!silent) setInboxLoading(true);
+    setInboxError("");
+    try {
+      const res = await api.hubInbox();
+      setInbox(res);
+      if (res.authed === false) setAccount({ authed: false });
+    } catch (err) {
+      if (!silent) setInboxError(formatUserError(err));
+    } finally {
+      if (!silent) setInboxLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open && account?.authed) void loadInbox(true);
+  }, [open, account?.authed, loadInbox]);
+
+  useEffect(() => {
+    setInboxReadIds(loadReadIds(authorId));
+  }, [authorId]);
+
+  const markInboxRead = useCallback((keys: string[]) => {
+    if (!keys.length) return;
+    const next = new Set(inboxReadIds);
+    for (const key of keys) next.add(key);
+    setInboxReadIds(next);
+    saveReadIds(authorId, next);
+  }, [authorId, inboxReadIds]);
+
+  const inboxUnread = useMemo(
+    () => inbox.items.filter((item) => !inboxReadIds.has(messageKey(item))).length,
+    [inbox.items, inboxReadIds],
+  );
+
   const submitLogin = async () => {
     const key = keyInput.trim();
     if (!key) {
@@ -174,6 +217,9 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       /* 本地会话已清空即可 */
     }
     setAccount({ authed: false });
+    setInbox({ items: [] });
+    setInboxReadIds(new Set());
+    setInboxOpen(false);
   };
 
   const importSource = async (slug: string) => {
@@ -511,9 +557,26 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                   account.unlockedSlugs?.length ?? 0,
                 )}
               </Button>
-              <Button variant="ghost" onClick={() => void logout()} className="min-h-[32px] text-[12px]">
-                {tr("hub.logout")}
-              </Button>
+              <span className="flex items-center gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => { setInboxOpen(true); void loadInbox(false); }}
+                  aria-label={tr("hub.inboxTitle")}
+                  title={tr("hub.inboxTitle")}
+                  className="ios-icon-button ios-dialog-header-close relative"
+                >
+                  <IBell size={16} />
+                  {inboxUnread > 0 && (
+                    <span className="absolute top-0 right-0 min-w-[14px] h-[14px] px-0.5 rounded-full bg-primary text-on-primary text-[9px] font-semibold flex items-center justify-center leading-none">
+                      {inboxUnread > 99 ? "99+" : inboxUnread}
+                    </span>
+                  )}
+                </Button>
+                <Button variant="ghost" onClick={() => void logout()} className="min-h-[32px] text-[12px]">
+                  {tr("hub.logout")}
+                </Button>
+              </span>
             </div>
           ) : (
             <div className="flex items-center justify-between gap-2">
@@ -762,6 +825,22 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         <Modal open={open} onClose={handleClose} label={tr("hub.title")} width={720}>{content}</Modal>
       )}
       {loginDialog}
+      <HubInboxModal
+        open={inboxOpen}
+        onClose={() => setInboxOpen(false)}
+        items={inbox.items}
+        readIds={inboxReadIds}
+        loading={inboxLoading}
+        error={inboxError}
+        loggedIn={account?.authed === true}
+        onMarkRead={markInboxRead}
+        onRefresh={() => void loadInbox(false)}
+        onLogin={() => { setInboxOpen(false); setLoginOpen(true); }}
+        onSelect={(item: HubInboxMessage) => {
+          setInboxOpen(false);
+          if (item.slug) setSelectedSlug(item.slug);
+        }}
+      />
       <HubBlockModal
         open={blockOpen}
         onClose={() => setBlockOpen(false)}
