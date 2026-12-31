@@ -128,6 +128,7 @@ export const BACKEND_I18N_KEYS = [
   N_("error.hubRequestFailed"),
   N_("error.hubSignatureOverrideNeeded"),
   N_("error.hubTransferNotAllowed"),
+  N_("error.hubUnlockRejected"),
   N_("error.hubUnlockRequired"),
   N_("error.hubUploadCaptchaRequired"),
   N_("error.hubUploadFailed"),

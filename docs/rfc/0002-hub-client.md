@@ -13,6 +13,7 @@
 - **本地屏蔽**：按作者（`authorId` / 昵称）、源名称（`name`）、标签（`topics`）精确匹配三类规则，命中条目在客户端目录过滤中隐藏；规则仅存本地 `localStorage`（`hghubx_hub_block_rules_v1`），不上传、不影响服务器数据；筛选计数与选源篮同步排除已屏蔽条目，可在「屏蔽管理」中逐条移除或清空。
 - **消息中心**：登录态账号行显示铃铛与未读数，点开按互动 / 收藏更新 / 关注动态 / 求源 / 协作 / 系统分类浏览 `GET /api/authors/me/inbox`；已读状态按 `authorId` 存本地 `localStorage`（`hghubx_hub_inbox_read_v1`，每账号最多 500 条），不向服务端写已读，切换账号不串状态。
 - **积分与转账**：登录态账号行显示积分图标与余额，点开查看余额、签到/趣味点数/已解锁摘要、规则说明、最近流水与转账表单；转账前先核对收款人（支持作者 ID / @TG 用户名 / 数字 ID），按服务端 `transferFeePercent` 与 `transferMinCheckinDays` 做前端校验，提交走 `POST /api/points/transfer`，成功后刷新余额与账号态。不缓存余额、不保存收款账号或转账记录。
+- **解锁与导入前置检查**：详情页主按钮对未锁定源保持「导入/更新」，未解锁源显示「消耗 N 积分解锁」（N 取 `site.points.unlockCost`），点击弹确认（成本、余额、不足提示，网页同口径），确认后 `POST /api/points/unlock` 并自动继续导入。单源导入若目录版本与本地已装一致，弹「已安装相同版本」确认（可选不导入）；批量导入自动跳过与本地一致的源并提示跳过数量，未解锁的源合并为一次解锁确认后再导入。导入成功后停留在源广场列表页，本地源状态后台刷新。
 - **凭据**：广场登录凭据（密钥/会话 Cookie）视为秘密：单独存储且权限 `0600`、`Debug` 与日志一律脱敏（不变量 10）、不进入源包体、不进入 `hghubx-src://` 分享与局域网同步，作用域绑定账号与代次（不变量 3）。
 - **未知不是空**（不变量 1）：目录请求失败、未登录、认证失效必须分别显示为错误 / 未登录 / 需重新认证，不得显示为「已是最新」或「没有可用源」。
 
@@ -26,6 +27,7 @@
 | `/api/authors/me/points` | GET | Cookie | `?limit=25&offset=0` | `{ balance, checkedInToday, checkinStreak, checkinDays, checkinReward, diceRemainingToday, diceDailyLimit, unlockedCount, unlockCost, likeReward, unlockAuthorEvery, unlockAuthorShare, transferFeePercent, transferExempt, transferMinCheckinDays, ledger:[{ id?, kind, delta, balanceAfter, createdAt, meta? }] }`；`401`/`403` 清空本地 Cookie |
 | `/api/points/recipient` | GET | Cookie | `?q=<urlencoded>`（作者 ID / @TG 用户名 / 数字 ID） | `{ authorId, nickname, bound }`；`400`/`404`/`422` 映射为收款账号无效 |
 | `/api/points/transfer` | POST | Cookie | `{ toAuthorId, amount }`（`amount` 为正整数） | `{ recipientNickname, amount, fee, netAmount, balance }`；`402` 余额不足、`400`/`404`/`409`/`422` 不满足转账条件、`401`/`403` 登录失效 |
+| `/api/points/unlock` | POST | Cookie | `{ slugs, expectedCost }`（`expectedCost` = 条目数 × `site.points.unlockCost`，与网页 `UnlockConfirmModal` 同口径） | `{ unlockedSlugs, balance }`；`402` 余额不足、`400`/`409`/`422` 请求被拒（如成本校验不符）、`401`/`403` 登录失效 |
 | `/api/authors/me/library` | GET | Cookie | 带账号标识（字段名待核实）；账号变化时返回 `409`、`{code:"LIBRARY_ACCOUNT_CHANGED"}` | 待核实 |
 | `/api/challenge?action=upload` | GET | Cookie | 无 | `{ token, salt, difficulty }`；PoW 为 SHA-256(`${salt}:${nonce.toString(36)}`) 前 `difficulty` 位为 0 |
 | `/api/sources` | POST | Cookie + PoW | `{ packageInput, manageToken?, authorNote?, isAdult?, allowReplaceSignature?, powToken, powSolution, website }`；单源包 ≤ 2 MiB | `{ status, action, slug, version, item, ... }`；`SIGNATURE_MISMATCH_OWNER_CAN_OVERRIDE` 可开启替换自签名重试，`TURNSTILE_REQUIRED`/`CAPTCHA_REQUIRED` 需网页人机验证 |

@@ -73,6 +73,11 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const [cart, setCart] = useState<string[]>([]);
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchProgress, setBatchProgress] = useState("");
+  // 导入前置确认：与本地一致的重装确认 / 消耗积分解锁确认。
+  const [reimportAsk, setReimportAsk] = useState<HubCatalogItem | null>(null);
+  const [unlockAsk, setUnlockAsk] = useState<{ slugs: string[]; names: string[]; after: string[] } | null>(null);
+  const [askBusy, setAskBusy] = useState(false);
+  const [askError, setAskError] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -105,7 +110,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
 
   const { pullContentRef, pullIndicatorRef, pullStage } = usePullToRefresh({
     scrollRef,
-    active: open && !selectedSlug && !loginOpen && !uploadOpen && !blockOpen && !inboxOpen && !pointsOpen,
+    active: open && !selectedSlug && !loginOpen && !uploadOpen && !blockOpen && !inboxOpen && !pointsOpen && !reimportAsk && !unlockAsk,
     disabled: !isMobile || refreshing,
     refreshing,
     onRefresh: refreshCatalog,
@@ -224,50 +229,47 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     setInboxOpen(false);
   };
 
-  const importSource = async (slug: string) => {
+  /** 真正执行导入；成功后留在源广场列表页（toast 提示，本地源状态后台刷新）。 */
+  const runImport = async (slugs: string[]) => {
     if (!account?.authed) {
       setLoginOpen(true);
       return;
     }
-    if (importingSlug) return;
-    setImportingSlug(slug);
-    try {
-      const urls = await api.hubDownloadUrls([slug]);
-      const url = urls.mode === "preset"
-        ? urls.url
-        : urls.items?.find((item) => item.slug === slug)?.url;
-      if (!url) throw new Error(tr("hub.importFailed"));
-      const res = await api.sourceResolveImport(url, true);
-      if (res.kind === "imported") {
-        toast(tr("hub.imported", res.summary.name, res.summary.version), "ok");
-        notifySourceChanged();
-        void loadInstalled();
-      } else if (res.kind === "bundleImported") {
-        toast(tr("hub.sourceVerdict", res.imported.length, res.failed.length), res.failed.length ? "info" : "ok");
-        if (res.imported.length) {
+    if (!slugs.length) return;
+    if (slugs.length === 1) {
+      const slug = slugs[0];
+      if (importingSlug) return;
+      setImportingSlug(slug);
+      try {
+        const urls = await api.hubDownloadUrls([slug]);
+        const url = urls.mode === "preset"
+          ? urls.url
+          : urls.items?.find((item) => item.slug === slug)?.url;
+        if (!url) throw new Error(tr("hub.importFailed"));
+        const res = await api.sourceResolveImport(url, true);
+        if (res.kind === "imported") {
+          toast(tr("hub.imported", res.summary.name, res.summary.version), "ok");
           notifySourceChanged();
           void loadInstalled();
+          setSelectedSlug(null);
+        } else if (res.kind === "bundleImported") {
+          toast(tr("hub.sourceVerdict", res.imported.length, res.failed.length), res.failed.length ? "info" : "ok");
+          if (res.imported.length) {
+            notifySourceChanged();
+            void loadInstalled();
+            setSelectedSlug(null);
+          }
+        } else {
+          toast(tr("hub.importFailed"), "info");
         }
-      } else {
-        toast(tr("hub.importFailed"), "info");
+      } catch (err) {
+        toast(`${tr("hub.importFailed")}：${formatUserError(err)}`, "info");
+      } finally {
+        setImportingSlug(null);
       }
-    } catch (err) {
-      toast(`${tr("hub.importFailed")}：${formatUserError(err)}`, "info");
-    } finally {
-      setImportingSlug(null);
-    }
-  };
-
-  const toggleCart = (slug: string) => {
-    setCart((prev) => (prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]));
-  };
-
-  const importMany = async (slugs: string[]) => {
-    if (!account?.authed) {
-      setLoginOpen(true);
       return;
     }
-    if (!slugs.length || batchBusy) return;
+    if (batchBusy) return;
     setBatchBusy(true);
     setBatchProgress("");
     let okCount = 0;
@@ -298,6 +300,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         notifySourceChanged();
         void loadInstalled();
         setCart([]);
+        setSelectedSlug(null);
       }
     } catch (err) {
       toast(`${tr("hub.importFailed")}：${formatUserError(err)}`, "info");
@@ -305,6 +308,98 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       setBatchBusy(false);
       setBatchProgress("");
     }
+  };
+
+  /**
+   * 详情页导入入口：与本地一致的同版本源先弹确认（可选不导入），
+   * 未解锁源先走积分解锁确认，其余直接导入。
+   */
+  const requestImport = (slug: string) => {
+    if (!account?.authed) {
+      setLoginOpen(true);
+      return;
+    }
+    const item = items.find((entry) => entry.slug === slug);
+    if (!item) return;
+    const status = statusOf(item);
+    if (status === "installed") {
+      setAskError("");
+      setReimportAsk(item);
+      return;
+    }
+    if (status === "locked") {
+      setAskError("");
+      setUnlockAsk({ slugs: [item.slug], names: [item.name], after: [item.slug] });
+      return;
+    }
+    void runImport([slug]);
+  };
+
+  /**
+   * 选源篮批量导入入口：跳过与本地一致的同版本源，
+   * 未解锁源先弹解锁确认（含成本与余额），确认后连同其余源一起导入。
+   */
+  const requestBatch = (slugs: string[]) => {
+    if (!account?.authed) {
+      setLoginOpen(true);
+      return;
+    }
+    if (!slugs.length || batchBusy || importingSlug) return;
+    const same: string[] = [];
+    const locked: string[] = [];
+    const todo: string[] = [];
+    for (const slug of slugs) {
+      const item = items.find((entry) => entry.slug === slug);
+      if (!item) continue;
+      const status = statusOf(item);
+      if (status === "installed") same.push(slug);
+      else if (status === "locked") locked.push(slug);
+      else todo.push(slug);
+    }
+    if (same.length) toast(tr("hub.skipInstalled", same.length), "info");
+    if (!locked.length && !todo.length) return;
+    if (locked.length) {
+      setAskError("");
+      setUnlockAsk({
+        slugs: locked,
+        names: locked.map((slug) => items.find((entry) => entry.slug === slug)?.name ?? slug),
+        after: [...todo, ...locked],
+      });
+      return;
+    }
+    void runImport(todo);
+  };
+
+  /** 解锁确认：成功后刷新账号（余额/已解锁），并继续导入 `after` 中的源。 */
+  const confirmUnlock = async () => {
+    if (!unlockAsk || askBusy) return;
+    const cost = unlockCost * unlockAsk.slugs.length;
+    setAskBusy(true);
+    setAskError("");
+    try {
+      const res = await api.hubUnlock(unlockAsk.slugs, cost);
+      const balance = res.balance ?? Math.max(0, (account?.points ?? 0) - cost);
+      toast(tr("hub.unlockSuccess", res.unlockedSlugs?.length ?? unlockAsk.slugs.length, balance), "ok");
+      setUnlockAsk(null);
+      const after = unlockAsk.after;
+      setAccount(await api.hubAccount());
+      if (after.length) void runImport(after);
+    } catch (err) {
+      setAskError(formatUserError(err));
+    } finally {
+      setAskBusy(false);
+    }
+  };
+
+  const toggleCart = (slug: string) => {
+    setCart((prev) => (prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]));
+  };
+
+  /** 列表快捷加篮：把当前筛选结果前 10 个或全部加入选源篮（去重）。 */
+  const addToCartBulk = (count: number | null) => {
+    const candidates = filtered.filter((item) => !cart.includes(item.slug)).slice(0, count ?? filtered.length);
+    if (!candidates.length) return;
+    setCart((prev) => [...prev, ...candidates.map((item) => item.slug)]);
   };
 
   const updateBlockRules = useCallback((next: BlockRule[]) => {
@@ -347,6 +442,9 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     if (!unlockedSet.has(item.slug) && !unlockedSet.has(item.baseManifestId)) return "locked";
     return "unlocked";
   }, [installedById, unlockedSet]);
+
+  // 与网页 `site.points.unlockCost` 同口径；目录缺失时按常见默认值 10 估算。
+  const unlockCost = catalog?.site?.points?.unlockCost ?? 10;
 
   const counts = useMemo(() => {
     let updatable = 0;
@@ -616,7 +714,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 <Button
                   variant="primary"
                   disabled={batchBusy || importingSlug !== null}
-                  onClick={() => void importMany(cart)}
+                  onClick={() => requestBatch(cart)}
                   className="min-h-[32px] text-[12px]"
                 >
                   {tr("hub.importAll", cart.length)}
@@ -676,6 +774,29 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
               {filtered.length === 0 ? (
                 <p className="text-[12px] text-mut py-6 text-center">{tr("hub.empty")}</p>
               ) : (
+                <>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[11px] text-mut">{tr("hub.listCount", filtered.length)}</span>
+                  <span className="flex-1" />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={batchBusy}
+                    onClick={() => addToCartBulk(10)}
+                    className="min-h-[26px] text-[11px] px-2"
+                  >
+                    {tr("hub.selectTen")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={batchBusy}
+                    onClick={() => addToCartBulk(null)}
+                    className="min-h-[26px] text-[11px] px-2"
+                  >
+                    {tr("hub.selectAll")}
+                  </Button>
+                </div>
                 <ul className="flex flex-col gap-2 list-none p-0 m-0">
                   {filtered.map((item) => (
                     <li key={item.slug} className="flex items-stretch gap-2">
@@ -710,6 +831,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                     </li>
                   ))}
                 </ul>
+                </>
               )}
             </>
           )}
@@ -740,11 +862,13 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 <Button
                   variant="primary"
                   disabled={importingSlug !== null || batchBusy}
-                  onClick={() => void importSource(selected.slug)}
+                  onClick={() => requestImport(selected.slug)}
                 >
                   {importingSlug === selected.slug
                     ? tr("hub.importing")
-                    : statusOf(selected) === "updatable" ? tr("hub.update") : tr("hub.import")}
+                    : statusOf(selected) === "locked"
+                      ? tr("hub.unlockButton", unlockCost)
+                      : statusOf(selected) === "updatable" ? tr("hub.update") : tr("hub.import")}
                 </Button>
                 <Button
                   variant={cart.includes(selected.slug) ? "primary" : "secondary"}
@@ -838,6 +962,84 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         <Modal open={open} onClose={handleClose} label={tr("hub.title")} width={720}>{content}</Modal>
       )}
       {loginDialog}
+      {/* 重装确认：与本地已装源版本一致时的可选导入 */}
+      <Modal
+        open={reimportAsk !== null}
+        onClose={() => { if (!askBusy) setReimportAsk(null); }}
+        label={tr("hub.reimportTitle")}
+        width={420}
+      >
+        <DialogHeader title={tr("hub.reimportTitle")} onClose={() => { if (!askBusy) setReimportAsk(null); }} />
+        <div className="p-4 flex flex-col gap-3">
+          {reimportAsk && (
+            <p className="text-[12.5px] text-on m-0">
+              {tr("hub.reimportMessage", reimportAsk.name, reimportAsk.version)}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" disabled={askBusy} onClick={() => setReimportAsk(null)}>
+              {tr("common.cancel")}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={askBusy}
+              onClick={() => {
+                const slug = reimportAsk?.slug;
+                setReimportAsk(null);
+                if (slug) void runImport([slug]);
+              }}
+            >
+              {tr("hub.reimportConfirm")}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+      {/* 积分解锁确认：与网页 UnlockConfirmModal 同口径（成本 = n × site.points.unlockCost） */}
+      <Modal
+        open={unlockAsk !== null}
+        onClose={() => { if (!askBusy) setUnlockAsk(null); }}
+        label={tr("hub.unlockTitle")}
+        width={460}
+      >
+        <DialogHeader title={tr("hub.unlockTitle")} onClose={() => { if (!askBusy) setUnlockAsk(null); }} />
+        <div className="p-4 flex flex-col gap-3">
+          {unlockAsk && (() => {
+            const cost = unlockCost * unlockAsk.slugs.length;
+            const balance = account?.points ?? 0;
+            const deficit = cost - balance;
+            return (
+              <>
+                <p className="text-[12.5px] text-on m-0">
+                  {unlockAsk.slugs.length === 1
+                    ? tr("hub.unlockSingle", unlockAsk.names[0] ?? "", cost)
+                    : tr("hub.unlockBatch", unlockAsk.slugs.length, cost)}
+                </p>
+                {unlockAsk.slugs.length > 1 && (
+                  <p className="text-[11.5px] text-mut m-0 break-words">{unlockAsk.names.slice(0, 30).join("、")}</p>
+                )}
+                <p className="text-[12px] text-mut m-0">
+                  {deficit > 0
+                    ? tr("hub.unlockDeficit", deficit)
+                    : tr("hub.unlockBalance", balance, cost, balance - cost)}
+                </p>
+                {askError && <p role="alert" className="text-[12px] text-danger break-words">{askError}</p>}
+                <div className="flex justify-end gap-2">
+                  <Button variant="secondary" disabled={askBusy} onClick={() => setUnlockAsk(null)}>
+                    {tr("common.cancel")}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    disabled={askBusy || deficit > 0}
+                    onClick={() => void confirmUnlock()}
+                  >
+                    {askBusy ? tr("hub.unlocking") : tr("hub.unlockConfirm", cost)}
+                  </Button>
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      </Modal>
       <HubInboxModal
         open={inboxOpen}
         onClose={() => setInboxOpen(false)}

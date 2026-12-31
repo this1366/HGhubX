@@ -419,6 +419,11 @@ export type HubAccount = {
   sources?: unknown[];
 };
 
+export type HubUnlockResult = {
+  unlockedSlugs: string[];
+  balance?: number;
+};
+
 export type HubInboxMessage = {
   id?: string | number;
   kind: string;

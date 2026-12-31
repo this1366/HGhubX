@@ -1170,6 +1170,7 @@ pub fn run() {
             hub::hub_points_recipient,
             hub::hub_points_transfer,
             hub::hub_logout,
+            hub::hub_unlock_source,
             hub::hub_download_urls,
             hub::hub_upload_source,
             source::commands::source_state,

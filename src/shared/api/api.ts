@@ -1,7 +1,7 @@
 import { invoke, type Channel } from "@tauri-apps/api/core";
 import { tracePlayback } from "../diagnostics/playbackDiagnostics";
 import type {
-  AccountHistoryPage, AccountIdentity, AccountSnapshot, CommentPage, DanmakuAnimeOption, DanmakuEpisodeOption, DanmakuFetchResult, DanmakuMatchResult, DanmakuServerTestResult, Detail, HotSearchVideo, HotTagItem, HubAccount, HubCatalog, HubDownloadUrls, HubInbox, HubPoints, HubPointsRecipient, HubPointsTransferResult, HubUploadResult, Paged, PlayInfo, Post, PostCategory, RankItem, SourceCategory, SourcePlaybackCapabilities, TagGroup, TopicCard, TopicDetail, User, UserDirectory, UserProfile, VideoCard,
+  AccountHistoryPage, AccountIdentity, AccountSnapshot, CommentPage, DanmakuAnimeOption, DanmakuEpisodeOption, DanmakuFetchResult, DanmakuMatchResult, DanmakuServerTestResult, Detail, HotSearchVideo, HotTagItem, HubAccount, HubCatalog, HubDownloadUrls, HubInbox, HubPoints, HubPointsRecipient, HubPointsTransferResult, HubUnlockResult, HubUploadResult, Paged, PlayInfo, Post, PostCategory, RankItem, SourceCategory, SourcePlaybackCapabilities, TagGroup, TopicCard, TopicDetail, User, UserDirectory, UserProfile, VideoCard,
 } from "./types";
 import type {
   LanConnectResult,
@@ -534,6 +534,8 @@ export const api = {
   hubLogin: (key: string) => call<HubAccount>("hub_login", { key }),
   hubAccount: () => call<HubAccount>("hub_account"),
   hubInbox: () => call<HubInbox>("hub_inbox"),
+  hubUnlock: (slugs: string[], expectedCost: number) =>
+    call<HubUnlockResult>("hub_unlock_source", { slugs, expectedCost }),
   hubPoints: (limit = 25, offset = 0) => call<HubPoints>("hub_points", { limit, offset }),
   hubPointsRecipient: (q: string) => call<HubPointsRecipient>("hub_points_recipient", { q }),
   hubPointsTransfer: (toAuthorId: string, amount: number) =>

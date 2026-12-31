@@ -28,6 +28,7 @@ const POINTS_PATH: &str = "/api/authors/me/points";
 const POINTS_RECIPIENT_PATH: &str = "/api/points/recipient";
 const POINTS_TRANSFER_PATH: &str = "/api/points/transfer";
 const DOWNLOAD_URLS_PATH: &str = "/api/download-urls";
+const UNLOCK_PATH: &str = "/api/points/unlock";
 const CHALLENGE_PATH: &str = "/api/challenge?action=upload";
 const SOURCES_PATH: &str = "/api/sources";
 const MAX_UPLOAD_BYTES: usize = 2 * 1024 * 1024;
@@ -455,6 +456,49 @@ pub async fn hub_points_transfer(to_author_id: String, amount: u64) -> Result<Va
         }
         402 => Err(crate::i18n_err::key("error.hubInsufficientPoints")),
         400 | 404 | 409 | 422 => Err(crate::i18n_err::key("error.hubTransferNotAllowed")),
+        200..=299 => serde_json::from_str(&text)
+            .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource")),
+        _ => Err(crate::i18n_err::fmt1("error.hubRequestFailed", status)),
+    }
+}
+
+/// 消耗积分解锁源：`POST /api/points/unlock` `{ slugs, expectedCost }`，
+/// 与网页 `UnlockConfirmModal` 同口径（expectedCost 由前端按 `site.points.unlockCost` 计算）。
+/// 成功返回 `{ unlockedSlugs, balance }`；402 映射为余额不足。
+#[tauri::command]
+pub async fn hub_unlock_source(slugs: Vec<String>, expected_cost: u64) -> Result<Value, String> {
+    let mut slugs: Vec<String> = slugs
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && s.len() <= 200 && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')))
+        .collect();
+    slugs.sort();
+    slugs.dedup();
+    if slugs.is_empty() || slugs.len() > 1000 || !(1..=1_000_000_000).contains(&expected_cost) {
+        return Err(crate::i18n_err::key("error.hubUnlockRejected"));
+    }
+    let cookie = cookie_header();
+    if cookie.is_empty() {
+        return Err(crate::i18n_err::key("error.hubNotLoggedIn"));
+    }
+    let (status, _cookies, text) = send_hub(
+        reqwest::Method::POST,
+        UNLOCK_PATH,
+        Some(serde_json::json!({ "slugs": slugs, "expectedCost": expected_cost })),
+        Some(&cookie),
+        &[
+            ("Origin", HUB_ORIGIN),
+            ("Referer", "https://hub.zxsos.codes/"),
+        ],
+    )
+    .await?;
+    match status {
+        401 | 403 => {
+            clear_cookies();
+            Err(crate::i18n_err::key("error.hubNotLoggedIn"))
+        }
+        402 => Err(crate::i18n_err::key("error.hubInsufficientPoints")),
+        400 | 409 | 422 => Err(crate::i18n_err::key("error.hubUnlockRejected")),
         200..=299 => serde_json::from_str(&text)
             .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource")),
         _ => Err(crate::i18n_err::fmt1("error.hubRequestFailed", status)),
