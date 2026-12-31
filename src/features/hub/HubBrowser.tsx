@@ -8,8 +8,10 @@ import { useToast } from "../../shared/model/store";
 import { PULL_REFRESHING_HEIGHT, usePullToRefresh } from "../account/usePullToRefresh";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
-import { IRefresh, IUpload } from "../../shared/ui/icons";
+import { IEyeOff, IRefresh, IUpload } from "../../shared/ui/icons";
 import { DialogHeader, Modal, Sheet } from "../../shared/ui/ui";
+import { dedupeRules, isItemBlocked, loadBlockRules, saveBlockRules, type BlockRule } from "./blockRules";
+import HubBlockModal from "./HubBlockModal";
 import HubUploadModal from "./HubUploadModal";
 
 type HubFilter = "all" | "updatable" | "installed" | "unlocked" | "locked";
@@ -53,6 +55,8 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const [account, setAccount] = useState<HubAccount | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [blockOpen, setBlockOpen] = useState(false);
+  const [blockRules, setBlockRules] = useState<BlockRule[]>(() => loadBlockRules());
   const [keyInput, setKeyInput] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState("");
@@ -92,7 +96,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
 
   const { pullContentRef, pullIndicatorRef, pullStage } = usePullToRefresh({
     scrollRef,
-    active: open && !selectedSlug && !loginOpen && !uploadOpen,
+    active: open && !selectedSlug && !loginOpen && !uploadOpen && !blockOpen,
     disabled: !isMobile || refreshing,
     refreshing,
     onRefresh: refreshCatalog,
@@ -255,7 +259,30 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     }
   };
 
-  const items = catalog?.items ?? [];
+  const updateBlockRules = useCallback((next: BlockRule[]) => {
+    const clean = dedupeRules(next);
+    setBlockRules(clean);
+    saveBlockRules(clean);
+  }, []);
+
+  const addBlockRule = useCallback((rule: BlockRule) => {
+    updateBlockRules([...blockRules, rule]);
+  }, [blockRules, updateBlockRules]);
+
+  const removeBlockRule = useCallback((rule: BlockRule) => {
+    updateBlockRules(blockRules.filter((r) => !(r.kind === rule.kind && r.value === rule.value)));
+  }, [blockRules, updateBlockRules]);
+
+  const items = useMemo(
+    () => (catalog?.items ?? []).filter((item) => !isItemBlocked(item, blockRules)),
+    [catalog?.items, blockRules],
+  );
+
+  useEffect(() => {
+    const visible = new Set(items.map((item) => item.slug));
+    setCart((prev) => prev.every((slug) => visible.has(slug)) ? prev : prev.filter((slug) => visible.has(slug)));
+  }, [items]);
+
   const installedById = useMemo(() => {
     const map = new Map<string, InstalledSourceSummary>();
     for (const source of installed) map.set(source.id, source);
@@ -325,6 +352,24 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       return "";
     }
   };
+
+  const hasRule = (kind: "author" | "name" | "topic", value: string) =>
+    blockRules.some((rule) => rule.kind === kind && rule.value.toLowerCase() === value.toLowerCase());
+
+  const blockItem = (kind: "author" | "name" | "topic", value: string, label: string) => {
+    if (!value || !label) return;
+    addBlockRule({ kind, value, label });
+    toast(tr("hub.blocked", label), "ok");
+  };
+
+  const toggleTopicBlock = (topic: string) => {
+    if (hasRule("topic", topic)) removeBlockRule({ kind: "topic", value: topic, label: topic });
+    else blockItem("topic", topic, topic);
+  };
+
+  useEffect(() => {
+    if (selectedSlug && !items.some((item) => item.slug === selectedSlug)) setSelectedSlug(null);
+  }, [selectedSlug, items]);
 
   const statusBadge = (status: HubItemStatus | null) => {
     if (status === "updatable") {
@@ -399,6 +444,21 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 <IUpload size={16} />
               </Button>
             )}
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setBlockOpen(true)}
+              aria-label={tr("hub.blockTitle")}
+              title={tr("hub.blockTitle")}
+              className="ios-icon-button ios-dialog-header-close relative"
+            >
+              <IEyeOff size={16} />
+              {blockRules.length > 0 && (
+                <span className="absolute top-0 right-0 min-w-[14px] h-[14px] px-0.5 rounded-full bg-primary text-on-primary text-[9px] font-semibold flex items-center justify-center leading-none">
+                  {blockRules.length}
+                </span>
+              )}
+            </Button>
             <Button
               type="button"
               variant="ghost"
@@ -587,7 +647,18 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 {selected.isAdult && <span className="text-[11px] text-danger">{tr("hub.adult")}</span>}
               </div>
               <p className="text-[12.5px] text-on m-0">{selected.description}</p>
-              <p className="text-[12px] text-mut m-0">{tr("hub.author", selected.authorNickname)}</p>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[12px] text-mut">{tr("hub.author", selected.authorNickname)}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => blockItem("author", selected.authorId || selected.authorNickname, selected.authorNickname)}
+                  className="min-h-[26px] text-[11px] px-2 text-mut"
+                >
+                  <IEyeOff size={12} />
+                  {tr("hub.blockAuthor")}
+                </Button>
+              </div>
 
               <div className="flex gap-2 flex-wrap">
                 <Button
@@ -607,11 +678,37 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 >
                   {cart.includes(selected.slug) ? tr("hub.removeFromCart") : tr("hub.addToCart")}
                 </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => blockItem("name", selected.name, selected.name)}
+                  className="text-[12px] text-mut"
+                >
+                  <IEyeOff size={13} />
+                  {tr("hub.blockName")}
+                </Button>
               </div>
 
               <div className="flex flex-col gap-1">
                 <span className="text-[12px] font-semibold text-on">{tr("hub.topics")}</span>
-                <span className="text-[12px] text-mut">{(selected.topics ?? []).join(" / ")}</span>
+                <div className="flex gap-1.5 flex-wrap">
+                  {(selected.topics ?? []).map((topic) => {
+                    const blocked = hasRule("topic", topic);
+                    return (
+                      <Button
+                        key={topic}
+                        type="button"
+                        variant="ghost"
+                        onClick={() => toggleTopicBlock(topic)}
+                        aria-label={tr("hub.blockTopic", topic)}
+                        title={tr("hub.blockTopic", topic)}
+                        className={`min-h-[26px] text-[11px] px-2 ${blocked ? "line-through text-mut" : ""}`}
+                      >
+                        {topic}
+                      </Button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="flex flex-col gap-1">
@@ -665,6 +762,12 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         <Modal open={open} onClose={handleClose} label={tr("hub.title")} width={720}>{content}</Modal>
       )}
       {loginDialog}
+      <HubBlockModal
+        open={blockOpen}
+        onClose={() => setBlockOpen(false)}
+        rules={blockRules}
+        onChange={updateBlockRules}
+      />
       <HubUploadModal
         open={uploadOpen}
         onClose={() => setUploadOpen(false)}

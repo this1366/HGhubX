@@ -32,6 +32,7 @@ export const STORAGE_KEYS = {
   danmakuBindings: "hghubx_danmaku_bindings_v1",
   searchScope: "hghubx_search_scope_v1",
   searchViewMode: "hghubx_search_view_v1",
+  hubBlockRules: "hghubx_hub_block_rules_v1",
 } as const;
 
 type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS];
