@@ -53,7 +53,7 @@ function semverGt(candidate: string, current: string): boolean {
 export default function HubBrowser({ open, onClose }: { open: boolean; onClose: () => void }) {
   const locale = useLocale();
   const toast = useToast();
-  const { setTab, push } = useNavigationActions();
+  const { push } = useNavigationActions();
   const [catalog, setCatalog] = useState<HubCatalog | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -221,6 +221,8 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         setAccount(res);
         setKeyInput("");
         setLoginOpen(false);
+        // 若是从「账号」弹窗点「登录其他账号」过来的，重开列表让用户直接切换。
+        setAccountsOpen(true);
       } else {
         setLoginError(tr("error.hubLoginFailed"));
       }
@@ -402,8 +404,9 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   };
 
   /**
-   * 一键检测：切换到该本地源、随机抽一页视频并随机打开一个播放，
-   * 用来快速确认这个源能否正常加载/播放。返回时首页也同步刷新为该源内容。
+   * 一键检测：切换到该本地源后随机抽一页视频并随机打开一个播放，
+   * 用来快速确认这个源能否正常加载/播放。播放页压在当前页面栈上，
+   * 返回即回到源广场（不切首页、不关弹窗，避免出现两路播放）。
    */
   const testPlay = async (item: HubCatalogItem) => {
     if (testBusy) return;
@@ -419,9 +422,6 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       const resolved = next?.sources?.find((s) => s.active)?.id ?? next?.activeSourceId ?? null;
       if (resolved !== local.id) throw new Error(tr("hub.testPlayFailed"));
       notifySourceChanged(next);
-      onClose();
-      setTab("home");
-      window.dispatchEvent(new Event("hg:home-refresh"));
       let videos: VideoCard[] = [];
       const first = await api.feed(1, 30);
       const pages = Math.min(Math.max(first?.pagination?.pages ?? 1, 1), 20);
@@ -538,12 +538,23 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     [account?.unlockedSlugs],
   );
 
+  // “我的上传”：与当前登录账号的作者身份匹配（同账号切换后自动跟随）。
+  const myAuthorId = (account?.author?.id ?? "").toLowerCase();
+  const myAuthorName = (account?.author?.nickname ?? "").toLowerCase();
+  const isMineItem = useCallback((item: HubCatalogItem) => {
+    if (myAuthorId) return (item.authorId || "").toLowerCase() === myAuthorId;
+    if (!myAuthorName) return false;
+    return (item.authorNickname || "").toLowerCase() === myAuthorName;
+  }, [myAuthorId, myAuthorName]);
+
   const statusOf = useCallback((item: HubCatalogItem): HubItemStatus | null => {
     const local = installedById.get(item.slug) ?? installedById.get(item.baseManifestId);
     if (local) return semverGt(item.version, local.version) ? "updatable" : "installed";
+    // 自己上传的源在广场免费，无需积分解锁。
+    if (isMineItem(item)) return "unlocked";
     if (!unlockedSet.has(item.slug) && !unlockedSet.has(item.baseManifestId)) return "locked";
     return "unlocked";
-  }, [installedById, unlockedSet]);
+  }, [installedById, unlockedSet, isMineItem]);
 
   // 与网页 `site.points.unlockCost` 同口径；目录缺失时按常见默认值 10 估算。
   const unlockCost = catalog?.site?.points?.unlockCost ?? 10;
@@ -564,15 +575,6 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     (item: HubCatalogItem) => followIds.has((item.authorId || "").toLowerCase()),
     [followIds],
   );
-
-  // “我的上传”：与当前登录账号的作者身份匹配（同账号切换后自动跟随）。
-  const myAuthorId = (account?.author?.id ?? "").toLowerCase();
-  const myAuthorName = (account?.author?.nickname ?? "").toLowerCase();
-  const isMineItem = useCallback((item: HubCatalogItem) => {
-    if (myAuthorId) return (item.authorId || "").toLowerCase() === myAuthorId;
-    if (!myAuthorName) return false;
-    return (item.authorNickname || "").toLowerCase() === myAuthorName;
-  }, [myAuthorId, myAuthorName]);
 
   const counts = useMemo(() => {
     let updatable = 0;
@@ -746,7 +748,8 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const content = (
     <>
       <DialogHeader
-        title={tr("hub.title")}
+        /* 移动端列表态标题隐藏：窄屏里图标挤成竖排很难看，仅详情态保留返回提示。 */
+        title={selected ? tr("hub.title") : ""}
         onClose={handleClose}
         leading={selected ? (
           <Button

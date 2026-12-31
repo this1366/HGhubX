@@ -48,7 +48,7 @@ export default function HubAccountsModal({
     setSwitchingId(null);
     setAccounts(null);
     void reload();
-  }, [open, reload]);
+  }, [open, reload, loggedIn]);
 
   const switchTo = async (account: HubSavedAccount) => {
     if (switchingId || account.active) return;
@@ -154,11 +154,9 @@ export default function HubAccountsModal({
         )}
         {switchError && <p role="alert" className="text-[12px] text-danger break-words m-0">{switchError}</p>}
         <div className="flex justify-end gap-2">
-          {!loggedIn && (
-            <Button variant="secondary" onClick={onLogin} className="min-h-[32px] text-[12px]">
-              {tr("hub.login")}
-            </Button>
-          )}
+          <Button variant="secondary" onClick={onLogin} className="min-h-[32px] text-[12px]">
+            {tr("hub.accountsAdd")}
+          </Button>
           <Button variant="secondary" onClick={onClose} className="min-h-[32px] text-[12px]">
             {tr("common.close")}
           </Button>

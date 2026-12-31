@@ -1332,6 +1332,7 @@
     "feed.volumeUpDown": "Volume Up / Down",
     "hub.accountSummary": "{0} · {1} points · {2} unlocked sources",
     "hub.accountSwitched": "Switched to {0}",
+    "hub.accountsAdd": "Add another account",
     "hub.accountsCurrent": "Current",
     "hub.accountsEmpty": "No saved accounts yet; they are saved automatically after login for quick switching",
     "hub.accountsExpired": "This account's session has expired and was removed from the saved list",

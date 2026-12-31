@@ -1332,6 +1332,7 @@
     "feed.volumeUpDown": "调高 / 调低音量",
     "hub.accountSummary": "{0} · {1} 积分 · 已解锁 {2} 个源",
     "hub.accountSwitched": "已切换到 {0}",
+    "hub.accountsAdd": "登录其他账号",
     "hub.accountsCurrent": "当前",
     "hub.accountsEmpty": "还没有保存的账号；登录后会自动保存，随时可切换回来",
     "hub.accountsExpired": "该账号登录已失效，已从保存列表移除",

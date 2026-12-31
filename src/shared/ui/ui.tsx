@@ -341,10 +341,12 @@ export function DialogHeader({
   return (
     <div className={`ios-dialog-header ${className}`.trim()}>
       {leading}
-      <div className="ios-dialog-header-copy">
-        <h2 id={headingId} className="ios-dialog-header-title">{title}</h2>
-        {subtitle && <p className="ios-dialog-header-subtitle">{subtitle}</p>}
-      </div>
+      {title ? (
+        <div className="ios-dialog-header-copy">
+          <h2 id={headingId} className="ios-dialog-header-title">{title}</h2>
+          {subtitle && <p className="ios-dialog-header-subtitle">{subtitle}</p>}
+        </div>
+      ) : null}
       {actions}
       {onClose && (
         <Button

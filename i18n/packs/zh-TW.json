@@ -1332,6 +1332,7 @@
     "feed.volumeUpDown": "調高 / 調低音量",
     "hub.accountSummary": "{0} · {1} 積分 · 已解鎖 {2} 個源",
     "hub.accountSwitched": "已切換到 {0}",
+    "hub.accountsAdd": "登入其他賬號",
     "hub.accountsCurrent": "當前",
     "hub.accountsEmpty": "還沒有保存的賬號；登入後會自動保存，隨時可切換回來",
     "hub.accountsExpired": "該賬號登入已失效，已從保存列表移除",
