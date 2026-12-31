@@ -61,6 +61,8 @@ export default function HubAccountsModal({
       const doc = await api.hubSwitchAccount(account.authorId);
       if (doc?.authed) {
         toast(tr("hub.accountSwitched", doc.author?.nickname || account.nickname || account.authorId), "ok");
+        // 切换成功自动关闭弹窗；删除/失效则保持打开以便继续操作。
+        onClose();
       } else {
         // 登录已失效：Rust 侧已自动移除该保存账号
         toast(tr("hub.accountsExpired"), "info");
