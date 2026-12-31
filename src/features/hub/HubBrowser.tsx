@@ -28,6 +28,9 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [importingSlug, setImportingSlug] = useState<string | null>(null);
+  const [cart, setCart] = useState<string[]>([]);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchProgress, setBatchProgress] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -114,6 +117,54 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       toast(`${tr("hub.importFailed")}：${formatUserError(err)}`, "info");
     } finally {
       setImportingSlug(null);
+    }
+  };
+
+  const toggleCart = (slug: string) => {
+    setCart((prev) => (prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]));
+  };
+
+  const importMany = async (slugs: string[]) => {
+    if (!account?.authed) {
+      setLoginOpen(true);
+      return;
+    }
+    if (!slugs.length || batchBusy) return;
+    setBatchBusy(true);
+    setBatchProgress("");
+    let okCount = 0;
+    let failCount = 0;
+    try {
+      const urls = await api.hubDownloadUrls(slugs);
+      const list = urls.mode === "preset" && urls.url
+        ? [urls.url]
+        : (urls.items ?? []).map((item) => item.url);
+      if (!list.length) throw new Error(tr("hub.importFailed"));
+      let done = 0;
+      for (const url of list) {
+        done += 1;
+        setBatchProgress(tr("hub.importProgress", done, list.length));
+        try {
+          const res = await api.sourceResolveImport(url, true);
+          if (res.kind === "imported") okCount += 1;
+          else if (res.kind === "bundleImported") {
+            okCount += res.imported.length;
+            failCount += res.failed.length;
+          } else failCount += 1;
+        } catch {
+          failCount += 1;
+        }
+      }
+      toast(tr("hub.sourceVerdict", okCount, failCount), failCount ? "info" : "ok");
+      if (okCount > 0) {
+        notifySourceChanged();
+        setCart([]);
+      }
+    } catch (err) {
+      toast(`${tr("hub.importFailed")}：${formatUserError(err)}`, "info");
+    } finally {
+      setBatchBusy(false);
+      setBatchProgress("");
     }
   };
 
@@ -210,6 +261,31 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
           </div>
         )}
 
+        {cart.length > 0 && (
+          <div className="flex items-center gap-2 justify-between flex-wrap rounded-(--r-sm) px-3 py-2 bg-s3">
+            <span className="text-[12px] font-semibold text-on">{tr("hub.cartTitle", cart.length)}</span>
+            <span className="flex items-center gap-2 flex-wrap">
+              {batchProgress && <span className="text-[11px] text-mut">{batchProgress}</span>}
+              <Button
+                variant="ghost"
+                disabled={batchBusy}
+                onClick={() => setCart([])}
+                className="min-h-[32px] text-[12px]"
+              >
+                {tr("hub.clearCart")}
+              </Button>
+              <Button
+                variant="primary"
+                disabled={batchBusy || importingSlug !== null}
+                onClick={() => void importMany(cart)}
+                className="min-h-[32px] text-[12px]"
+              >
+                {tr("hub.importAll", cart.length)}
+              </Button>
+            </span>
+          </div>
+        )}
+
         {loading && !catalog && (
           <div className="flex flex-col items-center gap-2 py-10">
             <Loader className="w-6 h-6" />
@@ -243,11 +319,11 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
             ) : (
               <ul className="flex flex-col gap-2 list-none p-0 m-0">
                 {filtered.map((item) => (
-                  <li key={item.slug}>
+                  <li key={item.slug} className="flex items-stretch gap-2">
                     <Button
                       variant="secondary"
                       onClick={() => setSelectedSlug(item.slug)}
-                      className="w-full text-left flex flex-col items-start gap-1 h-auto py-2.5 px-3"
+                      className="flex-1 min-w-0 text-left flex flex-col items-start gap-1 h-auto py-2.5 px-3"
                     >
                       <span className="flex items-center gap-2 flex-wrap">
                         <span className="text-[13px] font-semibold text-on">{item.name}</span>
@@ -262,6 +338,14 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                         <span>{tr("hub.likes", item.likeCount)}</span>
                         <span>{tr("hub.updated", dateText(item.updatedAt))}</span>
                       </span>
+                    </Button>
+                    <Button
+                      variant={cart.includes(item.slug) ? "primary" : "secondary"}
+                      aria-pressed={cart.includes(item.slug)}
+                      onClick={() => toggleCart(item.slug)}
+                      className="shrink-0 text-[12px] min-w-[88px]"
+                    >
+                      {cart.includes(item.slug) ? tr("hub.removeFromCart") : tr("hub.addToCart")}
                     </Button>
                   </li>
                 ))}
@@ -280,13 +364,21 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
             <p className="text-[12.5px] text-on m-0">{selected.description}</p>
             <p className="text-[12px] text-mut m-0">{tr("hub.author", selected.authorNickname)}</p>
 
-            <div>
+            <div className="flex gap-2 flex-wrap">
               <Button
                 variant="primary"
-                disabled={importingSlug !== null}
+                disabled={importingSlug !== null || batchBusy}
                 onClick={() => void importSource(selected.slug)}
               >
                 {importingSlug === selected.slug ? tr("hub.importing") : tr("hub.import")}
+              </Button>
+              <Button
+                variant={cart.includes(selected.slug) ? "primary" : "secondary"}
+                aria-pressed={cart.includes(selected.slug)}
+                disabled={batchBusy}
+                onClick={() => toggleCart(selected.slug)}
+              >
+                {cart.includes(selected.slug) ? tr("hub.removeFromCart") : tr("hub.addToCart")}
               </Button>
             </div>
 
