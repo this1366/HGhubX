@@ -17,12 +17,15 @@ export function usePullToRefresh({
   disabled,
   refreshing,
   onRefresh,
+  allowInsideDialog = false,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   active: boolean;
   disabled: boolean;
   refreshing: boolean;
   onRefresh: () => void | Promise<void>;
+  /** 允许在 Modal/Sheet 的滚动容器内使用（默认禁用，避免与页内弹窗冲突）。 */
+  allowInsideDialog?: boolean;
 }) {
   const pullContentRef = useRef<HTMLDivElement>(null);
   const pullIndicatorRef = useRef<HTMLDivElement>(null);
@@ -142,7 +145,8 @@ export function usePullToRefresh({
     const inRefreshRegion = (target: EventTarget | null) =>
       target instanceof Element
       && scroller.contains(target)
-      && !target.closest("input, textarea, select, [role=menu], [role=dialog]");
+      && (allowInsideDialog || !target.closest("[role=dialog]"))
+      && !target.closest("input, textarea, select, [role=menu]");
 
     const setStage = (next: PullStage) => {
       if (stage === next) return;
@@ -355,7 +359,7 @@ export function usePullToRefresh({
       window.removeEventListener("blur", onInterrupt);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [scrollRef, active, disabled, applyPullVisual]);
+  }, [scrollRef, active, disabled, allowInsideDialog, applyPullVisual]);
 
   return { pullContentRef, pullIndicatorRef, pullStage };
 }

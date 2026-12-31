@@ -530,7 +530,7 @@ export const api = {
     call<void>("source_clear_all_cookies"),
   sourceVerifySite: (id: string) =>
     call<SourceSiteVerifyResult>("source_verify_site", { id }),
-  hubCatalog: () => call<HubCatalog>("hub_catalog"),
+  hubCatalog: (refresh = false) => call<HubCatalog>("hub_catalog", { refresh }),
   hubLogin: (key: string) => call<HubAccount>("hub_login", { key }),
   hubAccount: () => call<HubAccount>("hub_account"),
   hubLogout: () => call<void>("hub_logout"),

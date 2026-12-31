@@ -1348,6 +1348,8 @@
     "hub.loginTitle": "登入源廣場",
     "hub.logout": "登出",
     "hub.origins": "存取網域",
+    "hub.pullToRefresh": "下拉重新整理目錄",
+    "hub.releaseToRefresh": "放開立即重新整理",
     "hub.removeFromCart": "移出選源籃",
     "hub.retry": "重試",
     "hub.searchPlaceholder": "搜尋源名稱、作者或標籤",

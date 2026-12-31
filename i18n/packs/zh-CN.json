@@ -1348,6 +1348,8 @@
     "hub.loginTitle": "登录源广场",
     "hub.logout": "退出登录",
     "hub.origins": "访问域名",
+    "hub.pullToRefresh": "下拉刷新目录",
+    "hub.releaseToRefresh": "松开立即刷新",
     "hub.removeFromCart": "移出选源篮",
     "hub.retry": "重试",
     "hub.searchPlaceholder": "搜索源名称、作者或标签",

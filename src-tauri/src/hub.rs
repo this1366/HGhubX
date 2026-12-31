@@ -1,7 +1,7 @@
-//! 源广场（hub）客户端：只读目录接入。
+//! 源广场（hub）客户端：目录浏览、登录会话与下载授权。
 //!
-//! 契约见 docs/rfc/0002-hub-client.md。这里只做匿名可读的 `GET /api/catalog`，
-//! 登录、下载授权与包导入是后续阶段，尚未实现。
+//! 契约见 docs/rfc/0002-hub-client.md。目录走匿名可读的 `GET /api/catalog`，
+//! 并在应用数据目录保留一份带 TTL 的本地缓存，支持打开秒开与下拉强制刷新。
 //!
 //! 约束：origin 固定为 `https://hub.zxsos.codes`（不接受任意 URL），请求走
 //! `crate::net::client_for_dns` 的严格安全策略、DNS 固定、代理与超时控制；
@@ -10,7 +10,7 @@
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 const HUB_ORIGIN: &str = "https://hub.zxsos.codes";
 const HUB_HOST: &str = "hub.zxsos.codes";
@@ -18,6 +18,8 @@ const CATALOG_PATH: &str = "/api/catalog";
 /// 实测目录响应约 490 KB；留出增长余量但必须远小于媒体上限。
 const MAX_CATALOG_BYTES: usize = 4 * 1024 * 1024;
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(20);
+const CATALOG_FILE: &str = "hub_catalog.json";
+const CATALOG_TTL: Duration = Duration::from_secs(30 * 60);
 const LOGIN_PATH: &str = "/api/authors/login";
 const LOGOUT_PATH: &str = "/api/authors/logout";
 const ME_PATH: &str = "/api/authors/me";
@@ -220,11 +222,66 @@ async fn catalog_document() -> Result<Value, String> {
     parse_catalog(&bytes)
 }
 
+/// 读取本地目录缓存（`require_fresh` 控制是否要求未超过 TTL）。
+/// 缓存只保存公开目录文档，损坏或结构不合法时直接视为未命中。
+fn read_catalog_cache(require_fresh: bool) -> Option<Value> {
+    let path = SESSION_DIR.get()?.join(CATALOG_FILE);
+    let meta = std::fs::metadata(&path).ok()?;
+    if require_fresh {
+        let modified = meta.modified().ok()?;
+        if SystemTime::now().duration_since(modified).unwrap_or(CATALOG_TTL) > CATALOG_TTL {
+            return None;
+        }
+    }
+    if meta.len() > MAX_CATALOG_BYTES as u64 {
+        return None;
+    }
+    let bytes = std::fs::read(&path).ok()?;
+    let doc: Value = serde_json::from_slice(&bytes).ok()?;
+    if doc.get("items").and_then(Value::as_array).is_none() {
+        return None;
+    }
+    Some(doc)
+}
+
+/// 原子写入目录缓存（0600）；缓存失败不影响目录展示。
+fn write_catalog_cache(bytes: &[u8]) {
+    let Some(path) = SESSION_DIR.get().map(|dir| dir.join(CATALOG_FILE)) else { return };
+    let temp = path.with_extension("json.tmp");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let _ = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        let mut file = options.open(&temp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        std::fs::rename(&temp, &path)
+    })();
+}
+
 /// 读取源广场目录（匿名可用）。返回 `/api/catalog` 的原始文档：
 /// `items` / `groups` / `bundles` / `leaderboard` / `announcements` / `site`。
+/// 默认优先读 TTL 内的本地缓存以实现秒开；`refresh=true` 强制联网。
+/// 联网失败时回退旧缓存，避免离线无法查看已缓存目录。
 #[tauri::command]
-pub async fn hub_catalog() -> Result<Value, String> {
-    catalog_document().await
+pub async fn hub_catalog(refresh: Option<bool>) -> Result<Value, String> {
+    if !refresh.unwrap_or(false) {
+        if let Some(doc) = read_catalog_cache(true) {
+            return Ok(doc);
+        }
+    }
+    match catalog_document().await {
+        Ok(doc) => {
+            write_catalog_cache(doc.to_string().as_bytes());
+            Ok(doc)
+        }
+        Err(err) => read_catalog_cache(false).ok_or(err),
+    }
 }
 
 async fn account_document() -> Result<Value, String> {

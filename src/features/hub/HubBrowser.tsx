@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, isMobile } from "../../shared/api/api";
 import type { HubAccount, HubCatalog, HubCatalogItem } from "../../shared/api/types";
 import { formatUserError } from "../../shared/api/errorFormat";
 import { tr, useLocale } from "../../shared/i18n";
 import { notifySourceChanged } from "../../shared/lib/sourceEvents";
 import { useToast } from "../../shared/model/store";
+import { PULL_REFRESHING_HEIGHT, usePullToRefresh } from "../account/usePullToRefresh";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
+import { IRefresh } from "../../shared/ui/icons";
 import { DialogHeader, Modal, Sheet } from "../../shared/ui/ui";
 
 /**
@@ -19,6 +21,9 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const toast = useToast();
   const [catalog, setCatalog] = useState<HubCatalog | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const listScrollTopRef = useRef(0);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
@@ -36,7 +41,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     setLoading(true);
     setError("");
     try {
-      setCatalog(await api.hubCatalog());
+      setCatalog(await api.hubCatalog(false));
     } catch (err) {
       setError(formatUserError(err));
     } finally {
@@ -47,6 +52,46 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   useEffect(() => {
     if (open && !catalog && !loading && !error) void load();
   }, [open, catalog, loading, error, load]);
+
+  const refreshCatalog = useCallback(async () => {
+    if (refreshing || loading) return;
+    setRefreshing(true);
+    try {
+      setCatalog(await api.hubCatalog(true));
+      setError("");
+    } catch (err) {
+      toast(`${tr("hub.loadFailed", formatUserError(err))}`, "info");
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshing, loading, toast]);
+
+  const { pullContentRef, pullIndicatorRef, pullStage } = usePullToRefresh({
+    scrollRef,
+    active: open && !selectedSlug && !loginOpen,
+    disabled: !isMobile || refreshing,
+    refreshing,
+    onRefresh: refreshCatalog,
+    allowInsideDialog: true,
+  });
+
+  // 详情态的返回（系统返回键 / Escape / 遮罩 / 顶部把手 / ×）一律先回到列表首页，
+  // 只有列表态的返回才关闭源广场弹窗。
+  const handleClose = useCallback(() => {
+    if (selectedSlug) setSelectedSlug(null);
+    else onClose();
+  }, [selectedSlug, onClose]);
+
+  const openDetail = useCallback((slug: string) => {
+    listScrollTopRef.current = scrollRef.current?.scrollTop ?? 0;
+    setSelectedSlug(slug);
+  }, []);
+
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    scroller.scrollTop = selectedSlug === null ? listScrollTopRef.current : 0;
+  }, [selectedSlug]);
 
   useEffect(() => {
     if (!open) return;
@@ -224,207 +269,242 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     <>
       <DialogHeader
         title={tr("hub.title")}
-        onClose={onClose}
+        onClose={handleClose}
         leading={selected ? (
           <Button
             type="button"
             variant="ghost"
-            onClick={() => setSelectedSlug(null)}
+            onClick={handleClose}
             aria-label={tr("hub.back")}
             className="ios-icon-button ios-dialog-header-close"
           >
             <span aria-hidden="true">‹</span>
           </Button>
         ) : undefined}
+        actions={selected ? undefined : (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => void refreshCatalog()}
+            disabled={loading || refreshing}
+            aria-label={tr("common.refresh")}
+            title={tr("common.refresh")}
+            className="ios-icon-button ios-dialog-header-close"
+          >
+            <IRefresh size={16} className={refreshing ? "animate-spin" : ""} />
+          </Button>
+        )}
       />
-      <div className="flex-1 min-h-0 overflow-y-auto scroll-y p-4 flex flex-col gap-3">
-        {account?.authed ? (
-          <div className="flex items-center gap-2 justify-between flex-wrap">
-            <span className="text-[12px] text-mut">
-              {tr(
-                "hub.accountSummary",
-                account.author?.nickname ?? "",
-                account.points ?? 0,
-                account.unlockedSlugs?.length ?? 0,
+      <div ref={scrollRef} className="relative flex-1 min-h-0 overflow-y-auto scroll-y">
+        {isMobile && (
+          <div
+            ref={pullIndicatorRef}
+            role={refreshing || pullStage !== "idle" ? "status" : undefined}
+            aria-hidden={!(refreshing || pullStage !== "idle") || undefined}
+            className="pointer-events-none absolute inset-x-0 opacity-0 flex items-center justify-center gap-2 text-[12px] text-mut overflow-hidden"
+            style={{ height: PULL_REFRESHING_HEIGHT, top: -PULL_REFRESHING_HEIGHT }}
+          >
+            {refreshing
+              ? <Loader className="w-4 h-4" />
+              : <IRefresh size={14} className={pullStage === "ready" ? "text-primary rotate-180 transition-transform duration-150" : "transition-transform duration-150"} />}
+            <span>
+              {refreshing
+                ? tr("hub.loading")
+                : pullStage === "ready"
+                  ? tr("hub.releaseToRefresh")
+                  : tr("hub.pullToRefresh")}
+            </span>
+          </div>
+        )}
+        <div ref={pullContentRef} className="p-4 flex flex-col gap-3">
+          {account?.authed ? (
+            <div className="flex items-center gap-2 justify-between flex-wrap">
+              <span className="text-[12px] text-mut">
+                {tr(
+                  "hub.accountSummary",
+                  account.author?.nickname ?? "",
+                  account.points ?? 0,
+                  account.unlockedSlugs?.length ?? 0,
+                )}
+              </span>
+              <Button variant="ghost" onClick={() => void logout()} className="min-h-[32px] text-[12px]">
+                {tr("hub.logout")}
+              </Button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] text-mut">{tr("hub.loginRequired")}</span>
+              <Button variant="secondary" onClick={() => setLoginOpen(true)} className="min-h-[32px] text-[12px]">
+                {tr("hub.login")}
+              </Button>
+            </div>
+          )}
+
+          {cart.length > 0 && (
+            <div className="flex items-center gap-2 justify-between flex-wrap rounded-(--r-sm) px-3 py-2 bg-s3">
+              <span className="text-[12px] font-semibold text-on">{tr("hub.cartTitle", cart.length)}</span>
+              <span className="flex items-center gap-2 flex-wrap">
+                {batchProgress && <span className="text-[11px] text-mut">{batchProgress}</span>}
+                <Button
+                  variant="ghost"
+                  disabled={batchBusy}
+                  onClick={() => setCart([])}
+                  className="min-h-[32px] text-[12px]"
+                >
+                  {tr("hub.clearCart")}
+                </Button>
+                <Button
+                  variant="primary"
+                  disabled={batchBusy || importingSlug !== null}
+                  onClick={() => void importMany(cart)}
+                  className="min-h-[32px] text-[12px]"
+                >
+                  {tr("hub.importAll", cart.length)}
+                </Button>
+              </span>
+            </div>
+          )}
+
+          {loading && !catalog && (
+            <div className="flex flex-col items-center gap-2 py-10">
+              <Loader className="w-6 h-6" />
+              <p className="text-[12px] text-mut">{tr("hub.loading")}</p>
+            </div>
+          )}
+
+          {error && !catalog && (
+            <div className="flex flex-col items-start gap-2 py-4">
+              <p role="alert" className="text-[12px] text-danger break-words">
+                {tr("hub.loadFailed", error)}
+              </p>
+              <Button variant="secondary" disabled={loading} onClick={() => void load()}>
+                {tr("hub.retry")}
+              </Button>
+            </div>
+          )}
+
+          {catalog && !selected && (
+            <>
+              <Input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={tr("hub.searchPlaceholder")}
+                aria-label={tr("hub.searchPlaceholder")}
+                className={isMobile ? "text-[16px]" : "text-[13px]"}
+              />
+              {filtered.length === 0 ? (
+                <p className="text-[12px] text-mut py-6 text-center">{tr("hub.empty")}</p>
+              ) : (
+                <ul className="flex flex-col gap-2 list-none p-0 m-0">
+                  {filtered.map((item) => (
+                    <li key={item.slug} className="flex items-stretch gap-2">
+                      <Button
+                        variant="secondary"
+                        onClick={() => openDetail(item.slug)}
+                        className="flex-1 min-w-0 text-left flex flex-col items-start gap-1 h-auto py-2.5 px-3"
+                      >
+                        <span className="flex items-center gap-2 flex-wrap">
+                          <span className="text-[13px] font-semibold text-on">{item.name}</span>
+                          <span className="text-[11px] text-mut">{tr("hub.version", item.version)}</span>
+                          {item.isAdult && <span className="text-[11px] text-danger">{tr("hub.adult")}</span>}
+                          {item.healthWarning && <span className="text-[11px] text-warn">{tr("hub.warning")}</span>}
+                        </span>
+                        <span className="text-[11.5px] text-mut line-clamp-2">{item.description}</span>
+                        <span className="text-[11px] text-mut flex gap-2 flex-wrap">
+                          <span>{tr("hub.author", item.authorNickname)}</span>
+                          <span>{tr("hub.imports", item.importCount)}</span>
+                          <span>{tr("hub.likes", item.likeCount)}</span>
+                          <span>{tr("hub.updated", dateText(item.updatedAt))}</span>
+                        </span>
+                      </Button>
+                      <Button
+                        variant={cart.includes(item.slug) ? "primary" : "secondary"}
+                        aria-pressed={cart.includes(item.slug)}
+                        onClick={() => toggleCart(item.slug)}
+                        className="shrink-0 text-[12px] min-w-[88px]"
+                      >
+                        {cart.includes(item.slug) ? tr("hub.removeFromCart") : tr("hub.addToCart")}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
               )}
-            </span>
-            <Button variant="ghost" onClick={() => void logout()} className="min-h-[32px] text-[12px]">
-              {tr("hub.logout")}
-            </Button>
-          </div>
-        ) : (
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12px] text-mut">{tr("hub.loginRequired")}</span>
-            <Button variant="secondary" onClick={() => setLoginOpen(true)} className="min-h-[32px] text-[12px]">
-              {tr("hub.login")}
-            </Button>
-          </div>
-        )}
+            </>
+          )}
 
-        {cart.length > 0 && (
-          <div className="flex items-center gap-2 justify-between flex-wrap rounded-(--r-sm) px-3 py-2 bg-s3">
-            <span className="text-[12px] font-semibold text-on">{tr("hub.cartTitle", cart.length)}</span>
-            <span className="flex items-center gap-2 flex-wrap">
-              {batchProgress && <span className="text-[11px] text-mut">{batchProgress}</span>}
-              <Button
-                variant="ghost"
-                disabled={batchBusy}
-                onClick={() => setCart([])}
-                className="min-h-[32px] text-[12px]"
-              >
-                {tr("hub.clearCart")}
-              </Button>
-              <Button
-                variant="primary"
-                disabled={batchBusy || importingSlug !== null}
-                onClick={() => void importMany(cart)}
-                className="min-h-[32px] text-[12px]"
-              >
-                {tr("hub.importAll", cart.length)}
-              </Button>
-            </span>
-          </div>
-        )}
+          {catalog && selected && (
+            <div className="flex flex-col gap-3">
+              <div className="flex items-baseline gap-2 flex-wrap">
+                <h3 className="text-[15px] font-bold text-on">{selected.name}</h3>
+                <span className="text-[12px] text-mut">{tr("hub.version", selected.version)}</span>
+                {selected.isAdult && <span className="text-[11px] text-danger">{tr("hub.adult")}</span>}
+              </div>
+              <p className="text-[12.5px] text-on m-0">{selected.description}</p>
+              <p className="text-[12px] text-mut m-0">{tr("hub.author", selected.authorNickname)}</p>
 
-        {loading && !catalog && (
-          <div className="flex flex-col items-center gap-2 py-10">
-            <Loader className="w-6 h-6" />
-            <p className="text-[12px] text-mut">{tr("hub.loading")}</p>
-          </div>
-        )}
+              <div className="flex gap-2 flex-wrap">
+                <Button
+                  variant="primary"
+                  disabled={importingSlug !== null || batchBusy}
+                  onClick={() => void importSource(selected.slug)}
+                >
+                  {importingSlug === selected.slug ? tr("hub.importing") : tr("hub.import")}
+                </Button>
+                <Button
+                  variant={cart.includes(selected.slug) ? "primary" : "secondary"}
+                  aria-pressed={cart.includes(selected.slug)}
+                  disabled={batchBusy}
+                  onClick={() => toggleCart(selected.slug)}
+                >
+                  {cart.includes(selected.slug) ? tr("hub.removeFromCart") : tr("hub.addToCart")}
+                </Button>
+              </div>
 
-        {error && !catalog && (
-          <div className="flex flex-col items-start gap-2 py-4">
-            <p role="alert" className="text-[12px] text-danger break-words">
-              {tr("hub.loadFailed", error)}
-            </p>
-            <Button variant="secondary" disabled={loading} onClick={() => void load()}>
-              {tr("hub.retry")}
-            </Button>
-          </div>
-        )}
+              <div className="flex flex-col gap-1">
+                <span className="text-[12px] font-semibold text-on">{tr("hub.topics")}</span>
+                <span className="text-[12px] text-mut">{(selected.topics ?? []).join(" / ")}</span>
+              </div>
 
-        {catalog && !selected && (
-          <>
-            <Input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={tr("hub.searchPlaceholder")}
-              aria-label={tr("hub.searchPlaceholder")}
-              className={isMobile ? "text-[16px]" : "text-[13px]"}
-            />
-            {filtered.length === 0 ? (
-              <p className="text-[12px] text-mut py-6 text-center">{tr("hub.empty")}</p>
-            ) : (
-              <ul className="flex flex-col gap-2 list-none p-0 m-0">
-                {filtered.map((item) => (
-                  <li key={item.slug} className="flex items-stretch gap-2">
+              <div className="flex flex-col gap-1">
+                <span className="text-[12px] font-semibold text-on">{tr("hub.origins")}</span>
+                <span className="text-[12px] text-mut break-all">{(selected.origins ?? []).join("  ")}</span>
+              </div>
+
+              {selected.authorNote && (
+                <div className="flex flex-col gap-1">
+                  <span className="text-[12px] font-semibold text-on">{tr("hub.authorNote")}</span>
+                  <p className="text-[12px] text-mut m-0">{selected.authorNote}</p>
+                </div>
+              )}
+
+              <div className="flex gap-3 text-[12px] text-mut flex-wrap">
+                <span>{tr("hub.imports", selected.importCount)}</span>
+                <span>{tr("hub.likes", selected.likeCount)}</span>
+                <span>{tr("hub.updated", dateText(selected.updatedAt))}</span>
+              </div>
+
+              {versions.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <span className="text-[12px] font-semibold text-on">{tr("hub.versions", versions.length)}</span>
+                  {versions.map((item) => (
                     <Button
+                      key={item.slug}
                       variant="secondary"
                       onClick={() => setSelectedSlug(item.slug)}
-                      className="flex-1 min-w-0 text-left flex flex-col items-start gap-1 h-auto py-2.5 px-3"
+                      className="w-full text-left flex items-center justify-between gap-2"
                     >
-                      <span className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[13px] font-semibold text-on">{item.name}</span>
-                        <span className="text-[11px] text-mut">{tr("hub.version", item.version)}</span>
-                        {item.isAdult && <span className="text-[11px] text-danger">{tr("hub.adult")}</span>}
-                        {item.healthWarning && <span className="text-[11px] text-warn">{tr("hub.warning")}</span>}
-                      </span>
-                      <span className="text-[11.5px] text-mut line-clamp-2">{item.description}</span>
-                      <span className="text-[11px] text-mut flex gap-2 flex-wrap">
-                        <span>{tr("hub.author", item.authorNickname)}</span>
-                        <span>{tr("hub.imports", item.importCount)}</span>
-                        <span>{tr("hub.likes", item.likeCount)}</span>
-                        <span>{tr("hub.updated", dateText(item.updatedAt))}</span>
+                      <span className="text-[12px] text-on">{item.name}</span>
+                      <span className="text-[11px] text-mut">
+                        {tr("hub.version", item.version)} · {item.authorNickname}
                       </span>
                     </Button>
-                    <Button
-                      variant={cart.includes(item.slug) ? "primary" : "secondary"}
-                      aria-pressed={cart.includes(item.slug)}
-                      onClick={() => toggleCart(item.slug)}
-                      className="shrink-0 text-[12px] min-w-[88px]"
-                    >
-                      {cart.includes(item.slug) ? tr("hub.removeFromCart") : tr("hub.addToCart")}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </>
-        )}
-
-        {catalog && selected && (
-          <div className="flex flex-col gap-3">
-            <div className="flex items-baseline gap-2 flex-wrap">
-              <h3 className="text-[15px] font-bold text-on">{selected.name}</h3>
-              <span className="text-[12px] text-mut">{tr("hub.version", selected.version)}</span>
-              {selected.isAdult && <span className="text-[11px] text-danger">{tr("hub.adult")}</span>}
+                  ))}
+                </div>
+              )}
             </div>
-            <p className="text-[12.5px] text-on m-0">{selected.description}</p>
-            <p className="text-[12px] text-mut m-0">{tr("hub.author", selected.authorNickname)}</p>
-
-            <div className="flex gap-2 flex-wrap">
-              <Button
-                variant="primary"
-                disabled={importingSlug !== null || batchBusy}
-                onClick={() => void importSource(selected.slug)}
-              >
-                {importingSlug === selected.slug ? tr("hub.importing") : tr("hub.import")}
-              </Button>
-              <Button
-                variant={cart.includes(selected.slug) ? "primary" : "secondary"}
-                aria-pressed={cart.includes(selected.slug)}
-                disabled={batchBusy}
-                onClick={() => toggleCart(selected.slug)}
-              >
-                {cart.includes(selected.slug) ? tr("hub.removeFromCart") : tr("hub.addToCart")}
-              </Button>
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <span className="text-[12px] font-semibold text-on">{tr("hub.topics")}</span>
-              <span className="text-[12px] text-mut">{(selected.topics ?? []).join(" / ")}</span>
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <span className="text-[12px] font-semibold text-on">{tr("hub.origins")}</span>
-              <span className="text-[12px] text-mut break-all">{(selected.origins ?? []).join("  ")}</span>
-            </div>
-
-            {selected.authorNote && (
-              <div className="flex flex-col gap-1">
-                <span className="text-[12px] font-semibold text-on">{tr("hub.authorNote")}</span>
-                <p className="text-[12px] text-mut m-0">{selected.authorNote}</p>
-              </div>
-            )}
-
-            <div className="flex gap-3 text-[12px] text-mut flex-wrap">
-              <span>{tr("hub.imports", selected.importCount)}</span>
-              <span>{tr("hub.likes", selected.likeCount)}</span>
-              <span>{tr("hub.updated", dateText(selected.updatedAt))}</span>
-            </div>
-
-            {versions.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <span className="text-[12px] font-semibold text-on">{tr("hub.versions", versions.length)}</span>
-                {versions.map((item) => (
-                  <Button
-                    key={item.slug}
-                    variant="secondary"
-                    onClick={() => setSelectedSlug(item.slug)}
-                    className="w-full text-left flex items-center justify-between gap-2"
-                  >
-                    <span className="text-[12px] text-on">{item.name}</span>
-                    <span className="text-[11px] text-mut">
-                      {tr("hub.version", item.version)} · {item.authorNickname}
-                    </span>
-                  </Button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </>
   );
@@ -432,9 +512,9 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   return (
     <>
       {isMobile ? (
-        <Sheet open={open} onClose={onClose} label={tr("hub.title")}>{content}</Sheet>
+        <Sheet open={open} onClose={handleClose} label={tr("hub.title")}>{content}</Sheet>
       ) : (
-        <Modal open={open} onClose={onClose} label={tr("hub.title")} width={720}>{content}</Modal>
+        <Modal open={open} onClose={handleClose} label={tr("hub.title")} width={720}>{content}</Modal>
       )}
       {loginDialog}
     </>

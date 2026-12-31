@@ -1348,6 +1348,8 @@
     "hub.loginTitle": "Sign in to Source Plaza",
     "hub.logout": "Sign out",
     "hub.origins": "Domains",
+    "hub.pullToRefresh": "Pull down to refresh catalog",
+    "hub.releaseToRefresh": "Release to refresh",
     "hub.removeFromCart": "Remove from basket",
     "hub.retry": "Retry",
     "hub.searchPlaceholder": "Search names, authors, or tags",
