@@ -46,7 +46,7 @@
 **结构骨架**（纯 JSON）：`schemaVersion:1`、`id`、`name`、`version`（三段 semver）、`apiVersion`、`runtime:{kind:"quickjs",entry}`、`network:{origins,mediaOrigins,publishOrigins,mode?}`、`capabilities`、`catalog`、`media`、`account?`、顶层包为 `{schemaVersion,manifest,code,updateUrls}`（源码字段名是 **`code`** 不是 `source`；平铺会报 `missing field schemaVersion/manifest`）。
 
 - `manifest.name` **一律用站点域名**（子域不同写实际访问域），`author` 填真实署名（禁留占位词 `"author"`）。
-- `description` 与实际开启能力一致；`capabilities` 与导出方法 **1:1**，删掉模板死代码；未实现能力设 `false`（禁虚标也禁漏接）。
+- `description` **一律留空字符串 `""`**（不写任何内容）；能力声明以 `capabilities` 为准（禁虚标/漏接），`capabilities` 与导出方法 **1:1**，删掉模板死代码。
 - **schema 易错点**：`capabilities.detail`/`playback` 是**结构体**不是布尔（写 `detail:true` 报 `invalid type: boolean, expected struct`）；`playback.hls/mp4/flv` 开关必须覆盖 `playback()` **全部真实返回分支**；纯图文源只需 `search:true`+`posts:true` 并导出 `post({id})`，严禁伪造集表/假播放；`catalog.channels` 项为 `{id,label,icon?,sorts?}`，`sorts` 项为 `{key,name,default?}`（不是 id/label）。
 - **`updateUrls` 不得填来源短链/个人分享链**（随时失效会造成自动更新静默断掉）；只填确认过的稳定 HTTPS 直链，没有就 `[]`。
 - **通配域名只允许** `https://*.<domain>.<tld>`（`*.` 后至少两级、无端口/路径/认证）。
@@ -75,7 +75,7 @@
 
 - **三层做完再落盘**：master 清单 → master 指向的子清单域 → **首个分片的 302/301 终点 + `#EXT-X-KEY` URI 域**（用 `redirect:false` 手动跟两跳打印域名链）。只扫清单前 N 行、不跟重定向 = 只做了第一层，补域循环的真因。
 - **分片落点是一个池时**（随机公共 IPFS 网关/池化域）：发现即对该池**批量采样一次收敛**（如 200 条 CID 并发采样），再整表生成 `mediaOrigins`；**禁验收逐轮补一个域**（每补一次多跑一轮整站验收）。补域清单**由脚本生成数组直接喂编辑器，不手抄**（手抄漏项会造成第三轮 FAIL）。
-- **轮换型聚合站必须「通配域 + 运行时现取」**：`mediaOrigins` 写 `https://*.主域` 覆盖同族并保留已知具体域；播放域在 `playback()` 内运行时现取，**禁把某次实测域写死进 code 常量或回退链**；换域不得影响旧 ID（收藏/历史/选季映射继续可用），把轮换写进 `description` 让偶发失败被认成站情不是源坏。
+- **轮换型聚合站必须「通配域 + 运行时现取」**：`mediaOrigins` 写 `https://*.主域` 覆盖同族并保留已知具体域；播放域在 `playback()` 内运行时现取，**禁把某次实测域写死进 code 常量或回退链**；换域不得影响旧 ID（收藏/历史/选季映射继续可用），把轮换事实写进**交付汇报**（`description` 保持留空），让偶发失败被认成站情不是源坏。
 
 ---
 
@@ -121,8 +121,8 @@
 ## 9. 交付与汇报口径
 - 交付可直接导入的 v1 单文件 JSON；**无脚本环境就交付 `manifest.json`+`source.js` 两份源码文本**，并说明未签名、待本地签名与真机。
 - **逐项标「通过 / 未通过 / 未测 / 不适用 / 待真机验证」并写明测试平台**：能打包、能导入、能播放、已上架是**四个不同结论**；只测手机就不标 TV 通过。
-- **写进 `description` 与汇报的计数一律由脚本从实测数据算出再注入，别手写**（频道数/线路数/域名数/集数上限从数据 reduce）。
-- 已知限制写进 `description` 或当面说明（搜索上限、部分影片无可播源、账号链路未实测），**别隐瞒成「完全可用」**；失败先分清是站点侧还是我方可控，别把网络侧问题包装成已修复。
+- **写进汇报的计数一律由脚本从实测数据算出再注入，别手写**（频道数/线路数/域名数/集数上限从数据 reduce）。
+- 已知限制写进**交付汇报**、`description` 保持留空（搜索上限、部分影片无可播源、账号链路未实测等一律不进 manifest），**别隐瞒成「完全可用」**；失败先分清是站点侧还是我方可控，别把网络侧问题包装成已修复。
 - 回复语言跟随用户；不在回复里复述站点露骨标题/标签/缩略图。
 
 ---
