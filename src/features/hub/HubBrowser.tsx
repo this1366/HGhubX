@@ -8,12 +8,13 @@ import { useToast } from "../../shared/model/store";
 import { PULL_REFRESHING_HEIGHT, usePullToRefresh } from "../account/usePullToRefresh";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
-import { IBell, IEyeOff, IRefresh, IUpload } from "../../shared/ui/icons";
+import { IBell, ICoin, IEyeOff, IRefresh, IUpload } from "../../shared/ui/icons";
 import { DialogHeader, Modal, Sheet } from "../../shared/ui/ui";
 import { dedupeRules, isItemBlocked, loadBlockRules, saveBlockRules, type BlockRule } from "./blockRules";
 import HubBlockModal from "./HubBlockModal";
 import HubInboxModal from "./HubInboxModal";
 import { loadReadIds, messageKey, saveReadIds } from "./inboxRead";
+import HubPointsModal from "./HubPointsModal";
 import HubUploadModal from "./HubUploadModal";
 
 type HubFilter = "all" | "updatable" | "installed" | "unlocked" | "locked";
@@ -64,6 +65,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const [inboxLoading, setInboxLoading] = useState(false);
   const [inboxError, setInboxError] = useState("");
   const [inboxReadIds, setInboxReadIds] = useState<Set<string>>(() => new Set());
+  const [pointsOpen, setPointsOpen] = useState(false);
   const [keyInput, setKeyInput] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState("");
@@ -103,7 +105,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
 
   const { pullContentRef, pullIndicatorRef, pullStage } = usePullToRefresh({
     scrollRef,
-    active: open && !selectedSlug && !loginOpen && !uploadOpen && !blockOpen && !inboxOpen,
+    active: open && !selectedSlug && !loginOpen && !uploadOpen && !blockOpen && !inboxOpen && !pointsOpen,
     disabled: !isMobile || refreshing,
     refreshing,
     onRefresh: refreshCatalog,
@@ -561,6 +563,17 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 <Button
                   type="button"
                   variant="ghost"
+                  onClick={() => setPointsOpen(true)}
+                  aria-label={tr("hub.pointsTitle")}
+                  title={tr("hub.pointsTitle")}
+                  className="min-h-[32px] text-[12px] px-2 flex items-center gap-1"
+                >
+                  <ICoin size={16} />
+                  <span>{account.points ?? 0}</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
                   onClick={() => { setInboxOpen(true); void loadInbox(false); }}
                   aria-label={tr("hub.inboxTitle")}
                   title={tr("hub.inboxTitle")}
@@ -851,6 +864,13 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         open={uploadOpen}
         onClose={() => setUploadOpen(false)}
         onUploaded={() => void refreshCatalog()}
+      />
+      <HubPointsModal
+        open={pointsOpen}
+        onClose={() => setPointsOpen(false)}
+        loggedIn={account?.authed === true}
+        onBalanceChanged={() => { void api.hubAccount().then(setAccount).catch(() => {}); }}
+        onViewUnlocked={() => { setFilter("unlocked"); setSelectedSlug(null); }}
       />
     </>
   );

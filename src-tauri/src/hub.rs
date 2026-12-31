@@ -24,6 +24,9 @@ const LOGIN_PATH: &str = "/api/authors/login";
 const LOGOUT_PATH: &str = "/api/authors/logout";
 const ME_PATH: &str = "/api/authors/me";
 const INBOX_PATH: &str = "/api/authors/me/inbox";
+const POINTS_PATH: &str = "/api/authors/me/points";
+const POINTS_RECIPIENT_PATH: &str = "/api/points/recipient";
+const POINTS_TRANSFER_PATH: &str = "/api/points/transfer";
 const DOWNLOAD_URLS_PATH: &str = "/api/download-urls";
 const CHALLENGE_PATH: &str = "/api/challenge?action=upload";
 const SOURCES_PATH: &str = "/api/sources";
@@ -340,6 +343,122 @@ pub async fn hub_inbox() -> Result<Value, String> {
     }
     serde_json::from_str(&text)
         .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource"))
+}
+
+fn encode_query_value(value: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(value.len());
+    for byte in value.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(*byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(*byte as char);
+        } else {
+            out.push('%');
+            out.push(HEX[(byte >> 4) as usize] as char);
+            out.push(HEX[(byte & 0x0f) as usize] as char);
+        }
+    }
+    out
+}
+
+fn is_valid_author_ref(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '@' | '-'))
+}
+
+/// 积分余额与流水：`GET /api/authors/me/points?limit=25&offset=0`。
+/// 401/403 视为登录失效并清空本地 Cookie；未登录返回 `{ authed: false, ledger: [] }`。
+#[tauri::command]
+pub async fn hub_points(limit: Option<u32>, offset: Option<u32>) -> Result<Value, String> {
+    let limit = limit.unwrap_or(25).clamp(1, 100);
+    let offset = offset.unwrap_or(0).min(100_000);
+    let cookie = cookie_header();
+    if cookie.is_empty() {
+        return Ok(serde_json::json!({ "authed": false, "balance": 0, "ledger": [] }));
+    }
+    let path = format!("{POINTS_PATH}?limit={limit}&offset={offset}");
+    let (status, _cookies, text) = send_hub(
+        reqwest::Method::GET,
+        &path,
+        None,
+        Some(&cookie),
+        &[],
+    )
+    .await?;
+    if matches!(status, 401 | 403) {
+        clear_cookies();
+        return Ok(serde_json::json!({ "authed": false, "balance": 0, "ledger": [] }));
+    }
+    if !(200..300).contains(&status) {
+        return Err(crate::i18n_err::fmt1("error.hubRequestFailed", status));
+    }
+    serde_json::from_str(&text)
+        .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource"))
+}
+
+/// 核对积分收款人：`GET /api/points/recipient?q=...`，支持作者 ID / @TG 用户名 / 数字 ID。
+#[tauri::command]
+pub async fn hub_points_recipient(q: String) -> Result<Value, String> {
+    let q = q.trim().to_string();
+    if q.len() > 128 || !is_valid_author_ref(&q) {
+        return Err(crate::i18n_err::key("error.hubRecipientInvalid"));
+    }
+    let cookie = cookie_header();
+    if cookie.is_empty() {
+        return Err(crate::i18n_err::key("error.hubNotLoggedIn"));
+    }
+    let path = format!("{POINTS_RECIPIENT_PATH}?q={}", encode_query_value(&q));
+    let (status, _cookies, text) = send_hub(
+        reqwest::Method::GET,
+        &path,
+        None,
+        Some(&cookie),
+        &[],
+    )
+    .await?;
+    match status {
+        401 | 403 => {
+            clear_cookies();
+            Err(crate::i18n_err::key("error.hubNotLoggedIn"))
+        }
+        400 | 404 | 422 => Err(crate::i18n_err::key("error.hubRecipientInvalid")),
+        200..=299 => serde_json::from_str(&text)
+            .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource")),
+        _ => Err(crate::i18n_err::fmt1("error.hubRequestFailed", status)),
+    }
+}
+
+/// 积分转账：`POST /api/points/transfer` `{ toAuthorId, amount }`。
+/// 402 映射为余额不足，400/404/409/422 映射为不满足转账条件（如签到天数、未绑定、不能转给自己）。
+#[tauri::command]
+pub async fn hub_points_transfer(to_author_id: String, amount: u64) -> Result<Value, String> {
+    let to_author_id = to_author_id.trim().to_string();
+    if !is_valid_author_ref(&to_author_id) || !(1..=1_000_000_000).contains(&amount) {
+        return Err(crate::i18n_err::key("error.hubTransferNotAllowed"));
+    }
+    let cookie = cookie_header();
+    if cookie.is_empty() {
+        return Err(crate::i18n_err::key("error.hubNotLoggedIn"));
+    }
+    let (status, _cookies, text) = send_hub(
+        reqwest::Method::POST,
+        POINTS_TRANSFER_PATH,
+        Some(serde_json::json!({ "toAuthorId": to_author_id, "amount": amount })),
+        Some(&cookie),
+        &[],
+    )
+    .await?;
+    match status {
+        401 | 403 => {
+            clear_cookies();
+            Err(crate::i18n_err::key("error.hubNotLoggedIn"))
+        }
+        402 => Err(crate::i18n_err::key("error.hubInsufficientPoints")),
+        400 | 404 | 409 | 422 => Err(crate::i18n_err::key("error.hubTransferNotAllowed")),
+        200..=299 => serde_json::from_str(&text)
+            .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource")),
+        _ => Err(crate::i18n_err::fmt1("error.hubRequestFailed", status)),
+    }
 }
 
 /// 用广场密钥登录：`POST /api/authors/login` `{ "key": "..." }`。

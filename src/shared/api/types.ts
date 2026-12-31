@@ -435,6 +435,49 @@ export type HubInbox = {
   items: HubInboxMessage[];
 };
 
+export type HubPointsLedgerEntry = {
+  id?: string | number;
+  kind: string;
+  delta: number;
+  balanceAfter: number;
+  createdAt: number;
+  meta?: { requestTitle?: string };
+};
+
+export type HubPoints = {
+  authed: boolean;
+  balance?: number;
+  checkedInToday?: boolean;
+  checkinStreak?: number;
+  checkinDays?: number;
+  checkinReward?: number;
+  diceRemainingToday?: number;
+  diceDailyLimit?: number;
+  unlockedCount?: number;
+  unlockCost?: number;
+  likeReward?: number;
+  unlockAuthorEvery?: number;
+  unlockAuthorShare?: number;
+  transferFeePercent?: number;
+  transferExempt?: boolean;
+  transferMinCheckinDays?: number;
+  ledger?: HubPointsLedgerEntry[];
+};
+
+export type HubPointsRecipient = {
+  authorId?: string;
+  nickname?: string;
+  bound?: boolean;
+};
+
+export type HubPointsTransferResult = {
+  recipientNickname?: string;
+  amount?: number;
+  fee?: number;
+  netAmount?: number;
+  balance?: number;
+};
+
 export type HubDownloadUrls = {
   mode: "direct" | "preset";
   items?: { slug: string; url: string }[];
