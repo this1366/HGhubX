@@ -487,7 +487,8 @@ export type HubPointsLedgerEntry = {
 };
 
 export type HubPoints = {
-  authed: boolean;
+  /** 服务端成功响应不携带该字段（由客户端 Rust 层注入）；仅未登录/登录失效时为 false。 */
+  authed?: boolean;
   balance?: number;
   checkedInToday?: boolean;
   checkinStreak?: number;

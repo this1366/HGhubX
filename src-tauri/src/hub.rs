@@ -371,6 +371,8 @@ fn is_valid_author_ref(value: &str) -> bool {
 
 /// 积分余额与流水：`GET /api/authors/me/points?limit=25&offset=0`。
 /// 401/403 视为登录失效并清空本地 Cookie；未登录返回 `{ authed: false, ledger: [] }`。
+/// 成功响应服务端不携带 `authed` 字段（契约见 docs/rfc/0002-hub-client.md），
+/// 能通过 Cookie 校验拿到 200 即视为已登录，这里统一补上 `authed: true`。
 #[tauri::command]
 pub async fn hub_points(limit: Option<u32>, offset: Option<u32>) -> Result<Value, String> {
     let limit = limit.unwrap_or(25).clamp(1, 100);
@@ -395,8 +397,12 @@ pub async fn hub_points(limit: Option<u32>, offset: Option<u32>) -> Result<Value
     if !(200..300).contains(&status) {
         return Err(crate::i18n_err::fmt1("error.hubRequestFailed", status));
     }
-    serde_json::from_str(&text)
-        .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource"))
+    let mut doc: Value = serde_json::from_str(&text)
+        .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource"))?;
+    if let Some(obj) = doc.as_object_mut() {
+        obj.insert("authed".into(), Value::Bool(true));
+    }
+    Ok(doc)
 }
 
 /// 核对积分收款人：`GET /api/points/recipient?q=...`，支持作者 ID / @TG 用户名 / 数字 ID。

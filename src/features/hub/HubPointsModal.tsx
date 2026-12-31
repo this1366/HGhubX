@@ -93,7 +93,7 @@ export default function HubPointsModal({
 
   const submitTransfer = async (event: FormEvent) => {
     event.preventDefault();
-    if (transferBusy || !points?.authed) return;
+    if (transferBusy || points?.authed === false) return;
     const target = recipient?.authorId ?? recipientQuery.trim();
     const value = Number(amount.trim());
     setTransferError("");
@@ -130,7 +130,8 @@ export default function HubPointsModal({
   const feeNote = (points?.transferFeePercent ?? 0) > 0
     ? tr("hub.pointsFeeNote", points?.transferFeePercent ?? 0)
     : "";
-  const canTransfer = points?.authed === true
+  const canTransfer = !!points
+    && points.authed !== false
     && (points.transferExempt === true || (points.checkinDays ?? 0) >= (points.transferMinCheckinDays ?? 0));
   const ledger = points?.ledger ?? [];
   const timeText = (seconds: number) => {
@@ -174,7 +175,7 @@ export default function HubPointsModal({
           <p role="alert" className="text-[12px] text-danger break-words m-0">
             {tr("hub.pointsLoadFailed", loadError)}
           </p>
-        ) : points?.authed !== true ? (
+        ) : !points || points.authed === false ? (
           <p className="text-[12px] text-mut m-0">{tr("hub.pointsLoginRequired")}</p>
         ) : (
           <>
