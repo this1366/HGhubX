@@ -11,8 +11,8 @@ import { Loader } from "../../shared/ui/ios/effects";
 import { IRefresh } from "../../shared/ui/icons";
 import { DialogHeader, Modal, Sheet } from "../../shared/ui/ui";
 
-type HubFilter = "all" | "updatable" | "installed" | "locked";
-type HubItemStatus = "updatable" | "installed" | "locked";
+type HubFilter = "all" | "updatable" | "installed" | "unlocked" | "locked";
+type HubItemStatus = "updatable" | "installed" | "unlocked" | "locked";
 
 /** 与 Rust `source::manifest::parse_semver` / `semver_gt` 保持同一口径。 */
 function parseSemver(version: string): [number, number, number] | null {
@@ -268,7 +268,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     const local = installedById.get(item.slug) ?? installedById.get(item.baseManifestId);
     if (local) return semverGt(item.version, local.version) ? "updatable" : "installed";
     if (!unlockedSet.has(item.slug) && !unlockedSet.has(item.baseManifestId)) return "locked";
-    return null;
+    return "unlocked";
   }, [installedById, unlockedSet]);
 
   const counts = useMemo(() => {
@@ -281,13 +281,20 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       else if (status === "installed") installedCount += 1;
       else if (status === "locked") locked += 1;
     }
-    return { all: items.length, updatable, installed: installedCount, locked };
+    return {
+      all: items.length,
+      updatable,
+      installed: installedCount,
+      unlocked: items.length - locked,
+      locked,
+    };
   }, [items, statusOf]);
 
   const matchesFilter = useCallback((item: HubCatalogItem) => {
     if (filter === "all") return true;
     const status = statusOf(item);
     if (filter === "installed") return status === "installed" || status === "updatable";
+    if (filter === "unlocked") return status !== "locked";
     return status === filter;
   }, [filter, statusOf]);
 
@@ -323,6 +330,9 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     }
     if (status === "installed") {
       return <span className="text-[11px] text-mut">{tr("hub.statusInstalled")}</span>;
+    }
+    if (status === "unlocked") {
+      return <span className="text-[11px] text-primary">{tr("hub.statusUnlocked")}</span>;
     }
     if (status === "locked") {
       return <span className="text-[11px] text-warn">{tr("hub.statusLocked")}</span>;
@@ -411,14 +421,20 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         <div ref={pullContentRef} className="p-4 flex flex-col gap-3">
           {account?.authed ? (
             <div className="flex items-center gap-2 justify-between flex-wrap">
-              <span className="text-[12px] text-mut">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => { setFilter("unlocked"); setSelectedSlug(null); }}
+                title={tr("hub.filterUnlocked", counts.unlocked)}
+                className="min-h-[28px] text-[12px] text-mut px-2"
+              >
                 {tr(
                   "hub.accountSummary",
                   account.author?.nickname ?? "",
                   account.points ?? 0,
                   account.unlockedSlugs?.length ?? 0,
                 )}
-              </span>
+              </Button>
               <Button variant="ghost" onClick={() => void logout()} className="min-h-[32px] text-[12px]">
                 {tr("hub.logout")}
               </Button>
@@ -490,6 +506,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                   ["all", tr("hub.filterAll", counts.all)],
                   ["updatable", tr("hub.filterUpdatable", counts.updatable)],
                   ["installed", tr("hub.filterInstalled", counts.installed)],
+                  ["unlocked", tr("hub.filterUnlocked", counts.unlocked)],
                   ["locked", tr("hub.filterLocked", counts.locked)],
                 ] as const).map(([key, label]) => (
                   <Button
