@@ -469,6 +469,7 @@ export const api = {
 
   /* 视频源插件（QuickJS 沙箱 + 剪贴板口令 / JSON / 链接导入） */
   sourceState: () => call<SourceStateSnapshot>("source_state"),
+  sourceExportPackage: (id: string) => call<string>("source_export_package", { id }),
   sourceIconsCached: (sourceIds: string[]): Promise<Record<string, string>> => {
     if (!sourceIds.length || typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
       return Promise.resolve({});

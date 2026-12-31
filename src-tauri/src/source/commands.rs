@@ -322,6 +322,23 @@ pub async fn source_state() -> Result<SharedSourceStateSnapshot, String> {
     Ok(store_arc().snapshot_shared())
 }
 
+/// 导出本地已安装源的原始包 JSON（上传源广场“从本地导入”用）。
+/// 与分享/局域网推送同一数据口径：直接读安装包的 `package.json` 序列化结果。
+#[tauri::command]
+pub async fn source_export_package(id: String) -> Result<String, String> {
+    let id = id.trim().to_string();
+    if id.is_empty() {
+        return Err(crate::i18n_err::key("error.sourceNotFound"));
+    }
+    tokio::task::spawn_blocking(move || {
+        store_arc()
+            .get_package_raw(&id)
+            .ok_or_else(|| crate::i18n_err::key("error.sourceNotFound"))
+    })
+    .await
+    .map_err(|e| crate::i18n_err::fmt1("error.sourceStoreIoFailed", e))?
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BundleImportFailure {
