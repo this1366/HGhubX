@@ -873,6 +873,18 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     }
   };
 
+  /** 列表卡片专用：名称最多 5 个字，超出以 ... 代替（详情页仍显示完整名称）。 */
+  const shortName = (name: string) => {
+    const chars = Array.from(name.trim());
+    return chars.length > 5 ? `${chars.slice(0, 5).join("")}...` : chars.join("");
+  };
+
+  /** 列表卡片专用：MM/DD HH:mm（详情页仍显示 YYYY/MM/DD HH:mm）。 */
+  const shortDateText = (seconds: number) => {
+    const text = dateText(seconds);
+    return text.length >= 11 ? text.slice(5) : text;
+  };
+
   const blockItem = (kind: "author" | "name" | "topic", value: string, label: string) => {
     if (!value || !label) return;
     addBlockRule({ kind, value, label });
@@ -1392,18 +1404,17 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                         className="ios-hub-item-card flex-1 min-w-0 text-left h-auto py-2.5 px-3"
                       >
                         <span className="flex items-center gap-2 flex-wrap w-full min-w-0">
-                          <span className="text-[13px] font-semibold text-on break-words">{item.name}</span>
+                          <span className="text-[13px] font-semibold text-on shrink-0">{shortName(item.name)}</span>
                           <span className="text-[11px] text-mut shrink-0">{tr("hub.version", item.version)}</span>
                           {statusBadge(statusOf(item))}
                           {item.isAdult && <span className="text-[11px] text-danger shrink-0">{tr("hub.adult")}</span>}
                           {item.healthWarning && <span className="text-[11px] text-warn shrink-0">{tr("hub.warning")}</span>}
                         </span>
-                        <span className="text-[11.5px] text-mut line-clamp-2 w-full min-w-0 break-words [overflow-wrap:anywhere]">{item.description}</span>
                         <span className="text-[11px] text-mut flex gap-x-2 gap-y-0.5 flex-wrap w-full min-w-0">
-                          <span className="max-w-full truncate">{tr("hub.author", item.authorNickname)}</span>
+                          <span className="max-w-full truncate">{item.authorNickname || item.author || ""}</span>
                           <span className="shrink-0">{tr("hub.imports", item.importCount)}</span>
                           <span className="shrink-0">{tr("hub.likes", item.likeCount)}</span>
-                          <span className="shrink-0">{tr("hub.updated", dateText(item.updatedAt))}</span>
+                          <span className="shrink-0">{shortDateText(item.updatedAt)}</span>
                         </span>
                       </Button>
                       <span className="flex flex-col gap-1.5 shrink-0">
