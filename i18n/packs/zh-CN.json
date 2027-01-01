@@ -1367,7 +1367,6 @@
     "hub.blockTopicPlaceholder": "输入标签",
     "hub.blocked": "已屏蔽「{0}」",
     "hub.unblocked": "已取消屏蔽「{0}」",
-    "hub.cartTitle": "选源篮（{0}）",
     "hub.clearCart": "清空",
     "hub.clearTagFilter": "清除标签",
     "hub.commentsAdmin": "管理员",

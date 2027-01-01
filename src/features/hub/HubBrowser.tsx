@@ -1263,31 +1263,6 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
             </div>
           ))}
 
-          {cart.length > 0 && (
-            <div className="flex items-center gap-2 justify-between flex-wrap rounded-(--r-sm) px-3 py-2 bg-s3">
-              <span className="text-[12px] font-semibold text-on">{tr("hub.cartTitle", cart.length)}</span>
-              <span className="flex items-center gap-2 flex-wrap">
-                {batchProgress && <span className="text-[11px] text-mut">{batchProgress}</span>}
-                <Button
-                  variant="ghost"
-                  disabled={batchBusy}
-                  onClick={() => setCart([])}
-                  className="min-h-[32px] text-[12px]"
-                >
-                  {tr("hub.clearCart")}
-                </Button>
-                <Button
-                  variant="primary"
-                  disabled={batchBusy || importingSlug !== null}
-                  onClick={() => requestBatch(cart)}
-                  className="min-h-[32px] text-[12px]"
-                >
-                  {tr("hub.importAll", cart.length)}
-                </Button>
-              </span>
-            </div>
-          )}
-
           {loading && !catalog && (
             <div className="flex flex-col items-center gap-2 py-10">
               <Loader className="w-6 h-6" />
@@ -1384,7 +1359,30 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 <>
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-[11px] text-mut">{tr("hub.listCount", filtered.length)}</span>
+                  {batchProgress && <span className="text-[11px] text-mut">{batchProgress}</span>}
                   <span className="flex-1" />
+                  {cart.length > 0 && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        disabled={batchBusy || importingSlug !== null}
+                        onClick={() => requestBatch(cart)}
+                        className="min-h-[26px] text-[11px] px-2 whitespace-nowrap"
+                      >
+                        {tr("hub.importAll", cart.length)}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={batchBusy}
+                        onClick={() => setCart([])}
+                        className="min-h-[26px] text-[11px] px-2 text-danger whitespace-nowrap"
+                      >
+                        {tr("hub.clearCart")}
+                      </Button>
+                    </>
+                  )}
                   <Button
                     type="button"
                     variant="secondary"
