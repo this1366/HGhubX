@@ -825,8 +825,10 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
 
   const content = (
     <>
+      {/* Android 详情页不渲染头部：没有任何 × 关闭按钮，也不留空白分隔条；
+          返回仍可走系统返回键 / 下滑把手 / 遮罩点击。列表态与桌面端照常显示头部。 */}
+      {(!isMobile || !selected) && (
       <DialogHeader
-        /* 列表态为图标行；详情态右上角保留关闭 ×（左上角留空，不再出现孤零零的关闭）。 */
         title=""
         onClose={handleClose}
         leading={selected ? <span className="flex-1" aria-hidden="true" /> : undefined}
@@ -916,6 +918,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
           </>
         )}
       />
+      )}
       <div ref={scrollRef} className="relative flex-1 min-h-0 overflow-y-auto scroll-y">
         {isMobile && (
           <div
@@ -937,8 +940,8 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
             </span>
           </div>
         )}
-        <div ref={pullContentRef} className="p-4 flex flex-col gap-3">
-          {/* 详情态隐藏账号摘要与登录入口，专注展示源信息；顶栏仅留关闭。
+        <div ref={pullContentRef} className={`p-4 flex flex-col gap-3${isMobile && selected ? " pt-6" : ""}`}>
+          {/* 详情态隐藏账号摘要与登录入口，专注展示源信息；Android 下无头部关闭按钮。
               一行排布：昵称（账号页）→ 积分 → 已购源 → 已下架。 */}
           {!selected && (account?.authed ? (
             <div className="flex items-center gap-1.5 flex-wrap">
