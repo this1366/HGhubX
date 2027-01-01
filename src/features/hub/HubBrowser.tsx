@@ -25,8 +25,12 @@ import {
   type FollowedAuthor,
 } from "./followAuthors";
 
-type HubFilter = "all" | "updatable" | "installed" | "unlocked" | "locked" | "today" | "follow" | "mine";
+type HubFilter = "all" | "updatable" | "installed" | "unlocked" | "locked"
+  | "today" | "todayListed" | "topLiked" | "topImported" | "follow" | "mine";
 type HubItemStatus = "updatable" | "installed" | "unlocked" | "locked";
+
+/** 「今日更新」按钮循环顺序，与源广场官网的排序/筛选口径对齐。 */
+const TODAY_CYCLE: readonly HubFilter[] = ["today", "todayListed", "topLiked", "topImported"];
 
 /** 与 Rust `source::manifest::parse_semver` / `semver_gt` 保持同一口径。 */
 function parseSemver(version: string): [number, number, number] | null {
@@ -63,6 +67,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const [filter, setFilter] = useState<HubFilter>("all");
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [account, setAccount] = useState<HubAccount | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
@@ -619,6 +624,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     let installedCount = 0;
     let locked = 0;
     let today = 0;
+    let todayListed = 0;
     let follow = 0;
     let mine = 0;
     for (const item of items) {
@@ -627,6 +633,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       else if (status === "installed") installedCount += 1;
       else if (status === "locked") locked += 1;
       if ((item.updatedAt ?? 0) >= startOfToday) today += 1;
+      if ((item.createdAt ?? 0) >= startOfToday) todayListed += 1;
       if (isFollowedItem(item)) follow += 1;
       if (isMineItem(item)) mine += 1;
     }
@@ -637,6 +644,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       unlocked: items.length - locked,
       locked,
       today,
+      todayListed,
       follow,
       mine,
     };
@@ -645,6 +653,8 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const matchesFilter = useCallback((item: HubCatalogItem) => {
     if (filter === "all") return true;
     if (filter === "today") return (item.updatedAt ?? 0) >= startOfToday;
+    if (filter === "todayListed") return (item.createdAt ?? 0) >= startOfToday;
+    if (filter === "topLiked" || filter === "topImported") return true;
     if (filter === "follow") return isFollowedItem(item);
     if (filter === "mine") return isMineItem(item);
     const status = statusOf(item);
@@ -655,13 +665,17 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return items.filter((item) => {
+    const list = items.filter((item) => {
       if (!matchesFilter(item)) return false;
+      if (tagFilter && !(item.topics ?? []).includes(tagFilter)) return false;
       if (!q) return true;
       return [item.name, item.slug, item.authorNickname, item.description, (item.topics ?? []).join(" ")]
         .some((field) => String(field ?? "").toLowerCase().includes(q));
     });
-  }, [items, query, matchesFilter]);
+    if (filter === "topLiked") return list.sort((a, b) => (b.likeCount ?? 0) - (a.likeCount ?? 0));
+    if (filter === "topImported") return list.sort((a, b) => (b.importCount ?? 0) - (a.importCount ?? 0));
+    return list;
+  }, [items, query, tagFilter, matchesFilter, filter]);
 
   const selected: HubCatalogItem | null = selectedSlug
     ? items.find((item) => item.slug === selectedSlug) ?? null
@@ -679,18 +693,10 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     }
   };
 
-  const hasRule = (kind: "author" | "name" | "topic", value: string) =>
-    blockRules.some((rule) => rule.kind === kind && rule.value.toLowerCase() === value.toLowerCase());
-
   const blockItem = (kind: "author" | "name" | "topic", value: string, label: string) => {
     if (!value || !label) return;
     addBlockRule({ kind, value, label });
     toast(tr("hub.blocked", label), "ok");
-  };
-
-  const toggleTopicBlock = (topic: string) => {
-    if (hasRule("topic", topic)) removeBlockRule({ kind: "topic", value: topic, label: topic });
-    else blockItem("topic", topic, topic);
   };
 
   /** 关注/取关作者（本地偏好），并持久化。 */
@@ -745,9 +751,19 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     return null;
   };
 
+  const cycleTodayFilter = () => {
+    setFilter((prev) => {
+      const idx = TODAY_CYCLE.indexOf(prev);
+      return TODAY_CYCLE[idx < 0 ? 0 : (idx + 1) % TODAY_CYCLE.length];
+    });
+  };
+  const todayCycleLabel = filter === "todayListed" ? tr("hub.filterTodayListed", counts.todayListed)
+    : filter === "topLiked" ? tr("hub.filterTopLiked")
+      : filter === "topImported" ? tr("hub.filterTopImported")
+        : tr("hub.filterToday", counts.today);
+
   const filterOptions: Array<[HubFilter, string]> = [
     ["all", tr("hub.filterAll", counts.all)],
-    ["today", tr("hub.filterToday", counts.today)],
     ["updatable", tr("hub.filterUpdatable", counts.updatable)],
     ["installed", tr("hub.filterInstalled", counts.installed)],
     ["unlocked", tr("hub.filterUnlocked", counts.unlocked)],
@@ -832,6 +848,21 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
             <Button
               type="button"
               variant="ghost"
+              onClick={() => { setInboxOpen(true); void loadInbox(false); }}
+              aria-label={tr("hub.inboxTitle")}
+              title={tr("hub.inboxTitle")}
+              className="ios-icon-button ios-dialog-header-close relative"
+            >
+              <IBell size={16} />
+              {inboxUnread > 0 && (
+                <span className="absolute top-0 right-0 min-w-[14px] h-[14px] px-0.5 rounded-full bg-primary text-on-primary text-[9px] font-semibold flex items-center justify-center leading-none">
+                  {inboxUnread > 99 ? "99+" : inboxUnread}
+                </span>
+              )}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
               onClick={() => setBlockOpen(true)}
               aria-label={tr("hub.blockTitle")}
               title={tr("hub.blockTitle")}
@@ -884,9 +915,9 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         )}
         <div ref={pullContentRef} className="p-4 flex flex-col gap-3">
           {/* 详情态隐藏账号摘要与登录入口，专注展示源信息；顶栏仅留关闭。
-              名字即账号入口：登录后显示昵称、未登录显示「账号」，点击打开账号页。 */}
+              一行排布：昵称（账号页）→ 积分 → 已购源 → 已下架。 */}
           {!selected && (account?.authed ? (
-            <div className="flex items-center gap-2 justify-between flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <Button
                 type="button"
                 variant="ghost"
@@ -894,37 +925,32 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 title={tr("hub.accountsTitle")}
                 className="min-h-[28px] text-[12px] text-mut px-2 whitespace-nowrap"
               >
-                {tr("hub.accountSummary", account.author?.nickname ?? "", account.unlockedSlugs?.length ?? 0)}
-                {hiddenUnlocked > 0 ? ` · ${tr("hub.accountHiddenUnlocked", hiddenUnlocked)}` : ""}
+                {account.author?.nickname || ""}
               </Button>
-              <span className="flex items-center gap-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => setPointsOpen(true)}
-                  aria-label={tr("hub.pointsTitle")}
-                  title={tr("hub.pointsTitle")}
-                  className="min-h-[32px] text-[12px] px-2 flex items-center gap-1"
-                >
-                  <ICoin size={16} />
-                  <span>{account.points ?? 0}</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => { setInboxOpen(true); void loadInbox(false); }}
-                  aria-label={tr("hub.inboxTitle")}
-                  title={tr("hub.inboxTitle")}
-                  className="ios-icon-button ios-dialog-header-close relative"
-                >
-                  <IBell size={16} />
-                  {inboxUnread > 0 && (
-                    <span className="absolute top-0 right-0 min-w-[14px] h-[14px] px-0.5 rounded-full bg-primary text-on-primary text-[9px] font-semibold flex items-center justify-center leading-none">
-                      {inboxUnread > 99 ? "99+" : inboxUnread}
-                    </span>
-                  )}
-                </Button>
-              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setPointsOpen(true)}
+                aria-label={tr("hub.pointsTitle")}
+                title={tr("hub.pointsTitle")}
+                className="min-h-[32px] text-[12px] px-2 flex items-center gap-1 whitespace-nowrap"
+              >
+                <ICoin size={16} />
+                <span>{account.points ?? 0}</span>
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => { setFilter("unlocked"); setSelectedSlug(null); }}
+                className="min-h-[28px] text-[12px] text-mut px-2 whitespace-nowrap"
+              >
+                {tr("hub.ownedSources", account.unlockedSlugs?.length ?? 0)}
+              </Button>
+              {hiddenUnlocked > 0 && (
+                <span className="text-[12px] text-mut px-1 whitespace-nowrap">
+                  {tr("hub.accountHiddenUnlocked", hiddenUnlocked)}
+                </span>
+              )}
             </div>
           ) : (
             <div className="flex items-center gap-2">
@@ -992,7 +1018,31 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 aria-label={tr("hub.searchPlaceholder")}
                 className={isMobile ? "text-[16px]" : "text-[13px]"}
               />
+              {tagFilter && (
+                <div className="flex items-center gap-2 rounded-(--r-sm) px-3 py-1.5 bg-s3">
+                  <span className="text-[12px] text-on">{tr("hub.tagFilter", tagFilter)}</span>
+                  <span className="flex-1" />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setTagFilter(null)}
+                    className="min-h-[26px] text-[11px] px-2"
+                  >
+                    {tr("hub.clearTagFilter")}
+                  </Button>
+                </div>
+              )}
               <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label={tr("hub.title")}>
+                <Button
+                  key="today-cycle"
+                  type="button"
+                  variant={TODAY_CYCLE.includes(filter) ? "primary" : "secondary"}
+                  aria-pressed={TODAY_CYCLE.includes(filter)}
+                  onClick={cycleTodayFilter}
+                  className="min-h-[30px] text-[12px] px-2.5"
+                >
+                  {todayCycleLabel}
+                </Button>
                 {filterOptions.map(([key, label]) => (
                   <Button
                     key={key}
@@ -1171,22 +1221,22 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
               <div className="flex flex-col gap-1">
                 <span className="text-[12px] font-semibold text-on">{tr("hub.topics")}</span>
                 <div className="flex gap-1.5 flex-wrap">
-                  {(selected.topics ?? []).map((topic) => {
-                    const blocked = hasRule("topic", topic);
-                    return (
-                      <Button
-                        key={topic}
-                        type="button"
-                        variant="ghost"
-                        onClick={() => toggleTopicBlock(topic)}
-                        aria-label={tr("hub.blockTopic", topic)}
-                        title={tr("hub.blockTopic", topic)}
-                        className={`min-h-[26px] text-[11px] px-2 ${blocked ? "line-through text-mut" : ""}`}
-                      >
-                        {topic}
-                      </Button>
-                    );
-                  })}
+                  {(selected.topics ?? []).map((topic) => (
+                    <Button
+                      key={topic}
+                      type="button"
+                      variant="secondary"
+                      onClick={() => {
+                        setTagFilter(topic);
+                        setFilter("all");
+                        setSelectedSlug(null);
+                      }}
+                      title={tr("hub.tagFilter", topic)}
+                      className="min-h-[26px] text-[11px] px-2.5 whitespace-nowrap"
+                    >
+                      {topic}
+                    </Button>
+                  ))}
                 </div>
               </div>
 

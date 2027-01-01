@@ -59,6 +59,8 @@ export default function HubUploadModal({
   const [localLoading, setLocalLoading] = useState(false);
   const [localSources, setLocalSources] = useState<InstalledSourceSummary[]>([]);
   const [organization, setOrganization] = useState<SourceOrganization>(EMPTY_ORGANIZATION);
+  /** 分组视图：all = 全部（含分组头），ungrouped = 未分组，其余为具体分组 id。 */
+  const [groupView, setGroupView] = useState<"all" | "ungrouped" | string>("all");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [localProgress, setLocalProgress] = useState<{ done: number; total: number } | null>(null);
 
@@ -68,6 +70,7 @@ export default function HubUploadModal({
     setResult(null);
     setLocalProgress(null);
     setSelectedIds(new Set());
+    setGroupView("all");
     let alive = true;
     setLocalLoading(true);
     api.sourceState()
@@ -87,6 +90,13 @@ export default function HubUploadModal({
     [localSources, organization],
   );
   const displayName = (source: InstalledSourceSummary) => sourceDisplayName(source, organization);
+  const visibleSources = useMemo(() => {
+    if (groupView === "all") return localSources;
+    if (groupView === "ungrouped") return buckets.ungrouped;
+    return buckets.groups.find((group) => group.id === groupView)?.sources ?? [];
+  }, [groupView, localSources, buckets]);
+  const visibleIds = useMemo(() => visibleSources.map((source) => source.id), [visibleSources]);
+  const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
 
   const toggleOne = (id: string) => {
     setSelectedIds((prev) => {
@@ -107,10 +117,17 @@ export default function HubUploadModal({
       return next;
     });
   };
+  /** 全选/取消当前分组视图内的源（不影响其他分组已选）。 */
   const toggleAll = () => {
-    setSelectedIds((prev) => (localSources.length > 0 && prev.size === localSources.length
-      ? new Set<string>()
-      : new Set(localSources.map((source) => source.id))));
+    if (!visibleIds.length) return;
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      const all = visibleIds.every((id) => next.has(id));
+      for (const id of visibleIds) {
+        if (all) next.delete(id); else next.add(id);
+      }
+      return next;
+    });
   };
 
   const pickFile = async (file?: File) => {
@@ -240,18 +257,52 @@ export default function HubUploadModal({
                     onClick={toggleAll}
                     className="min-h-[28px] text-[12px]"
                   >
-                    {selectedIds.size === localSources.length
+                    {allVisibleSelected
                       ? tr("hub.uploadLocalNone")
                       : tr("hub.uploadLocalAll")}
                   </Button>
                 </span>
               )}
             </div>
-            {localSources.length === 0 ? (
+            {organization.groups.length > 0 && (
+              <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label={tr("hub.uploadLocalGroupFilter")}>
+                <Button
+                  type="button"
+                  variant={groupView === "all" ? "primary" : "secondary"}
+                  disabled={busy}
+                  onClick={() => setGroupView("all")}
+                  className="min-h-[26px] text-[11px] px-2"
+                >
+                  {tr("hub.uploadLocalGroupAll")}
+                </Button>
+                {organization.groups.map((group) => (
+                  <Button
+                    key={group.id}
+                    type="button"
+                    variant={groupView === group.id ? "primary" : "secondary"}
+                    disabled={busy}
+                    onClick={() => setGroupView(group.id)}
+                    className="min-h-[26px] text-[11px] px-2"
+                  >
+                    {group.name}
+                  </Button>
+                ))}
+                <Button
+                  type="button"
+                  variant={groupView === "ungrouped" ? "primary" : "secondary"}
+                  disabled={busy}
+                  onClick={() => setGroupView("ungrouped")}
+                  className="min-h-[26px] text-[11px] px-2"
+                >
+                  {tr("hub.uploadLocalUngrouped")}
+                </Button>
+              </div>
+            )}
+            {localSources.length === 0 || visibleSources.length === 0 ? (
               <p className="text-[11px] text-mut m-0">{tr("hub.uploadLocalEmpty")}</p>
             ) : (
               <div className="flex flex-col gap-1.5 max-h-56 overflow-y-auto scroll-y rounded-lg border border-[var(--ios-edge)] p-2">
-                {buckets.groups.map((group) => {
+                {groupView === "all" && buckets.groups.map((group) => {
                   const ids = group.sources.map((source) => source.id);
                   const allSelected = ids.every((id) => selectedIds.has(id));
                   return (
@@ -279,9 +330,9 @@ export default function HubUploadModal({
                     </div>
                   );
                 })}
-                {buckets.ungrouped.length > 0 && (
+                {(groupView === "all" || groupView === "ungrouped") && buckets.ungrouped.length > 0 && (
                   <div className="flex flex-col gap-1">
-                    {buckets.groups.length > 0 && (
+                    {(groupView === "all" && buckets.groups.length > 0) && (
                       <span className="text-[12px] font-semibold text-on py-0.5">{tr("hub.uploadLocalUngrouped")}</span>
                     )}
                     {buckets.ungrouped.map((source) => (
@@ -297,6 +348,17 @@ export default function HubUploadModal({
                     ))}
                   </div>
                 )}
+                {groupView !== "all" && groupView !== "ungrouped" && visibleSources.map((source) => (
+                  <label key={source.id} className="flex items-center gap-2 py-0.5 cursor-pointer">
+                    <SourceCheckbox
+                      checked={selectedIds.has(source.id)}
+                      disabled={busy}
+                      onChange={() => toggleOne(source.id)}
+                    />
+                    <span className="text-[12px] text-on truncate flex-1 min-w-0">{displayName(source)}</span>
+                    <span className="text-[11px] text-mut shrink-0">v{source.version}</span>
+                  </label>
+                ))}
               </div>
             )}
             <Button
