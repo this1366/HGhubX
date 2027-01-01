@@ -182,9 +182,12 @@ function SinglePreviewDetails({
   );
 }
 
-export default function SourceImportPrompt({ input, file, onClose, onImported }: {
+export default function SourceImportPrompt({ input, file, urls, sourceHost, onClose, onImported }: {
   input: string;
   file?: PendingSourceFile;
+  /** 源广场批量购买后传入多个下载链接，复用同一导入选择页。 */
+  urls?: string[];
+  sourceHost?: string;
   onClose: () => void;
   onImported: () => void;
 }) {
@@ -197,6 +200,7 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
 
   // Deep-link preview state (only active when `!file`).
   const isDeepLink = !file;
+  const isUrls = Boolean(urls && urls.length > 0);
   const [previewLoading, setPreviewLoading] = useState(isDeepLink);
   const [previewError, setPreviewError] = useState("");
   const [preview, setPreview] = useState<SourceImportPreview | null>(null);
@@ -248,7 +252,7 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
   }, [discardStagedPreview, onClose]);
 
   const loadPreview = useCallback(async () => {
-    if (!isDeepLink || !input) return;
+    if (!isDeepLink || (!isUrls && !input)) return;
     const reqId = ++previewReqRef.current;
     discardStagedPreview();
     setPreviewLoading(true);
@@ -258,7 +262,9 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
     setGroupSelection(EMPTY_GROUP_SELECTION);
     setSelectedIds(new Set());
     try {
-      const res = await api.sourcePreviewImport(input);
+      const res = isUrls
+        ? await api.sourcePreviewUrls(urls ?? [], sourceHost)
+        : await api.sourcePreviewImport(input);
       if (!mountedRef.current || previewReqRef.current !== reqId) {
         if (res.kind !== "subscription") {
           void api.sourceDiscardPreview(res.previewId).catch(() => {});
@@ -272,7 +278,13 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
       activePreviewIdRef.current = res.previewId;
       setPreview(res);
       if (res.kind === "bundle") {
-        setSelectedIds(new Set(res.items.map((item) => item.id)));
+        // 源广场批量导入默认仅选新增与更新，可一键切换「全选」。
+        setSelectedIds(new Set(
+          (isUrls
+            ? res.items.filter((item) => item.installStatus === "new" || item.installStatus === "upgrade")
+            : res.items
+          ).map((item) => item.id),
+        ));
       }
     } catch (e) {
       if (!mountedRef.current || previewReqRef.current !== reqId) return;
@@ -282,7 +294,7 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
         setPreviewLoading(false);
       }
     }
-  }, [isDeepLink, input, discardStagedPreview]);
+  }, [isDeepLink, isUrls, input, urls, sourceHost, discardStagedPreview]);
 
   useEffect(() => {
     if (!isDeepLink) return;
@@ -473,7 +485,7 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
 
   // Deep-link preview card (Desktop Modal / Mobile Sheet)
   const fallbackHost = extractPreviewInputHost(input);
-  const displayHost = (preview && preview.sourceHost) || fallbackHost;
+  const displayHost = (preview && preview.sourceHost) || sourceHost || fallbackHost;
   const hostBadgeLabel = displayHost
     ? tr("source.previewFromHost", displayHost)
     : tr("source.previewFromShareCode");
@@ -595,7 +607,7 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
               </span>
               <span>{previewError}</span>
             </div>
-            <RawSourceDisclosure input={input} toast={toast} />
+            {!isUrls && <RawSourceDisclosure input={input} toast={toast} />}
           </div>
 
           <footer className="hg-imp-footer">
@@ -858,7 +870,7 @@ export default function SourceImportPrompt({ input, file, onClose, onImported }:
               </div>
             )}
 
-            <RawSourceDisclosure input={input} toast={toast} />
+            {!isUrls && <RawSourceDisclosure input={input} toast={toast} />}
           </div>
 
           <footer className="hg-imp-footer">

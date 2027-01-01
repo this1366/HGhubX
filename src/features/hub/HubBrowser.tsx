@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, isMobile, type InstalledSourceSummary } from "../../shared/api/api";
 import { isPostCard } from "../../shared/api/cardKind";
 import type { HubAccount, HubCatalog, HubCatalogItem, HubInbox, HubInboxMessage, HubSavedAccount, VideoCard } from "../../shared/api/types";
@@ -27,6 +27,8 @@ import {
   isAuthorFollowed, loadFollowedAuthors, markAuthorSeen, saveFollowedAuthors, toggleFollowAuthor,
   type FollowedAuthor,
 } from "./followAuthors";
+
+const SourceImportPrompt = lazy(() => import("../../app/SourceImportPrompt"));
 
 type HubFilter = "all" | "updatable" | "installed" | "unlocked" | "locked"
   | "today" | "todayListed" | "topLiked" | "topImported" | "follow" | "mine";
@@ -176,6 +178,8 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   // 导入前置确认：与本地一致的重装确认 / 消耗积分解锁确认。
   const [reimportAsk, setReimportAsk] = useState<HubCatalogItem | null>(null);
   const [unlockAsk, setUnlockAsk] = useState<{ slugs: string[]; names: string[]; after: string[]; testSlug?: string } | null>(null);
+  // 批量购买后：先展示应用自带的导入选择页，由用户勾选后真正导入。
+  const [hubImportPrompt, setHubImportPrompt] = useState<{ urls: string[] } | null>(null);
   const [askBusy, setAskBusy] = useState(false);
   const [askError, setAskError] = useState("");
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -228,7 +232,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
 
   const { pullContentRef, pullIndicatorRef, pullStage } = usePullToRefresh({
     scrollRef,
-    active: open && !selectedSlug && !loginOpen && !uploadOpen && !blockOpen && !inboxOpen && !pointsOpen && !requestsOpen && !followOpen && !accountsOpen && !reimportAsk && !unlockAsk,
+    active: open && !selectedSlug && !loginOpen && !uploadOpen && !blockOpen && !inboxOpen && !pointsOpen && !requestsOpen && !followOpen && !accountsOpen && !reimportAsk && !unlockAsk && !hubImportPrompt,
     disabled: !isMobile || refreshing,
     refreshing,
     onRefresh: refreshCatalog,
@@ -239,7 +243,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   // 若详情是从关注动态点进来的则回到关注动态弹窗，否则回到列表首页；
   // 只有列表态的返回才关闭源广场弹窗。
   const handleClose = useCallback(() => {
-    if (importActiveRef.current || Date.now() < importGuardUntilRef.current) return;
+    if (hubImportPrompt || importActiveRef.current || Date.now() < importGuardUntilRef.current) return;
     if (selectedSlug) {
       setSelectedSlug(null);
       if (followReturnRef.current) {
@@ -249,11 +253,12 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       return;
     }
     onClose();
-  }, [selectedSlug, onClose]);
+  }, [hubImportPrompt, selectedSlug, onClose]);
 
   // 完整退出源广场（关闭整个弹窗）后，关注动态恢复默认全部折叠。
   useEffect(() => {
     if (open) return;
+    setHubImportPrompt(null);
     followReturnRef.current = false;
     setFollowExpanded(new Set());
   }, [open]);
@@ -670,6 +675,21 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       const after = unlockAsk.after;
       const testItem = unlockAsk.testSlug ? items.find((entry) => entry.slug === unlockAsk.testSlug) : undefined;
       setAccount(await api.hubAccount());
+      // 批量购买后先弹出应用内置的导入选择页，由用户决定「仅选新增与更新」或「全选」。
+      if (after.length > 1) {
+        try {
+          const urls = await api.hubDownloadUrls(after);
+          const list = urls.mode === "preset" && urls.url
+            ? [urls.url]
+            : (urls.items ?? []).map((item) => item.url).filter(Boolean);
+          if (list.length > 1) {
+            setHubImportPrompt({ urls: list });
+            return;
+          }
+        } catch {
+          // 拿不到下载链接时回退到原有逐个导入流程，避免已付款却未导入。
+        }
+      }
       if (after.length) void runImport(after, testItem ? () => void testPlay(testItem) : undefined);
       else if (testItem) void testPlay(testItem);
     } catch (err) {
@@ -1870,6 +1890,25 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
           setVoteCounts((prev) => ({ ...prev, [slug]: { ...prev[slug], commentCount: count } }));
         }}
       />
+      {hubImportPrompt && (
+        <Suspense fallback={null}>
+          <SourceImportPrompt
+            input=""
+            urls={hubImportPrompt.urls}
+            sourceHost="hub.zxsos.codes"
+            onClose={() => setHubImportPrompt(null)}
+            onImported={() => {
+              setHubImportPrompt(null);
+              notifySourceChanged();
+              void loadInstalled();
+              setCart([]);
+              setSelectedSlug(null);
+              void api.hubAccount().then(setAccount).catch(() => {});
+              importGuardUntilRef.current = Date.now() + 1500;
+            }}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

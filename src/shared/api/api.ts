@@ -492,6 +492,8 @@ export const api = {
     call<SourceResolveResult>("source_resolve_import", { input, activate }),
   sourcePreviewImport: (input: string) =>
     call<SourceImportPreview>("source_preview_import", { input }),
+  sourcePreviewUrls: (urls: string[], sourceHost?: string) =>
+    call<SourceImportPreview>("source_preview_urls", { urls, sourceHost: sourceHost ?? null }),
   sourceCommitPreview: (previewId: string, selectedIds?: string[] | null, activate = false) =>
     call<SourceResolveResult>("source_commit_preview", {
       previewId,

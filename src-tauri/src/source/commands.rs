@@ -802,6 +802,16 @@ pub async fn source_preview_import(
         }
     };
 
+    build_import_preview(raw_pkgs, was_bundle, source_host, false).await
+}
+
+/// 从已解析的源包列表生成导入预览（校验、去重、暂存），供单输入与多 URL 预览共用。
+async fn build_import_preview(
+    raw_pkgs: Vec<Arc<SourcePackage>>,
+    was_bundle: bool,
+    source_host: Option<String>,
+    force_bundle: bool,
+) -> Result<SourceImportPreview, String> {
     let store = store_arc();
     let allow_untrusted = store.allow_untrusted();
     let (valid_pkgs, items, invalid) = tokio::task::spawn_blocking(
@@ -879,7 +889,7 @@ pub async fn source_preview_import(
     .map_err(|e| crate::i18n_err::fmt1("error.sourceStoreIoFailed", e))??;
 
     let preview_id = stage_preview_packages(valid_pkgs);
-    if !was_bundle || (items.len() == 1 && invalid.is_empty()) {
+    if !force_bundle && (!was_bundle || (items.len() == 1 && invalid.is_empty())) {
         let item = items.into_iter().next().expect("checked non-empty");
         return Ok(SourceImportPreview::Single {
             preview_id,
@@ -893,6 +903,67 @@ pub async fn source_preview_import(
         items,
         invalid,
     })
+}
+
+/// 源广场批量购买后：把多个下载链接解析为同一个 bundle 预览，供用户自行勾选导入。
+#[tauri::command]
+pub async fn source_preview_urls(
+    app: tauri::AppHandle,
+    urls: Vec<String>,
+    source_host: Option<String>,
+) -> Result<SourceImportPreview, String> {
+    let urls: Vec<String> = urls
+        .into_iter()
+        .map(|url| url.trim().to_string())
+        .filter(|url| !url.is_empty() && url.len() <= 2048)
+        .collect();
+    if urls.is_empty() || urls.len() > 1000 {
+        return Err(crate::i18n_err::key("error.sourceShareBundleEmpty"));
+    }
+    emit_transfer_progress(&app, "import", "fetching", 0, urls.len(), None);
+    let sem = Arc::new(Semaphore::new(4));
+    let mut join_set = JoinSet::new();
+    for (idx, url) in urls.into_iter().enumerate() {
+        let permit_sem = Arc::clone(&sem);
+        let app_ref = app.clone();
+        join_set.spawn(async move {
+            let _permit = permit_sem.acquire_owned().await.ok();
+            let raw = resolve_raw_input_with_progress(&url, Some(&app_ref)).await?;
+            let pkgs = tokio::task::spawn_blocking(move || -> Result<Vec<SourcePackage>, String> {
+                match decode_share_bundle_entry(&raw)? {
+                    Some(DecodedShareBundle::Sources(pkgs)) => Ok(pkgs),
+                    Some(DecodedShareBundle::Index(_)) => Err(crate::i18n_err::key(
+                        "error.sourceShareBundleNestedNotAllowed",
+                    )),
+                    None => Ok(vec![decode_package_input(&raw)?]),
+                }
+            })
+            .await
+            .map_err(|_| crate::i18n_err::key("error.sourceShareCodeDecompressFailed"))??;
+            Ok::<(usize, Vec<SourcePackage>), String>((idx, pkgs))
+        });
+    }
+    let mut fetched: Vec<(usize, Vec<SourcePackage>)> = Vec::with_capacity(join_set.len());
+    while let Some(res) = join_set.join_next().await {
+        match res {
+            Ok(Ok(part)) => fetched.push(part),
+            Ok(Err(err)) => {
+                join_set.abort_all();
+                return Err(err);
+            }
+            Err(_) => {
+                join_set.abort_all();
+                return Err(crate::i18n_err::key("error.sourceFetchRemoteFailed"));
+            }
+        }
+    }
+    fetched.sort_by_key(|(idx, _)| *idx);
+    let raw_pkgs: Vec<Arc<SourcePackage>> = fetched
+        .into_iter()
+        .flat_map(|(_, pkgs)| pkgs.into_iter().map(Arc::new))
+        .collect();
+    emit_transfer_progress(&app, "import", "parsing", 0, 0, None);
+    build_import_preview(raw_pkgs, true, source_host, true).await
 }
 
 #[tauri::command]

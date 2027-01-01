@@ -1192,6 +1192,7 @@ pub fn run() {
             source::commands::source_import,
             source::commands::source_resolve_import,
             source::commands::source_preview_import,
+            source::commands::source_preview_urls,
             source::commands::source_commit_preview,
             source::commands::source_discard_preview,
             source::commands::source_resolve_file_import,
