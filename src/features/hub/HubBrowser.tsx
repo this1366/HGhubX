@@ -3,7 +3,7 @@ import { api, isMobile, type InstalledSourceSummary } from "../../shared/api/api
 import { isPostCard } from "../../shared/api/cardKind";
 import type { HubAccount, HubCatalog, HubCatalogItem, HubInbox, HubInboxMessage, VideoCard } from "../../shared/api/types";
 import { formatUserError } from "../../shared/api/errorFormat";
-import { tr, useLocale } from "../../shared/i18n";
+import { tr } from "../../shared/i18n";
 import { notifySourceChanged } from "../../shared/lib/sourceEvents";
 import { useNavigationActions, useToast } from "../../shared/model/store";
 import { PULL_REFRESHING_HEIGHT, usePullToRefresh } from "../account/usePullToRefresh";
@@ -64,7 +64,6 @@ function semverGt(candidate: string, current: string): boolean {
  * 预览/验签/安装管线，广场包不享受任何信任豁免。
  */
 export default function HubBrowser({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const locale = useLocale();
   const toast = useToast();
   const { push } = useNavigationActions();
   const [catalog, setCatalog] = useState<HubCatalog | null>(null);
@@ -709,10 +708,13 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     ? items.filter((item) => item.groupId === selected.groupId && item.slug !== selected.slug)
     : [];
 
+  /** 更新时间格式：本地时区 `YYYY/MM/DD HH:mm`，如 2026/12/31 14:21。 */
   const dateText = (seconds: number) => {
     if (!Number.isFinite(seconds) || seconds <= 0) return "";
     try {
-      return new Date(seconds * 1000).toLocaleDateString(locale);
+      const date = new Date(seconds * 1000);
+      const pad = (n: number) => String(n).padStart(2, "0");
+      return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
     } catch {
       return "";
     }
