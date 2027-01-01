@@ -1332,6 +1332,7 @@
     "feed.volumeUpDown": "調高 / 調低音量",
     "hub.accountHiddenUnlocked": "已下架 {0}",
     "hub.accountIdCopied": "已複製賬號：{0}",
+    "hub.accountQuickSwitchHint": "點擊切換賬號 · 長按登入其他賬號",
     "hub.accountSwitched": "已切換到 {0}",
     "hub.accountsAdd": "登入其他賬號",
     "hub.accountsCurrent": "當前",

@@ -52,7 +52,7 @@
 
 **登录**：`POST /api/authors/login`（same-origin 凭据），请求体 `{"key":"hgak_…"}`；成功响应通过 `Set-Cookie` 下发会话，Cookie 名不固定，客户端按 `Set-Cookie` 原样保存 name=value，登录后再用 `GET /api/authors/me` 取账号态。`POST /api/authors/logout` 为登出入口。登录只保存 Cookie（`hub_session.json`，0600），不保存密钥本身。**待核实**：Cookie 过期时间与登录失败时的错误响应字段（当前任意非 2xx 均映射为 `error.hubLoginFailed`）。
 
-**多账号切换（本地）**：保存列表存 `hub_accounts.json`（0600，上限 10 个，条目为 `authorId/nickname/savedAt/cookies`，不含密钥）。`GET /api/authors/me` 成功后以响应身份自动登记/刷新当前会话条目（同时覆盖旧版单会话文件的迁移与 Cookie 轮换），401/403 时移除 `active` 条目；命令 `hub_saved_accounts` / `hub_switch_account(authorId)`（换 Cookie 后立即 /me 校验并激活）/ `hub_remove_saved_account(authorId)`（删除当前生效账号时同时清空本地会话）。登出走服务端 `POST /api/authors/logout`，会话随之失效，故同步从保存列表移除当前账号；其他保存账号不受影响，未登录状态下也可直接切回。账号弹窗标题显示「账号 · 当前账号昵称」，列表中各账号的作者 ID 支持长按复制。
+**多账号切换（本地）**：保存列表存 `hub_accounts.json`（0600，上限 10 个，条目为 `authorId/nickname/savedAt/cookies`，不含密钥）。`GET /api/authors/me` 成功后以响应身份自动登记/刷新当前会话条目（同时覆盖旧版单会话文件的迁移与 Cookie 轮换），401/403 时移除 `active` 条目；命令 `hub_saved_accounts` / `hub_switch_account(authorId)`（换 Cookie 后立即 /me 校验并激活）/ `hub_remove_saved_account(authorId)`（删除当前生效账号时同时清空本地会话）。登出走服务端 `POST /api/authors/logout`，会话随之失效，故同步从保存列表移除当前账号；其他保存账号不受影响，未登录状态下也可直接切回。账号弹窗标题显示「账号 · 当前账号昵称」，列表中各账号的作者 ID 支持长按复制。源广场账号行昵称在「已登录且存在其他保存账号」时点击直接切换到该账号、长按打开登录页；未登录或仅有一个保存账号时点击仍打开账号弹窗（长按无额外行为）。
 
 ### 目录条目字段
 

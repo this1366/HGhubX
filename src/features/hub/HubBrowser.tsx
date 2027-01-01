@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, isMobile, type InstalledSourceSummary } from "../../shared/api/api";
 import { isPostCard } from "../../shared/api/cardKind";
-import type { HubAccount, HubCatalog, HubCatalogItem, HubInbox, HubInboxMessage, VideoCard } from "../../shared/api/types";
+import type { HubAccount, HubCatalog, HubCatalogItem, HubInbox, HubInboxMessage, HubSavedAccount, VideoCard } from "../../shared/api/types";
 import { formatUserError } from "../../shared/api/errorFormat";
 import { tr } from "../../shared/i18n";
 import { notifySourceChanged } from "../../shared/lib/sourceEvents";
@@ -146,6 +146,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
   const [account, setAccount] = useState<HubAccount | null>(null);
+  const [savedAccounts, setSavedAccounts] = useState<HubSavedAccount[]>([]);
   const [loginOpen, setLoginOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [blockOpen, setBlockOpen] = useState(false);
@@ -393,6 +394,47 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     }
     // 弹窗保持打开：用户可在列表内继续切换或退出登录。
   }, [loadInbox]);
+
+  const loadSavedAccounts = useCallback(async () => {
+    try {
+      const res = await api.hubSavedAccounts();
+      setSavedAccounts(res.accounts ?? []);
+    } catch {
+      /* 断网/读取失败时保留上次列表，交互退回账号弹窗 */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open) void loadSavedAccounts();
+  }, [open, account?.author?.id, loadSavedAccounts]);
+
+  // 已登录且存在其他保存账号时，点击账号名直接切换；长按打开登录页。
+  const otherSavedAccount = useMemo(
+    () => savedAccounts.find((row) => !row.active && row.authorId !== (account?.author?.id ?? "")),
+    [savedAccounts, account?.author?.id],
+  );
+  const quickSwitchEnabled = account?.authed === true && !!otherSavedAccount;
+
+  const quickSwitchAccount = useCallback(async (target: HubSavedAccount) => {
+    try {
+      const doc = await api.hubSwitchAccount(target.authorId);
+      handleAccountSwitched(doc);
+      toast(
+        doc.authed
+          ? tr("hub.accountSwitched", doc.author?.nickname || target.nickname || target.authorId)
+          : tr("hub.accountsExpired"),
+        doc.authed ? "ok" : "info",
+      );
+      void loadSavedAccounts();
+    } catch (err) {
+      toast(formatUserError(err), "info");
+    }
+  }, [handleAccountSwitched, loadSavedAccounts, toast]);
+
+  const accountNamePress = useSharedLongPress({
+    enabled: quickSwitchEnabled,
+    onLongPress: () => setLoginOpen(true),
+  });
 
   /** 真正执行导入；成功后留在源广场列表页（toast 提示，本地源状态后台刷新）。 */
   const runImport = async (slugs: string[], onDone?: () => void) => {
@@ -1216,10 +1258,15 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
           {!selected && (account?.authed ? (
             <div className="flex items-center gap-1.5 flex-wrap">
               <Button
+                {...accountNamePress.bind}
                 type="button"
                 variant="ghost"
-                onClick={() => setAccountsOpen(true)}
-                title={tr("hub.accountsTitle")}
+                onClick={(event) => {
+                  if (accountNamePress.consumeSuppressedClick(event)) return;
+                  if (quickSwitchEnabled && otherSavedAccount) void quickSwitchAccount(otherSavedAccount);
+                  else setAccountsOpen(true);
+                }}
+                title={quickSwitchEnabled ? tr("hub.accountQuickSwitchHint") : tr("hub.accountsTitle")}
                 className="min-h-[28px] text-[12px] text-mut px-2 whitespace-nowrap"
               >
                 {account.author?.nickname || ""}
