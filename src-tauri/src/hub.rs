@@ -199,8 +199,19 @@ fn upsert_saved_account(doc: &mut SavedAccounts, author_id: &str, nickname: &str
     doc.active = id.to_string();
 }
 
-/// 当前会话失效（401/403）时同步移除对应的保存账号。
-/// 清除当前激活标记但**保留保存的账号条目**：
+/// 服务端确认登出后移除对应的保存账号（该会话已失效，不能再用）。
+fn forget_active_saved_account() {
+    let mut saved = load_saved_accounts();
+    if saved.active.is_empty() {
+        return;
+    }
+    let active = saved.active.clone();
+    saved.accounts.retain(|a| a.author_id != active);
+    saved.active.clear();
+    let _ = save_saved_accounts(&saved);
+}
+
+/// 当前会话失效（401/403）或断网时清除当前激活标记，但**保留保存的账号条目**：
 /// 网关偶发 403 / 断网恢复后仍可一键切换回来，不必重新输入密钥。
 fn clear_active_saved_account_flag() {
     let mut saved = load_saved_accounts();
