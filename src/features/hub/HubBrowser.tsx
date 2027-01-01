@@ -842,8 +842,17 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     });
     if (filter === "topLiked") return list.sort((a, b) => (b.likeCount ?? 0) - (a.likeCount ?? 0));
     if (filter === "topImported") return list.sort((a, b) => (b.importCount ?? 0) - (a.importCount ?? 0));
+    // 关注筛选：未解锁源排在最前，组内仍按更新日期倒序。
+    if (filter === "follow") {
+      return list.sort((a, b) => {
+        const aLocked = statusOf(a) === "locked" ? 0 : 1;
+        const bLocked = statusOf(b) === "locked" ? 0 : 1;
+        if (aLocked !== bLocked) return aLocked - bLocked;
+        return (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
+      });
+    }
     return list;
-  }, [rawItems, items, query, tagFilter, matchesFilter, filter]);
+  }, [rawItems, items, query, tagFilter, matchesFilter, filter, statusOf]);
 
   const selected: HubCatalogItem | null = selectedSlug
     ? rawItems.find((item) => item.slug === selectedSlug) ?? null
@@ -1009,11 +1018,17 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     : tr("hub.filterAll", counts.all);
   const toggleAllFollow = () => setFilter((prev) => (prev === "all" ? "follow" : "all"));
 
+  // 「未解锁」按钮兼作 未解锁 ↔ 已安装 切换，默认显示「未解锁」。
+  const lockedInstalledActive = filter === "locked" || filter === "installed";
+  const lockedInstalledLabel = filter === "installed"
+    ? tr("hub.filterInstalled", counts.installed)
+    : tr("hub.filterLocked", counts.locked);
+  const toggleLockedInstalled = () => setFilter((prev) => (prev === "locked" ? "installed" : "locked"));
+
   const filterOptions: Array<[HubFilter, string]> = [
     ["all", allFollowLabel],
     ...(counts.updatable > 0 ? [["updatable", tr("hub.filterUpdatable", counts.updatable)] as [HubFilter, string]] : []),
-    ["installed", tr("hub.filterInstalled", counts.installed)],
-    ["locked", tr("hub.filterLocked", counts.locked)],
+    ["locked", lockedInstalledLabel],
     ...(account?.author && counts.mine > 0 ? [["mine", tr("hub.filterMine", counts.mine)] as [HubFilter, string]] : []),
   ];
 
@@ -1303,6 +1318,16 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                         variant={allFollowActive ? "primary" : "secondary"}
                         aria-pressed={allFollowActive}
                         onClick={toggleAllFollow}
+                        className="min-h-[30px] text-[12px] px-2.5"
+                      >
+                        {label}
+                      </Button>
+                    ) : key === "locked" ? (
+                      <Button
+                        type="button"
+                        variant={lockedInstalledActive ? "primary" : "secondary"}
+                        aria-pressed={lockedInstalledActive}
+                        onClick={toggleLockedInstalled}
                         className="min-h-[30px] text-[12px] px-2.5"
                       >
                         {label}
@@ -1728,7 +1753,6 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         loggedIn={account?.authed === true}
         nickname={account?.author?.nickname}
         onBalanceChanged={() => { void api.hubAccount().then(setAccount).catch(() => {}); }}
-        onViewUnlocked={() => { setFilter("unlocked"); setSelectedSlug(null); }}
       />
       <HubRequestsModal
         open={requestsOpen}

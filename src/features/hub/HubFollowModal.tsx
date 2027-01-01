@@ -44,7 +44,13 @@ export default function HubFollowModal({
       const needle = author.authorId.toLowerCase();
       const sources = items
         .filter((item) => (item.authorId || "").toLowerCase() === needle)
-        .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+        .sort((a, b) => {
+          // 未解锁源排在最前，组内仍按更新日期倒序。
+          const aLocked = statusOf(a) === "locked" ? 0 : 1;
+          const bLocked = statusOf(b) === "locked" ? 0 : 1;
+          if (aLocked !== bLocked) return aLocked - bLocked;
+          return (b.updatedAt ?? 0) - (a.updatedAt ?? 0);
+        });
       const maxUpdatedAt = sources.reduce((max, item) => Math.max(max, item.updatedAt ?? 0), 0);
       const newCount = sources.filter((item) => (item.updatedAt ?? 0) > author.lastSeenUpdatedAt).length;
       const attentionCount = sources.filter((item) => {

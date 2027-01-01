@@ -153,10 +153,10 @@ export default function HubAccountsModal({
                 {account.active ? (
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="secondary"
                     disabled={switchingId !== null}
                     onClick={() => void removeAccount(account)}
-                    className="min-h-[28px] text-[11px] px-2 text-danger"
+                    className="min-h-[28px] text-[11px] px-2.5 text-danger"
                   >
                     {tr("hub.accountsRemove")}
                   </Button>
@@ -167,16 +167,16 @@ export default function HubAccountsModal({
                       variant="primary"
                       disabled={switchingId !== null}
                       onClick={() => void switchTo(account)}
-                      className="min-h-[28px] text-[11px] px-2"
+                      className="min-h-[28px] text-[11px] px-2.5"
                     >
                       {switchingId === account.authorId ? tr("hub.accountsSwitching") : tr("hub.accountsSwitch")}
                     </Button>
                     <Button
                       type="button"
-                      variant="ghost"
+                      variant="secondary"
                       disabled={switchingId !== null}
                       onClick={() => void removeAccount(account)}
-                      className="min-h-[28px] text-[11px] px-2 text-mut"
+                      className="min-h-[28px] text-[11px] px-2.5 text-danger"
                     >
                       {tr("hub.accountsRemove")}
                     </Button>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { api } from "../../shared/api/api";
 import type { HubPoints, HubPointsRecipient, HubPointsTransferResult } from "../../shared/api/types";
 import { formatUserError } from "../../shared/api/errorFormat";
@@ -33,7 +33,6 @@ export default function HubPointsModal({
   loggedIn,
   nickname,
   onBalanceChanged,
-  onViewUnlocked,
 }: {
   open: boolean;
   onClose: () => void;
@@ -41,7 +40,6 @@ export default function HubPointsModal({
   /** 当前登录账号昵称：弹窗标题直接显示账号名，便于多账号下区分。 */
   nickname?: string;
   onBalanceChanged: () => void;
-  onViewUnlocked: () => void;
 }) {
   const locale = useLocale();
   const [points, setPoints] = useState<HubPoints | null>(null);
@@ -140,6 +138,17 @@ export default function HubPointsModal({
     && points.authed !== false
     && (points.transferExempt === true || (points.checkinDays ?? 0) >= (points.transferMinCheckinDays ?? 0));
   const ledger = points?.ledger ?? [];
+  // 今日新增积分：仅统计本地时区当天流水中的正增量，不把减少计入。
+  const todayGain = useMemo(() => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const startSec = Math.floor(start.getTime() / 1000);
+    return ledger.reduce((sum, entry) => {
+      if (!(entry.delta > 0)) return sum;
+      const ts = entry.createdAt > 1e12 ? entry.createdAt / 1000 : entry.createdAt;
+      return ts >= startSec ? sum + entry.delta : sum;
+    }, 0);
+  }, [ledger]);
   const timeText = (seconds: number) => {
     if (!Number.isFinite(seconds) || seconds <= 0) return "";
     try {
@@ -204,16 +213,9 @@ export default function HubPointsModal({
                   points.unlockedCount ?? 0,
                 )}
               </span>
-              <div className="flex gap-2 flex-wrap">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => { onClose(); onViewUnlocked(); }}
-                  className="min-h-[30px] text-[12px]"
-                >
-                  {tr("hub.pointsViewUnlocked", points.unlockedCount ?? 0)}
-                </Button>
-              </div>
+              <span className="text-[11px] text-primary">
+                {tr("hub.pointsTodayGained", todayGain)}
+              </span>
               <p className="text-[11px] text-mut m-0">
                 {tr(
                   "hub.pointsRule",
