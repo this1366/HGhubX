@@ -1896,7 +1896,10 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
             input=""
             urls={hubImportPrompt.urls}
             sourceHost="hub.zxsos.codes"
-            onClose={() => setHubImportPrompt(null)}
+            onClose={() => {
+              setHubImportPrompt(null);
+              setCart([]);
+            }}
             onImported={() => {
               setHubImportPrompt(null);
               notifySourceChanged();
