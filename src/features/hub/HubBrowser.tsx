@@ -167,9 +167,10 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   useEffect(() => {
     if (!open) return;
     let alive = true;
+    // 断网/网关异常时保留上次成功账号态，避免被误判为未登录。
     api.hubAccount()
       .then((res) => { if (alive) setAccount(res); })
-      .catch(() => { if (alive) setAccount(null); });
+      .catch(() => {});
     return () => { alive = false; };
   }, [open]);
 

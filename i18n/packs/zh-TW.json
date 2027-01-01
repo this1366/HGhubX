@@ -1472,6 +1472,7 @@
     "hub.pointsRecipientUnbound": "· 對方尚未綁定 Telegram，暫不可轉入",
     "hub.pointsRefreshing": "重新整理中…",
     "hub.pointsRule": "首次解鎖他人源 -{0} 分（解鎖後永久免費更新，本人/共創免費）；作品有效首讚 +{1} 分，被他人首次解鎖 +{2} 分。",
+    "hub.pointsSessionInvalid": "登入狀態已失效或網路異常，請重新整理重試，或從「賬號」切換登入",
     "hub.pointsSummary": "{0}（連簽 {1} 天）· 趣味點數餘 {2}/{3} 次 · 已解鎖 {4} 源",
     "hub.pointsTitle": "我的積分",
     "hub.pointsTransferLocked": "還需累計簽到 {0} 天開放轉出（目前 {1} 天，先私訊 @usagehubbot 發 /checkin 簽到 1 天即可{2}）。",

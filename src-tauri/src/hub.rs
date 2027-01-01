@@ -200,13 +200,13 @@ fn upsert_saved_account(doc: &mut SavedAccounts, author_id: &str, nickname: &str
 }
 
 /// 当前会话失效（401/403）时同步移除对应的保存账号。
-fn forget_active_saved_account() {
+/// 清除当前激活标记但**保留保存的账号条目**：
+/// 网关偶发 403 / 断网恢复后仍可一键切换回来，不必重新输入密钥。
+fn clear_active_saved_account_flag() {
     let mut saved = load_saved_accounts();
     if saved.active.is_empty() {
         return;
     }
-    let active = saved.active.clone();
-    saved.accounts.retain(|a| a.author_id != active);
     saved.active.clear();
     let _ = save_saved_accounts(&saved);
 }
@@ -412,7 +412,7 @@ async fn account_document() -> Result<Value, String> {
     .await?;
     if matches!(status, 401 | 403) {
         clear_cookies();
-        forget_active_saved_account();
+        clear_active_saved_account_flag();
         return Ok(serde_json::json!({ "authed": false }));
     }
     if !(200..300).contains(&status) {
@@ -994,10 +994,18 @@ pub async fn hub_account() -> Result<Value, String> {
 #[tauri::command]
 pub async fn hub_logout() -> Result<(), String> {
     let cookie = cookie_header();
+    let mut server_confirmed = false;
     if !cookie.is_empty() {
-        let _ = send_hub(reqwest::Method::POST, LOGOUT_PATH, None, Some(&cookie), &[]).await;
+        match send_hub(reqwest::Method::POST, LOGOUT_PATH, None, Some(&cookie), &[]).await {
+            Ok((status, _, _)) => server_confirmed = (200..300).contains(&status) || matches!(status, 401 | 403),
+            Err(_) => { /* 断网：仅清本地会话，保留保存账号以便重连后切回 */ }
+        }
     }
-    forget_active_saved_account();
+    if server_confirmed {
+        forget_active_saved_account();
+    } else {
+        clear_active_saved_account_flag();
+    }
     clear_cookies();
     Ok(())
 }
@@ -1033,8 +1041,17 @@ pub async fn hub_switch_account(author_id: String) -> Result<Value, String> {
     let Some(entry) = saved.accounts.iter().find(|a| a.author_id == author_id).cloned() else {
         return Err(crate::i18n_err::key("error.hubSavedAccountMissing"));
     };
+    // 先备份当前 Cookie：网络异常时 /me 请求会失败，此时恢复原会话，
+    // 避免断网点切换把当前登录态弄丢。
+    let previous = load_cookies();
     save_cookies(&entry.cookies)?;
-    account_document().await
+    match account_document().await {
+        Ok(doc) => Ok(doc),
+        Err(err) => {
+            let _ = save_cookies(&previous);
+            Err(err)
+        }
+    }
 }
 
 /// 删除已保存的账号；删除当前生效账号时同时清空本地会话。

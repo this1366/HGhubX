@@ -1472,6 +1472,7 @@
     "hub.pointsRecipientUnbound": "· Recipient hasn't bound Telegram yet",
     "hub.pointsRefreshing": "Refreshing…",
     "hub.pointsRule": "First unlock of someone else's source costs {0} points (free updates afterwards; free for owner/co-owners). First valid like +{1}, first unlock by others +{2}.",
+    "hub.pointsSessionInvalid": "Session expired or network unavailable; refresh or switch from Accounts",
     "hub.pointsSummary": "{0} (streak {1} days) · Fun points {2}/{3} left · {4} sources unlocked",
     "hub.pointsTitle": "My points",
     "hub.pointsTransferLocked": "Check in {0} more days to unlock transfers (currently {1} days; DM @usagehubbot /checkin first{2}).",

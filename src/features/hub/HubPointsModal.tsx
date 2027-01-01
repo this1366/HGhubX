@@ -60,13 +60,16 @@ export default function HubPointsModal({
     setLoading(true);
     setLoadError("");
     try {
-      setPoints(await api.hubPoints(25, 0));
+      const next = await api.hubPoints(25, 0);
+      setPoints(next);
+      // 会话失效时同步刷新账号态（有网则切回未登录，断网则保留原态）。
+      if (next.authed === false) onBalanceChanged();
     } catch (err) {
       setLoadError(formatUserError(err));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onBalanceChanged]);
 
   useEffect(() => {
     if (!open) return;
@@ -160,7 +163,7 @@ export default function HubPointsModal({
             type="button"
             variant="ghost"
             onClick={() => void load()}
-            disabled={loading || !loggedIn}
+            disabled={loading}
             aria-label={tr("common.refresh")}
             title={tr("common.refresh")}
             className="ios-icon-button ios-dialog-header-close"
@@ -175,13 +178,34 @@ export default function HubPointsModal({
         ) : loading && !points ? (
           <p className="text-[12px] text-mut m-0" role="status">{tr("hub.pointsLoading")}</p>
         ) : loadError && !points ? (
-          <p role="alert" className="text-[12px] text-danger break-words m-0">
-            {tr("hub.pointsLoadFailed", loadError)}
-          </p>
+          <div className="flex flex-col gap-2">
+            <p role="alert" className="text-[12px] text-danger break-words m-0">
+              {tr("hub.pointsLoadFailed", loadError)}
+            </p>
+            <Button type="button" variant="secondary" disabled={loading} onClick={() => void load()} className="min-h-[32px] text-[12px] self-start px-3">
+              {tr("common.refresh")}
+            </Button>
+          </div>
         ) : !points || points.authed === false ? (
-          <p className="text-[12px] text-mut m-0">{tr("hub.pointsLoginRequired")}</p>
+          <div className="flex flex-col gap-2">
+            <p className="text-[12px] text-mut m-0">{tr("hub.pointsSessionInvalid")}</p>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={loading}
+              onClick={() => { void load(); onBalanceChanged(); }}
+              className="min-h-[32px] text-[12px] self-start px-3"
+            >
+              {tr("common.refresh")}
+            </Button>
+          </div>
         ) : (
           <>
+            {loadError && (
+              <p role="alert" className="text-[12px] text-danger break-words m-0">
+                {tr("hub.pointsLoadFailed", loadError)}
+              </p>
+            )}
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <strong className="text-[20px] text-on">{tr("hub.pointsBalance", points.balance ?? 0)}</strong>

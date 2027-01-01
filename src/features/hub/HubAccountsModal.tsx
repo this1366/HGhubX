@@ -163,7 +163,7 @@ export default function HubAccountsModal({
             {tr("hub.accountsAdd")}
           </Button>
           {loggedIn && (
-            <Button variant="ghost" onClick={onLogout} className="min-h-[32px] text-[12px] text-danger">
+            <Button variant="secondary" onClick={onLogout} className="min-h-[32px] text-[12px] text-danger">
               {tr("hub.logout")}
             </Button>
           )}
