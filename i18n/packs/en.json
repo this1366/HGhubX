@@ -1456,6 +1456,7 @@
     "hub.loginTitle": "Sign in to Source Plaza",
     "hub.logout": "Sign out",
     "hub.longPressCopy": "Long-press to copy",
+    "hub.notInstalled": "Not installed",
     "hub.origins": "Domains",
     "hub.ownedSources": "Owned {0}",
     "hub.pointsAmountInvalid": "Transfer amount must be a positive integer",

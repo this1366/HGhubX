@@ -1456,6 +1456,7 @@
     "hub.loginTitle": "登入源廣場",
     "hub.logout": "登出",
     "hub.longPressCopy": "長按複製",
+    "hub.notInstalled": "未安裝",
     "hub.origins": "存取網域",
     "hub.ownedSources": "已購源 {0}",
     "hub.pointsAmountInvalid": "轉帳積分必須為正整數",

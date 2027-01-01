@@ -1456,6 +1456,7 @@
     "hub.loginTitle": "登录源广场",
     "hub.logout": "退出登录",
     "hub.longPressCopy": "长按复制",
+    "hub.notInstalled": "未安装",
     "hub.origins": "访问域名",
     "hub.ownedSources": "已购源 {0}",
     "hub.pointsAmountInvalid": "转账积分必须为正整数",

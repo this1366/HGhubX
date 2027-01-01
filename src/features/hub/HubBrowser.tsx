@@ -1063,6 +1063,24 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     return null;
   };
 
+  /** 列表卡片第二行状态：未解锁/已解锁颜色互换，后接已安装/未安装（未安装红色）。 */
+  const listStatusBadges = (status: HubItemStatus | null) => (
+    <>
+      {status === "updatable" ? (
+        <span className="text-[11px] font-semibold text-primary shrink-0">{tr("hub.statusUpdatable")}</span>
+      ) : status === "locked" ? (
+        <span className="text-[11px] font-semibold text-primary shrink-0">{tr("hub.statusLocked")}</span>
+      ) : (
+        <span className="text-[11px] font-semibold text-warn shrink-0">{tr("hub.statusUnlocked")}</span>
+      )}
+      {status === "installed" || status === "updatable" ? (
+        <span className="text-[11px] text-mut shrink-0">{tr("hub.statusInstalled")}</span>
+      ) : (
+        <span className="text-[11px] font-semibold text-danger shrink-0">{tr("hub.notInstalled")}</span>
+      )}
+    </>
+  );
+
   const cycleTodayFilter = () => {
     setFilter((prev) => {
       const idx = TODAY_CYCLE.indexOf(prev);
@@ -1450,17 +1468,22 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                   </Button>
                 </div>
                 <ul className="flex flex-col gap-2 list-none p-0 m-0">
-                  {filtered.map((item) => (
+                  {filtered.map((item) => {
+                    const itemStatus = statusOf(item);
+                    const itemUnlocked = itemStatus !== "locked";
+                    return (
                     <li key={item.slug} className="flex items-stretch gap-2">
                       <Button
                         variant="secondary"
                         onClick={() => openDetail(item.slug)}
                         className="ios-hub-item-card flex-1 min-w-0 text-left h-auto py-2.5 px-3"
                       >
-                        <span className="flex items-center gap-2 flex-wrap w-full min-w-0">
+                        <span className="flex items-center gap-2 w-full min-w-0">
                           <span className="text-[13px] font-semibold text-on shrink-0">{shortName(item.name)}</span>
                           <span className="text-[11px] text-mut shrink-0">{tr("hub.version", item.version)}</span>
-                          {statusBadge(statusOf(item))}
+                        </span>
+                        <span className="flex items-center gap-2 flex-wrap w-full min-w-0">
+                          {listStatusBadges(itemStatus)}
                           {item.isAdult && <span className="text-[11px] text-danger shrink-0">{tr("hub.adult")}</span>}
                           {item.healthWarning && <span className="text-[11px] text-warn shrink-0">{tr("hub.warning")}</span>}
                         </span>
@@ -1468,10 +1491,10 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                           <span className="max-w-full truncate">{item.authorNickname || item.author || ""}</span>
                           <span className="shrink-0">{tr("hub.imports", item.importCount)}</span>
                           <span className="shrink-0">{tr("hub.likes", item.likeCount)}</span>
-                          <span className="shrink-0">{shortDateText(item.updatedAt)}</span>
                         </span>
+                        <span className="text-[11px] text-mut w-full min-w-0">{shortDateText(item.updatedAt)}</span>
                       </Button>
-                      <span className="flex flex-col gap-1.5 shrink-0">
+                      <span className="flex flex-col gap-1.5 shrink-0 justify-center">
                         {filter === "mine" && (
                           <Button
                             variant="primary"
@@ -1487,14 +1510,16 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                         <Button
                           variant={cart.includes(item.slug) ? "primary" : "secondary"}
                           aria-pressed={cart.includes(item.slug)}
+                          disabled={batchBusy || itemUnlocked}
                           onClick={() => toggleCart(item.slug)}
-                          className="text-[12px] min-w-[88px]"
+                          className={`text-[12px] min-w-[88px]${itemUnlocked ? " text-mut bg-s2" : ""}`}
                         >
                           {cart.includes(item.slug) ? tr("hub.removeFromCart") : tr("hub.addToCart")}
                         </Button>
                       </span>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
                 </>
               )}
