@@ -1278,6 +1278,169 @@ pub async fn hub_upload_source(payload: Value) -> Result<Value, String> {
     }
 }
 
+fn safe_slug(slug: &str) -> Result<&str, String> {
+    if slug.is_empty() || !slug.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')) {
+        return Err(crate::i18n_err::key("error.hubRequestActionFailed"));
+    }
+    Ok(slug)
+}
+
+/// 取当前登录作者 ID，用于 `X-Plaza-Vote-Author` 投票头。
+async fn current_vote_author() -> Result<String, String> {
+    let doc = account_document().await?;
+    let id = doc.get("author").and_then(|a| a.get("id"))
+        .and_then(Value::as_str).unwrap_or("").to_string();
+    if id.is_empty() {
+        return Err(crate::i18n_err::key("error.hubNotLoggedIn"));
+    }
+    Ok(id)
+}
+
+/// 点赞可用 / 反馈不可用切换：与网页 `POST /api/sources/{slug}/like|unavailable` 同口径。
+#[tauri::command]
+pub async fn hub_source_vote(slug: String, kind: String, active: bool) -> Result<Value, String> {
+    let slug = safe_slug(&slug)?;
+    let suffix = match kind.as_str() {
+        "like" => "like",
+        "unavailable" => "unavailable",
+        _ => return Err(crate::i18n_err::key("error.hubRequestActionFailed")),
+    };
+    let author_id = current_vote_author().await?;
+    let cookie = cookie_header();
+    let path = format!("{SOURCES_PATH}/{slug}/{suffix}");
+    let (status, _cookies, text) = send_hub(
+        reqwest::Method::POST,
+        &path,
+        Some(serde_json::json!({ "active": active })),
+        Some(&cookie),
+        &[("X-Plaza-Vote-Author", author_id.as_str())],
+    )
+    .await?;
+    match status {
+        200..=299 => serde_json::from_str(&text)
+            .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource")),
+        401 | 403 => {
+            clear_cookies();
+            clear_active_saved_account_flag();
+            Err(crate::i18n_err::key("error.hubNotLoggedIn"))
+        }
+        _ => Err(crate::i18n_err::fmt1("error.hubRequestFailed", status)),
+    }
+}
+
+/// 当前账号的源投票状态：`GET /api/source-votes/me`。
+#[tauri::command]
+pub async fn hub_source_votes_me() -> Result<Value, String> {
+    let author_id = current_vote_author().await?;
+    let cookie = cookie_header();
+    let (status, _cookies, text) = send_hub(
+        reqwest::Method::GET,
+        "/api/source-votes/me",
+        None,
+        Some(&cookie),
+        &[("X-Plaza-Vote-Author", author_id.as_str())],
+    )
+    .await?;
+    match status {
+        200..=299 => serde_json::from_str(&text)
+            .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource")),
+        401 | 403 => {
+            clear_cookies();
+            clear_active_saved_account_flag();
+            Err(crate::i18n_err::key("error.hubNotLoggedIn"))
+        }
+        _ => Err(crate::i18n_err::fmt1("error.hubRequestFailed", status)),
+    }
+}
+
+/// 读取某源的评论列表：`GET /api/sources/{slug}/comments?page=N&limit=M`。
+#[tauri::command]
+pub async fn hub_source_comments(slug: String, page: Option<u32>, limit: Option<u32>) -> Result<Value, String> {
+    let slug = safe_slug(&slug)?;
+    let page = page.unwrap_or(1).clamp(1, 1000);
+    let limit = limit.unwrap_or(20).clamp(1, 50);
+    let cookie = cookie_header();
+    let path = format!("{SOURCES_PATH}/{slug}/comments?page={page}&limit={limit}");
+    let (status, _cookies, text) = send_hub(
+        reqwest::Method::GET,
+        &path,
+        None,
+        if cookie.is_empty() { None } else { Some(&cookie) },
+        &[],
+    )
+    .await?;
+    match status {
+        200..=299 => serde_json::from_str(&text)
+            .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource")),
+        _ => Err(crate::i18n_err::fmt1("error.hubRequestFailed", status)),
+    }
+}
+
+/// 发表评论（可选回复）：`POST /api/sources/{slug}/comments` `{ content, parentId? }`。
+#[tauri::command]
+pub async fn hub_source_comment_create(
+    slug: String,
+    content: String,
+    parent_id: Option<String>,
+) -> Result<Value, String> {
+    let slug = safe_slug(&slug)?;
+    let content = content.trim().to_string();
+    if content.is_empty() || content.chars().count() > 500 {
+        return Err(crate::i18n_err::key("error.hubRequestActionFailed"));
+    }
+    let mut body = serde_json::json!({ "content": content });
+    if let Some(parent) = parent_id.filter(|s| !s.is_empty()) {
+        body["parentId"] = Value::String(parent);
+    }
+    let cookie = cookie_header();
+    let path = format!("{SOURCES_PATH}/{slug}/comments");
+    let (status, _cookies, text) = send_hub(
+        reqwest::Method::POST,
+        &path,
+        Some(body),
+        Some(&cookie),
+        &[],
+    )
+    .await?;
+    match status {
+        200..=299 => serde_json::from_str(&text)
+            .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource")),
+        401 | 403 => {
+            clear_cookies();
+            clear_active_saved_account_flag();
+            Err(crate::i18n_err::key("error.hubNotLoggedIn"))
+        }
+        _ => Err(crate::i18n_err::fmt1("error.hubRequestFailed", status)),
+    }
+}
+
+/// 删除自己的评论：`DELETE /api/sources/{slug}/comments/{id}`。
+#[tauri::command]
+pub async fn hub_source_comment_delete(slug: String, comment_id: String) -> Result<Value, String> {
+    let slug = safe_slug(&slug)?;
+    let comment_id = safe_slug(&comment_id)?;
+    let cookie = cookie_header();
+    let path = format!("{SOURCES_PATH}/{slug}/comments/{comment_id}");
+    let (status, _cookies, text) = send_hub(
+        reqwest::Method::DELETE,
+        &path,
+        None,
+        Some(&cookie),
+        &[],
+    )
+    .await?;
+    match status {
+        200..=299 => serde_json::from_str(&text)
+            .map_err(|_| crate::i18n_err::key("error.invalidDataReturnedByVideoSource")),
+        401 | 403 => {
+            clear_cookies();
+            clear_active_saved_account_flag();
+            Err(crate::i18n_err::key("error.hubNotLoggedIn"))
+        }
+        _ => Err(crate::i18n_err::fmt1("error.hubRequestFailed", status)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::parse_catalog;

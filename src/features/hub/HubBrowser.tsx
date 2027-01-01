@@ -9,11 +9,12 @@ import { useNavigationActions, useToast } from "../../shared/model/store";
 import { PULL_REFRESHING_HEIGHT, usePullToRefresh } from "../account/usePullToRefresh";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
-import { IBell, ICoin, IEyeOff, IFlag, IHeart, IHeartF, IPlayF, IRefresh, IUpload } from "../../shared/ui/icons";
+import { IBell, ICoin, IComment, IEyeOff, IFlag, IHeart, IHeartF, IPlayF, IRefresh, IUpload } from "../../shared/ui/icons";
 import { DialogHeader, Modal, Sheet } from "../../shared/ui/ui";
 import { dedupeRules, isItemBlocked, loadBlockRules, saveBlockRules, type BlockRule } from "./blockRules";
 import HubAccountsModal from "./HubAccountsModal";
 import HubBlockModal from "./HubBlockModal";
+import HubCommentsModal from "./HubCommentsModal";
 import HubFollowModal from "./HubFollowModal";
 import HubInboxModal from "./HubInboxModal";
 import HubPointsModal from "./HubPointsModal";
@@ -31,6 +32,71 @@ type HubItemStatus = "updatable" | "installed" | "unlocked" | "locked";
 
 /** 「今日更新」按钮循环顺序，与源广场官网的排序/筛选口径对齐。 */
 const TODAY_CYCLE: readonly HubFilter[] = ["today", "todayListed", "topLiked", "topImported"];
+
+/** 长按触发次要操作（屏蔽作者 / 屏蔽此源），短按仍走正常点击。 */
+function useLongPress(onLongPress: () => void, onClick?: () => void) {
+  const timerRef = useRef<number | null>(null);
+  const firedRef = useRef(false);
+  const callbacks = useRef({ onLongPress, onClick });
+  callbacks.current = { onLongPress, onClick };
+  const clear = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+  useEffect(() => clear, []);
+  return {
+    onPointerDown: () => {
+      firedRef.current = false;
+      clear();
+      timerRef.current = window.setTimeout(() => {
+        firedRef.current = true;
+        callbacks.current.onLongPress();
+      }, 550);
+    },
+    onPointerUp: clear,
+    onPointerLeave: clear,
+    onPointerCancel: clear,
+    onClick: () => {
+      if (firedRef.current) { firedRef.current = false; return; }
+      callbacks.current.onClick?.();
+    },
+  };
+}
+
+/** 兼容解析 `/api/source-votes/me` 的多种返回形态。 */
+function parseMyVote(raw: Record<string, unknown> | null, slug: string): "like" | "unavailable" | null {
+  if (!raw) return null;
+  const asVote = (v: unknown): "like" | "unavailable" | null => {
+    if (v === "like" || v === "unavailable") return v;
+    if (v && typeof v === "object") {
+      const obj = v as Record<string, unknown>;
+      const kind = obj.vote ?? obj.kind ?? obj.value;
+      if (kind === "like" || kind === "unavailable") return kind;
+      if (obj.liked === true) return "like";
+      if (obj.unavailable === true) return "unavailable";
+    }
+    return null;
+  };
+  const direct = asVote(raw[slug]);
+  if (direct) return direct;
+  const container = raw.votes ?? raw.userVotes ?? raw.items;
+  if (container && typeof container === "object") {
+    if (!Array.isArray(container)) {
+      const found = asVote((container as Record<string, unknown>)[slug]);
+      if (found) return found;
+    } else {
+      for (const entry of container as unknown[]) {
+        if (entry && typeof entry === "object" && (entry as Record<string, unknown>).slug === slug) {
+          const found = asVote(entry);
+          if (found) return found;
+        }
+      }
+    }
+  }
+  return null;
+}
 
 /**
  * 目录条目与本地 `manifest.id` 比对的有效 ID（与网页一致）：
@@ -105,6 +171,13 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const [unlockAsk, setUnlockAsk] = useState<{ slugs: string[]; names: string[]; after: string[]; testSlug?: string } | null>(null);
   const [askBusy, setAskBusy] = useState(false);
   const [askError, setAskError] = useState("");
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [myVote, setMyVote] = useState<"like" | "unavailable" | null>(null);
+  const [voteBusy, setVoteBusy] = useState(false);
+  const [voteCounts, setVoteCounts] = useState<Record<string, { likeCount?: number; unavailableCount?: number; commentCount?: number }>>({});
+  // 导入保护窗口：解锁确认弹窗关闭 / 导入完成瞬间忽略误触的关闭请求，避免退出源广场。
+  const importGuardUntilRef = useRef(0);
+  const importActiveRef = useRef(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -148,6 +221,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   // 详情态的返回（系统返回键 / Escape / 遮罩 / 顶部把手 / ×）一律先回到列表首页，
   // 只有列表态的返回才关闭源广场弹窗。
   const handleClose = useCallback(() => {
+    if (importActiveRef.current || Date.now() < importGuardUntilRef.current) return;
     if (selectedSlug) setSelectedSlug(null);
     else onClose();
   }, [selectedSlug, onClose]);
@@ -281,6 +355,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       return;
     }
     if (!slugs.length) return;
+    importActiveRef.current = true;
     if (slugs.length === 1) {
       const slug = slugs[0];
       if (importingSlug) return;
@@ -313,6 +388,8 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         toast(`${tr("hub.importFailed")}：${formatUserError(err)}`, "info");
       } finally {
         setImportingSlug(null);
+        importActiveRef.current = false;
+        importGuardUntilRef.current = Date.now() + 1500;
       }
       return;
     }
@@ -355,6 +432,8 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     } finally {
       setBatchBusy(false);
       setBatchProgress("");
+      importActiveRef.current = false;
+      importGuardUntilRef.current = Date.now() + 1500;
     }
   };
 
@@ -498,6 +577,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       const res = await api.hubUnlock(unlockAsk.slugs, cost);
       const balance = res.balance ?? Math.max(0, (account?.points ?? 0) - cost);
       toast(tr("hub.unlockSuccess", res.unlockedSlugs?.length ?? unlockAsk.slugs.length, balance), "ok");
+      importGuardUntilRef.current = Date.now() + 5000;
       setUnlockAsk(null);
       const after = unlockAsk.after;
       const testItem = unlockAsk.testSlug ? items.find((entry) => entry.slug === unlockAsk.testSlug) : undefined;
@@ -724,6 +804,65 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     if (!value || !label) return;
     addBlockRule({ kind, value, label });
     toast(tr("hub.blocked", label), "ok");
+  };
+
+  useEffect(() => {
+    if (!selectedSlug || !account?.authed) { setMyVote(null); return; }
+    let alive = true;
+    api.hubSourceVotesMe()
+      .then((raw) => { if (alive) setMyVote(parseMyVote(raw, selectedSlug)); })
+      .catch(() => { if (alive) setMyVote(null); });
+    return () => { alive = false; };
+  }, [selectedSlug, account?.authed]);
+
+  /** 点击作者名 = 按作者昵称搜索其全部上传；长按作者名 = 屏蔽作者。 */
+  const openAuthorSources = (nickname: string) => {
+    if (!nickname) return;
+    setQuery(nickname);
+    setTagFilter(null);
+    setFilter("all");
+    setSelectedSlug(null);
+  };
+  const authorLongPress = useLongPress(
+    () => { if (selected) blockItem("author", selected.authorId || selected.authorNickname, selected.authorNickname); },
+    () => { if (selected) openAuthorSources(selected.authorNickname); },
+  );
+  /** 长按详情页左上角标题 = 屏蔽此源。 */
+  const sourceLongPress = useLongPress(
+    () => { if (selected) blockItem("name", selected.name, selected.name); },
+  );
+
+  /** 点赞可用 / 反馈不可用切换，与官网同口径，可再次点击撤回。 */
+  const toggleVote = async (kind: "like" | "unavailable") => {
+    if (!selected || voteBusy) return;
+    if (!account?.authed) { setLoginOpen(true); return; }
+    const active = myVote !== kind;
+    const previous = myVote;
+    setVoteBusy(true);
+    try {
+      const res = await api.hubSourceVote(selected.slug, kind, active);
+      setMyVote(active ? kind : null);
+      setVoteCounts((prev) => {
+        const base = prev[selected.slug] ?? {};
+        const likeBase = base.likeCount ?? selected.likeCount ?? 0;
+        const unavailableBase = base.unavailableCount ?? selected.unavailableCount ?? 0;
+        const deltaLike = kind === "like" ? (active ? 1 : -1) : (previous === "like" ? -1 : 0);
+        const deltaUnavailable = kind === "unavailable" ? (active ? 1 : -1) : (previous === "unavailable" ? -1 : 0);
+        return {
+          ...prev,
+          [selected.slug]: {
+            likeCount: res.likeCount ?? Math.max(0, likeBase + deltaLike),
+            unavailableCount: res.unavailableCount ?? Math.max(0, unavailableBase + deltaUnavailable),
+            commentCount: res.commentCount ?? base.commentCount ?? selected.commentCount ?? 0,
+          },
+        };
+      });
+      void refreshCatalog();
+    } catch (err) {
+      toast(`${tr("hub.voteFailed")}：${formatUserError(err)}`, "info");
+    } finally {
+      setVoteBusy(false);
+    }
   };
 
   /** 关注/取关作者（本地偏好），并持久化。 */
@@ -1169,54 +1308,56 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
 
           {catalog && selected && (
             <div className="flex flex-col gap-2.5">
-              <div className="flex items-baseline gap-2 flex-wrap">
-                <h3 className="text-[16px] font-bold text-on m-0">{selected.name}</h3>
-                <span className="text-[12px] text-mut">{tr("hub.version", selected.version)}</span>
-                {statusBadge(statusOf(selected))}
-                {selected.isAdult && <span className="text-[11px] text-danger">{tr("hub.adult")}</span>}
+              <div className="flex items-start justify-between gap-2">
+                {/* 左上角标题区长按 = 屏蔽此源 */}
+                <div className="flex flex-col gap-0.5 min-w-0 flex-1" {...sourceLongPress}>
+                  <div className="flex items-baseline gap-2 flex-wrap">
+                    <h3 className="text-[16px] font-bold text-on m-0">{selected.name}</h3>
+                    <span className="text-[12px] text-mut">{tr("hub.version", selected.version)}</span>
+                    {statusBadge(statusOf(selected))}
+                    {selected.isAdult && <span className="text-[11px] text-danger">{tr("hub.adult")}</span>}
+                  </div>
+                </div>
+                {/* 右上角作者：点击搜索该作者全部源，长按屏蔽作者 */}
+                <button
+                  type="button"
+                  {...authorLongPress}
+                  title={tr("hub.authorHint")}
+                  className="shrink-0 text-[12px] text-mut bg-transparent border-0 p-0.5 cursor-pointer whitespace-nowrap"
+                >
+                  {tr("hub.author", selected.authorNickname)}
+                </button>
               </div>
               <p className="text-[12.5px] text-on m-0 leading-relaxed">{selected.description}</p>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[12px] text-mut">{tr("hub.author", selected.authorNickname)}</span>
-                <span className="flex items-center gap-1.5 flex-wrap">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => toggleFollow(selected.authorId || selected.author, selected.authorNickname)}
-                    aria-pressed={isAuthorFollowed(follows, selected.authorId || selected.author)}
-                    className="min-h-[28px] text-[11px] px-2.5 whitespace-nowrap"
-                  >
-                    {isAuthorFollowed(follows, selected.authorId || selected.author) ? (
-                      <>
-                        <IHeartF size={12} className="text-primary" />
-                        {tr("hub.following")}
-                      </>
-                    ) : (
-                      <>
-                        <IHeart size={12} />
-                        {tr("hub.follow")}
-                      </>
-                    )}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => blockItem("author", selected.authorId || selected.authorNickname, selected.authorNickname)}
-                    className="min-h-[28px] text-[11px] px-2.5 whitespace-nowrap text-mut"
-                  >
-                    <IEyeOff size={12} />
-                    {tr("hub.blockAuthor")}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => blockItem("name", selected.name, selected.name)}
-                    className="min-h-[28px] text-[11px] px-2.5 whitespace-nowrap text-mut"
-                  >
-                    <IEyeOff size={12} />
-                    {tr("hub.blockName")}
-                  </Button>
-                </span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => toggleFollow(selected.authorId || selected.author, selected.authorNickname)}
+                  aria-pressed={isAuthorFollowed(follows, selected.authorId || selected.author)}
+                  className="min-h-[28px] text-[11px] px-2.5 whitespace-nowrap"
+                >
+                  {isAuthorFollowed(follows, selected.authorId || selected.author) ? (
+                    <>
+                      <IHeartF size={12} className="text-primary" />
+                      {tr("hub.following")}
+                    </>
+                  ) : (
+                    <>
+                      <IHeart size={12} />
+                      {tr("hub.follow")}
+                    </>
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setCommentsOpen(true)}
+                  className="min-h-[28px] text-[11px] px-2.5 whitespace-nowrap"
+                >
+                  <IComment size={12} />
+                  {tr("hub.commentsButton", voteCounts[selected.slug]?.commentCount ?? selected.commentCount ?? 0)}
+                </Button>
               </div>
 
               <div className="flex gap-1.5 flex-nowrap">
@@ -1287,9 +1428,28 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 </div>
               )}
 
-              <div className="flex gap-3 text-[12px] text-mut flex-wrap">
+              <div className="flex items-center gap-2 text-[12px] text-mut flex-wrap">
                 <span>{tr("hub.imports", selected.importCount)}</span>
-                <span>{tr("hub.likes", selected.likeCount)}</span>
+                <Button
+                  type="button"
+                  variant={myVote === "like" ? "primary" : "secondary"}
+                  aria-pressed={myVote === "like"}
+                  disabled={voteBusy}
+                  onClick={() => void toggleVote("like")}
+                  className="min-h-[26px] text-[11px] px-2 whitespace-nowrap"
+                >
+                  {tr("hub.voteLike", voteCounts[selected.slug]?.likeCount ?? selected.likeCount ?? 0)}
+                </Button>
+                <Button
+                  type="button"
+                  variant={myVote === "unavailable" ? "primary" : "secondary"}
+                  aria-pressed={myVote === "unavailable"}
+                  disabled={voteBusy}
+                  onClick={() => void toggleVote("unavailable")}
+                  className="min-h-[26px] text-[11px] px-2 whitespace-nowrap"
+                >
+                  {tr("hub.voteUnavailable", voteCounts[selected.slug]?.unavailableCount ?? selected.unavailableCount ?? 0)}
+                </Button>
                 <span>{tr("hub.updated", dateText(selected.updatedAt))}</span>
               </div>
 
@@ -1471,6 +1631,17 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
           setRequestsOpen(false);
           setSelectedSlug(null);
           requestImport(slug);
+        }}
+      />
+      <HubCommentsModal
+        open={commentsOpen}
+        onClose={() => setCommentsOpen(false)}
+        item={selected}
+        loggedIn={account?.authed === true}
+        currentAuthorId={account?.author?.id ?? ""}
+        onRequireLogin={() => { setCommentsOpen(false); setLoginOpen(true); }}
+        onCommentCountChanged={(slug, count) => {
+          setVoteCounts((prev) => ({ ...prev, [slug]: { ...prev[slug], commentCount: count } }));
         }}
       />
     </>

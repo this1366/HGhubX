@@ -1,7 +1,7 @@
 import { invoke, type Channel } from "@tauri-apps/api/core";
 import { tracePlayback } from "../diagnostics/playbackDiagnostics";
 import type {
-  AccountHistoryPage, AccountIdentity, AccountSnapshot, CommentPage, DanmakuAnimeOption, DanmakuEpisodeOption, DanmakuFetchResult, DanmakuMatchResult, DanmakuServerTestResult, Detail, HotSearchVideo, HotTagItem, HubAccount, HubCatalog, HubDownloadUrls, HubInbox, HubPoints, HubPointsRecipient, HubPointsTransferResult, HubRequestItem, HubRequestsList, HubSavedAccount, HubUnlockResult, HubUploadResult, Paged, PlayInfo, Post, PostCategory, RankItem, SourceCategory, SourcePlaybackCapabilities, TagGroup, TopicCard, TopicDetail, User, UserDirectory, UserProfile, VideoCard,
+  AccountHistoryPage, AccountIdentity, AccountSnapshot, CommentPage, DanmakuAnimeOption, DanmakuEpisodeOption, DanmakuFetchResult, DanmakuMatchResult, DanmakuServerTestResult, Detail, HotSearchVideo, HotTagItem, HubAccount, HubCatalog, HubCommentItem, HubCommentsPage, HubDownloadUrls, HubInbox, HubPoints, HubPointsRecipient, HubPointsTransferResult, HubRequestItem, HubRequestsList, HubSavedAccount, HubSourceVoteResult, HubUnlockResult, HubUploadResult, Paged, PlayInfo, Post, PostCategory, RankItem, SourceCategory, SourcePlaybackCapabilities, TagGroup, TopicCard, TopicDetail, User, UserDirectory, UserProfile, VideoCard,
 } from "./types";
 import type {
   LanConnectResult,
@@ -571,6 +571,15 @@ export const api = {
     authorNote?: string;
     allowReplaceSignature?: boolean;
   }) => call<HubUploadResult>("hub_upload_source", { payload }),
+  hubSourceVote: (slug: string, kind: "like" | "unavailable", active: boolean) =>
+    call<HubSourceVoteResult>("hub_source_vote", { slug, kind, active }),
+  hubSourceVotesMe: () => call<Record<string, unknown>>("hub_source_votes_me"),
+  hubSourceComments: (slug: string, page = 1, limit = 20) =>
+    call<HubCommentsPage>("hub_source_comments", { slug, page, limit }),
+  hubSourceCommentCreate: (slug: string, content: string, parentId?: string) =>
+    call<{ comment?: HubCommentItem; commentCount?: number }>("hub_source_comment_create", { slug, content, parentId }),
+  hubSourceCommentDelete: (slug: string, commentId: string) =>
+    call<{ commentCount?: number }>("hub_source_comment_delete", { slug, commentId }),
   sourceSessions: (): Promise<Record<string, SourceSessionSummary>> =>
     invoke<Record<string, SourceSessionSummary>>("source_sessions").catch(() => ({})),
   sourceVideoDetail: (sourceId: string, id: number): Promise<Detail> =>

@@ -419,6 +419,32 @@ export type HubAccount = {
   sources?: unknown[];
 };
 
+export type HubCommentItem = {
+  id: string;
+  authorId?: string;
+  authorNickname?: string;
+  isSourceOwner?: boolean;
+  isAdmin?: boolean;
+  kind?: string;
+  content: string;
+  createdAt?: number;
+  replyTo?: { nickname?: string } | null;
+};
+
+export type HubCommentsPage = {
+  items: HubCommentItem[];
+  total?: number;
+  page?: number;
+  totalPages?: number;
+};
+
+export type HubSourceVoteResult = {
+  userVote?: "like" | "unavailable" | null;
+  likeCount?: number;
+  unavailableCount?: number;
+  commentCount?: number;
+};
+
 export type HubUnlockResult = {
   unlockedSlugs: string[];
   balance?: number;
