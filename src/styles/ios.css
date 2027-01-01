@@ -2569,6 +2569,22 @@ html.theme-light :is([data-tab-enter],.ios-tab-pane-exiting,.ios-tab-pane-swipin
 }
 
 @layer utilities {
+  /* 源广场列表卡片：文本严格左对齐并在卡片内换行，避免长描述/版本号撑出边界。 */
+  .ios-button.ios-hub-item-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 4px;
+    min-width: 0;
+    text-align: left;
+    overflow: hidden;
+  }
+  .ios-button.ios-hub-item-card > span {
+    min-width: 0;
+    max-width: 100%;
+  }
+
   /* Accessible disabled primary CTA: placed in @layer utilities so it cleanly outranks
      Tailwind text-on-primary / disabled:opacity-* utilities without double-fading or losing AA contrast. */
   .ios-button-primary:disabled:not([aria-busy="true"]),

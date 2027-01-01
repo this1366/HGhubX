@@ -1389,21 +1389,21 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                       <Button
                         variant="secondary"
                         onClick={() => openDetail(item.slug)}
-                        className="flex-1 min-w-0 text-left flex flex-col items-start gap-1 h-auto py-2.5 px-3"
+                        className="ios-hub-item-card flex-1 min-w-0 text-left h-auto py-2.5 px-3"
                       >
-                        <span className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[13px] font-semibold text-on">{item.name}</span>
-                          <span className="text-[11px] text-mut">{tr("hub.version", item.version)}</span>
+                        <span className="flex items-center gap-2 flex-wrap w-full min-w-0">
+                          <span className="text-[13px] font-semibold text-on break-words">{item.name}</span>
+                          <span className="text-[11px] text-mut shrink-0">{tr("hub.version", item.version)}</span>
                           {statusBadge(statusOf(item))}
-                          {item.isAdult && <span className="text-[11px] text-danger">{tr("hub.adult")}</span>}
-                          {item.healthWarning && <span className="text-[11px] text-warn">{tr("hub.warning")}</span>}
+                          {item.isAdult && <span className="text-[11px] text-danger shrink-0">{tr("hub.adult")}</span>}
+                          {item.healthWarning && <span className="text-[11px] text-warn shrink-0">{tr("hub.warning")}</span>}
                         </span>
-                        <span className="text-[11.5px] text-mut line-clamp-2">{item.description}</span>
-                        <span className="text-[11px] text-mut flex gap-2 flex-wrap">
-                          <span>{tr("hub.author", item.authorNickname)}</span>
-                          <span>{tr("hub.imports", item.importCount)}</span>
-                          <span>{tr("hub.likes", item.likeCount)}</span>
-                          <span>{tr("hub.updated", dateText(item.updatedAt))}</span>
+                        <span className="text-[11.5px] text-mut line-clamp-2 w-full min-w-0 break-words [overflow-wrap:anywhere]">{item.description}</span>
+                        <span className="text-[11px] text-mut flex gap-x-2 gap-y-0.5 flex-wrap w-full min-w-0">
+                          <span className="max-w-full truncate">{tr("hub.author", item.authorNickname)}</span>
+                          <span className="shrink-0">{tr("hub.imports", item.importCount)}</span>
+                          <span className="shrink-0">{tr("hub.likes", item.likeCount)}</span>
+                          <span className="shrink-0">{tr("hub.updated", dateText(item.updatedAt))}</span>
                         </span>
                       </Button>
                       <span className="flex flex-col gap-1.5 shrink-0">
