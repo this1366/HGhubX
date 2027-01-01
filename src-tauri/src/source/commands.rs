@@ -2608,3 +2608,618 @@ pub(crate) fn has_play_url(info: &Value) -> bool {
                 })
             })
 }
+
+// ===================== 手动 WebDAV 同步（Android 首版，跨端可编译，仅 UI 调用门控） =====================
+// 设计：
+// - WebDAV 传输走 crate::webdav（Rust reqwest，规避 WebView fetch 的 CORS）。
+// - 源文件 + Cookie 在 Rust 内打包/应用，原始 Cookie 值不返回前端（沿用 clearance 约定）。
+// - 收藏/历史/偏好/凭证（前端 localStorage 内容）作为不透明 prefs 节点透传，Rust 不解释，
+//   从而“严格保留现有本地逻辑不变”，合并/回滚交由前端复用 merge.ts。
+// - WEBDAV_SYNC_BUSY 原子互斥锁防止连点并发；不引入任何新依赖。
+
+static WEBDAV_SYNC_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+const WEBDAV_DOC_SCHEMA_VERSION: u32 = 1;
+const WEBDAV_FILE_PREFIX: &str = "HGhubX-Android-";
+const WEBDAV_LATEST_NAME: &str = "HGhubX-Android-latest.json";
+
+/// 判断 latest 文本是否为可解析且含关键字段的合法备份（用于在坏 latest 时回退分项重组）。
+fn backup_parseable(s: &str) -> bool {
+    match serde_json::from_str::<Value>(s) {
+        Ok(v) => v.get("prefs").is_some() || v.get("sources").is_some(),
+        Err(_) => false,
+    }
+}
+
+/// 判断 latest 是否为「内嵌 sources 全量数组」的旧格式（向后兼容）。新瘦身 latest 的 sources 是索引对象 → false → 走分项重组取源。
+fn latest_has_inline_sources(s: &str) -> bool {
+    serde_json::from_str::<Value>(s)
+        .ok()
+        .and_then(|v| v.get("sources").and_then(|x| x.as_array()).map(|a| !a.is_empty()))
+        .unwrap_or(false)
+}
+
+struct WebDavSyncGuard;
+impl Drop for WebDavSyncGuard {
+    fn drop(&mut self) {
+        WEBDAV_SYNC_BUSY.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+fn acquire_webdav_lock() -> Result<WebDavSyncGuard, String> {
+    WEBDAV_SYNC_BUSY
+        .compare_exchange(false, true, std::sync::atomic::Ordering::AcqRel, std::sync::atomic::Ordering::Acquire)
+        .map(|_| WebDavSyncGuard)
+        .map_err(|_| "webdav:busy".to_string())
+}
+
+#[allow(dead_code)] // 常规同步已停用时间戳快照（只写固定 latest），保留以备兼容/排障。
+fn webdav_timestamp_name(now_ms: u64) -> String {
+    // 纯 std 时间格式化（UTC），避免 chrono/time 新依赖：HHMMSS 由 epoch 推导。
+    let secs = now_ms / 1000;
+    let days = secs / 86400;
+    let rem = secs % 86400;
+    let (y, mo, d) = civil_from_days(days as i64);
+    let hh = rem / 3600;
+    let mm = (rem % 3600) / 60;
+    let ss = rem % 60;
+    format!(
+        "{WEBDAV_FILE_PREFIX}{y:04}{mo:02}{d:02}-{hh:02}{mm:02}{ss:02}.json"
+    )
+}
+
+/// 从形如 `webdav:{op}_{100..599}` 的错误串尾部提取 HTTP 状态码（仅识别下划线后紧跟恰好 3 位数字）；无则 0。
+fn http_status_from_err(e: &str) -> u16 {
+    if let Some(idx) = e.rfind('_') {
+        let tail = &e[idx + 1..];
+        if tail.len() == 3 && tail.bytes().all(|b| b.is_ascii_digit()) {
+            if let Ok(n) = tail.parse::<u16>() {
+                if (100..600).contains(&n) {
+                    return n;
+                }
+            }
+        }
+    }
+    0
+}
+
+/// 分项上传一个类别备份。先算内容 SHA-256，与上次成功哈希一致则跳过 PUT（远端已有同内容固定名文件），
+/// 避免 sources/cookies 等大头分项在无关字段微变时被反复全量重传。失败不抛出，返回结构化结果（含本次哈希）。
+async fn upload_category_item(
+    cfg: &crate::webdav::WebDavConfig,
+    category: &str,
+    body: String,
+    last_hash: &str,
+) -> WebDavUploadItem {
+    let name = category.to_string();
+    let new_hash = crate::webdav::sha256_hex(body.as_bytes());
+    if !last_hash.is_empty() && last_hash == new_hash {
+        return WebDavUploadItem { name, ok: true, status: 0, error: String::new(), skipped: true, hash: new_hash };
+    }
+    let file = crate::webdav::category_file_name(category);
+    match crate::webdav::put(cfg, &file, body).await {
+        Ok(status) => WebDavUploadItem { name, ok: status < 400, status, error: String::new(), skipped: false, hash: new_hash },
+        Err(e) => WebDavUploadItem { name, ok: false, status: http_status_from_err(&e), error: e, skipped: false, hash: String::new() },
+    }
+}
+
+/// Howard Hinnant civil_from_days（算法简洁，无依赖）。
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64; // [0, 146096]
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+fn now_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// 收集已安装源文件为分享码（raw JSON 字节，不上传分享服务器）。
+fn collect_source_share_codes(
+    store: &std::sync::Arc<super::store::SourceStore>,
+    ids: &[String],
+) -> Result<Vec<(String, String)>, String> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let raws = store.read_package_json_bytes_for_share(ids, |_, _, _| {})?;
+    let mut out = Vec::with_capacity(raws.len());
+    for (idx, raw) in raws.iter().enumerate() {
+        let id = ids.get(idx).cloned().unwrap_or_default();
+        let code = super::manifest::encode_share_code_from_raw_json(raw)?;
+        out.push((id, code));
+    }
+    Ok(out)
+}
+
+/// 连通性测试（无锁，UI 保存配置时可独立调用）。
+#[tauri::command]
+pub async fn webdav_test(cfg: crate::webdav::WebDavConfig) -> Result<crate::webdav::WebDavTestResult, String> {
+    crate::webdav::test(&cfg).await
+}
+
+/// 列出远端目录（PROPFIND），供“检查远端文件”。
+#[tauri::command]
+pub async fn webdav_list(
+    cfg: crate::webdav::WebDavConfig,
+) -> Result<Vec<crate::webdav::RemoteEntry>, String> {
+    crate::webdav::propfind(&cfg, "").await
+}
+
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct WebDavUploadItem {
+    /// 分项名：favorites / history / sources / cookies / keys / groups。
+    pub name: String,
+    pub ok: bool,
+    /// HTTP 状态码（网络错误为 0）。
+    pub status: u16,
+    /// 简短失败原因（成功时为空）。
+    pub error: String,
+    /// 内容未变已跳过 PUT。
+    pub skipped: bool,
+    /// 本次分项内容 SHA-256（成功/跳过时为 64-hex，失败时为空），供前端下次分项去重回传。
+    pub hash: String,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebDavUploadResult {
+    pub ok: bool,
+    pub updated_at: u64,
+    pub file_name: String,
+    pub source_count: usize,
+    pub cookie_count: usize,
+    pub bytes: usize,
+    /// 分项上传结果（收藏/观看历史/视频源/Cookie）。
+    pub items: Vec<WebDavUploadItem>,
+    /// 失败分项汇总（空=全部成功）。
+    pub failed: Vec<String>,
+    /// 分阶段耗时（毫秒），供前端诊断展示。
+    pub timings: Vec<String>,
+    /// 各分项本次内容哈希（供前端持久化，下次上传回传做分项级去重）。
+    pub cat_hashes: std::collections::HashMap<String, String>,
+    /// 本次是否有任何真实 PUT（任一分项未被跳过）。false=内容一致、未改动远端，前端应显示"已是最新"而非"已上传"。
+    pub changed: bool,
+}
+
+/// 立即上传：打包 prefs(透传) + 源文件 + Cookie，PUT 到远端（带时间戳 + latest 双写）。
+#[tauri::command]
+pub async fn webdav_upload(
+    cfg: crate::webdav::WebDavConfig,
+    prefs: Value,
+    last_cat_hashes: std::collections::HashMap<String, String>,
+) -> Result<WebDavUploadResult, String> {
+    let _guard = acquire_webdav_lock()?;
+    let store = store_arc();
+    let ids: Vec<String> = store.snapshot().sources.into_iter().map(|s| s.id).collect();
+
+    // 源分享码
+    let pairs: Vec<(String, String)> = {
+        let s = store.clone();
+        let ids2 = ids.clone();
+        tokio::task::spawn_blocking(move || collect_source_share_codes(&s, &ids2))
+            .await
+            .map_err(|e| format!("webdav:pack_panic:{e}"))??
+    };
+    let name_by_id: std::collections::HashMap<String, String> = {
+        store
+            .snapshot()
+            .sources
+            .into_iter()
+            .map(|s| (s.id.clone(), s.name))
+            .collect()
+    };
+    let sources_json: Vec<Value> = pairs
+        .iter()
+        .map(|(id, code)| {
+            json!({ "id": id, "name": name_by_id.get(id).cloned().unwrap_or_default(), "code": code })
+        })
+        .collect();
+
+    // Cookie（仅在 Rust 内收集，不外泄原值）
+    let cookies_json: Vec<Value> = {
+        let mut v = Vec::new();
+        for id in &ids {
+            if let Some(bundle) = super::clearance::export_source_cookies_for_lan(id)? {
+                v.push(json!({
+                    "sourceId": bundle.source_id,
+                    "origins": bundle.origins,
+                    "learnedUa": bundle.learned_ua,
+                    "updatedAt": bundle.updated_at,
+                }));
+            }
+        }
+        v
+    };
+
+    let updated_at = now_millis();
+    let source_count = sources_json.len();
+    let cookie_count = cookies_json.len();
+    // 前端传入 prefs.derived（收藏/观看历史，已做安全默认值与逐条异常捕获）；Rust 侧再兜底空值。
+    let derived = prefs.get("derived").cloned().unwrap_or_else(|| json!({}));
+    let favorites = derived.get("favorites").cloned().unwrap_or_else(|| json!([]));
+    let history = derived.get("history").cloned().unwrap_or_else(|| json!([]));
+    let groups = derived
+        .get("groups")
+        .cloned()
+        .unwrap_or_else(|| json!({ "version": 1, "groups": [], "entries": {} }));
+    // prefs.keys（localStorage 三键原文）单独成项，使分项文件集合本身即可完整重建恢复所需 prefs（灾时不依赖 combined latest）。
+    let prefs_keys = prefs.get("keys").cloned().unwrap_or_else(|| json!({}));
+
+    // B: latest 瘦身为「prefs 全量 + sources/cookies 索引」。不再内嵌 sources/cookies 全量数组——
+    // 恢复端改从对应分项文件取（旧全量 latest 向后兼容，见 restore）。这样加收藏等小改动时
+    // latest 仅重写几 KB，不再每次把整段源数据（数 MB）重传一遍，真正削减流量大头。
+    let doc = json!({
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION,
+        "appVersion": env!("CARGO_PKG_VERSION"),
+        "updatedAt": updated_at,
+        "platform": "android",
+        "prefs": prefs,
+        "sources": { "kind": "ref", "file": crate::webdav::category_file_name("sources"), "count": source_count },
+        "cookies": { "kind": "ref", "file": crate::webdav::category_file_name("cookies"), "count": cookie_count },
+    });
+    let body = serde_json::to_string(&doc).map_err(|e| format!("webdav:serialize:{e}"))?;
+    let bytes = body.len();
+
+    let mut timings: Vec<String> = Vec::new();
+    let total0 = Instant::now();
+    let t_dir = Instant::now();
+    crate::webdav::ensure_dir(&cfg).await?;
+    timings.push(format!("dir:{}ms", t_dir.elapsed().as_millis()));
+
+    let lh = |c: &str| -> &str { last_cat_hashes.get(c).map(|s| s.as_str()).unwrap_or("") };
+    let ser = |v: Value| -> Result<String, String> { serde_json::to_string(&v).map_err(|e| format!("webdav:serialize:{e}")) };
+    // 分项 body 仅含稳定数据字段（不含 appVersion/updatedAt）——否则每次 now_millis 都会改变分项哈希，
+    // 使分项级内容去重永不命中、任一数据微变即全量重传 6 个文件。时间戳权威保留在 combined latest。
+
+    // —— 分项：内容哈希与上次一致则跳过 PUT（仅变化分项上传），sources/cookies 等大头不再随无关微变反复重传 ——
+    let t_src = Instant::now();
+    let sources_item = upload_category_item(&cfg, "sources", ser(json!({
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "platform": "android", "sources": sources_json,
+    }))?, lh("sources")).await;
+    timings.push(format!("put_sources:{}ms", t_src.elapsed().as_millis()));
+
+    let t_lib = Instant::now();
+    let favorites_item = upload_category_item(&cfg, "favorites", ser(json!({
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "platform": "android", "favorites": favorites,
+    }))?, lh("favorites")).await;
+    let history_item = upload_category_item(&cfg, "history", ser(json!({
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "platform": "android", "history": history,
+    }))?, lh("history")).await;
+    timings.push(format!("put_fav_hist:{}ms", t_lib.elapsed().as_millis()));
+
+    let t_keys = Instant::now();
+    let keys_item = upload_category_item(&cfg, "keys", ser(json!({
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "platform": "android", "keys": prefs_keys,
+    }))?, lh("keys")).await;
+    timings.push(format!("put_keys:{}ms", t_keys.elapsed().as_millis()));
+
+    let t_rest = Instant::now();
+    let groups_item = upload_category_item(&cfg, "groups", ser(json!({
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "platform": "android", "groups": groups,
+    }))?, lh("groups")).await;
+    let cookies_item = upload_category_item(&cfg, "cookies", ser(json!({
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "platform": "android", "cookies": cookies_json,
+    }))?, lh("cookies")).await;
+    timings.push(format!("groups_cookies:{}ms", t_rest.elapsed().as_millis()));
+
+    let items: Vec<WebDavUploadItem> =
+        vec![sources_item, favorites_item, history_item, keys_item, groups_item, cookies_item];
+    let all_skipped = items.iter().all(|i| i.skipped);
+    // A: 本次是否有任一分项真正 PUT（未被去重跳过）；全 skip → 远端未改动 → 前端不应报"已上传"。
+    let changed = items.iter().any(|i| !i.skipped);
+
+    // 清理早期「PUT .new → MOVE」方案在坚果云下可能滞留的临时替换文件（best-effort，幂等）。
+    let tmp_new = format!("{WEBDAV_LATEST_NAME}.new");
+    let _ = crate::webdav::delete(&cfg, &tmp_new).await;
+    // 权威合并 latest：用普通覆盖 PUT（put 内含坚果云 403→DELETE→重试）。早期 MOVE 方案依赖服务器支持
+    // Overwrite 语义，坚果云下 MOVE 不落地 → latest 停旧、.new 残留，已废弃。丢数据窗口现由分项容灾覆盖：
+    // 即便 latest 写失败，分项仍是最新，恢复端会用分项重组，不再单点依赖 latest。全部分项未变时 combined 等价，跳过重写。
+    let t_comb = Instant::now();
+    let comb_ok = if all_skipped {
+        true
+    } else {
+        crate::webdav::put(&cfg, WEBDAV_LATEST_NAME, body).await.is_ok()
+    };
+    timings.push(format!("put_combined_latest:{}ms", t_comb.elapsed().as_millis()));
+
+    let mut failed: Vec<String> = items.iter().filter(|i| !i.ok).map(|i| i.name.clone()).collect();
+    if !comb_ok {
+        failed.push("latest".to_string());
+    }
+
+    // 各分项本次哈希（失败项 hash 为空→不入表→下次重试覆盖）。
+    let mut cat_hashes: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for it in &items {
+        if !it.hash.is_empty() {
+            cat_hashes.insert(it.name.clone(), it.hash.clone());
+        }
+    }
+
+    // 可恢复判定：combined latest 写成功，或全部分项写成功（恢复端在 latest 缺失时会用分项重组）→ 任一成立即 ok。
+    let categories_ok = items.iter().all(|i| i.ok);
+    let ok = comb_ok || categories_ok;
+
+    timings.push(format!("upload_total:{}ms", total0.elapsed().as_millis()));
+
+    Ok(WebDavUploadResult {
+        ok,
+        updated_at,
+        file_name: WEBDAV_LATEST_NAME.to_string(),
+        source_count,
+        cookie_count,
+        bytes,
+        items,
+        failed,
+        timings,
+        cat_hashes,
+        changed,
+    })
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebDavRestoreResult {
+    pub ok: bool,
+    pub updated_at: u64,
+    pub prefs: Value,
+    pub source_imported: usize,
+    pub source_failed: usize,
+    pub cookie_applied: usize,
+    pub cookie_failed: usize,
+    /// 分阶段耗时（毫秒）：目录/下载/解析/源导入/Cookie/总计。
+    pub timings: Vec<String>,
+}
+
+/// 立即恢复：取回最新备份 → 在 Rust 内应用源 + Cookie（非破坏式合并）→ 返回 prefs 交前端合并。
+#[tauri::command]
+pub async fn webdav_restore(app: tauri::AppHandle, cfg: crate::webdav::WebDavConfig) -> Result<WebDavRestoreResult, String> {
+    let _guard = acquire_webdav_lock()?;
+    let total0 = Instant::now();
+    let mut timings: Vec<String> = Vec::new();
+
+    // 1) 定位权威备份：优先固定 latest 槽位（常规同步只更新它）；
+    //    仅当 latest 缺失时回退 PROPFIND 选最大时间戳快照，兼容历史遗留备份。
+    let t_get = Instant::now();
+    let raw = crate::webdav::get(&cfg, WEBDAV_LATEST_NAME).await.ok();
+    timings.push(format!("get_latest:{}ms", t_get.elapsed().as_millis()));
+    // latest 缺失、损坏/非本应用备份、或为新「瘦身索引」格式（sources 非内嵌数组）→ 回退分项重组取全量数据，避免盲信坏 latest 或误用瘦身 latest 的空 sources。
+    let raw = match raw {
+        Some(r) if backup_parseable(&r) && latest_has_inline_sources(&r) => r,
+        _ => {
+            // latest 缺失 → 优先从分项文件重组权威 combined（分项=恢复容灾，彻底消除 latest 单点丢备份）；
+            // 分项也拿不到才退回旧版带时间戳快照的 PROPFIND 兼容路径（按 8 位日期段数值取最新，不再纯字典序）。
+            let t_cat = Instant::now();
+            let cat_get = |c: &'static str| {
+                let cfg_ref = &cfg;
+                async move { crate::webdav::get(cfg_ref, &crate::webdav::category_file_name(c)).await.ok() }
+            };
+            let keys_s = cat_get("keys").await;
+            let sources_s = cat_get("sources").await;
+            let cookies_s = cat_get("cookies").await;
+            let favorites_s = cat_get("favorites").await;
+            let history_s = cat_get("history").await;
+            let groups_s = cat_get("groups").await;
+            let field = |raw: &Option<String>, key: &str, def: Value| -> Value {
+                raw.as_ref()
+                    .and_then(|s| serde_json::from_str::<Value>(s).ok())
+                    .and_then(|v| v.get(key).cloned())
+                    .unwrap_or(def)
+            };
+            let keys_v = field(&keys_s, "keys", json!({}));
+            let sources_v = field(&sources_s, "sources", json!([]));
+            let cookies_v = field(&cookies_s, "cookies", json!([]));
+            let favorites_v = field(&favorites_s, "favorites", json!([]));
+            let history_v = field(&history_s, "history", json!([]));
+            let groups_v = field(&groups_s, "groups", json!({ "version": 1, "groups": [], "entries": {} }));
+            let has_keys = keys_v.as_object().map(|o| !o.is_empty()).unwrap_or(false);
+            let has_src = sources_v.as_array().map(|a| !a.is_empty()).unwrap_or(false);
+            if has_keys || has_src {
+                timings.push(format!("category_rebuild:{}ms", t_cat.elapsed().as_millis()));
+                let rebuilt = json!({
+                    "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION,
+                    "appVersion": env!("CARGO_PKG_VERSION"),
+                    "updatedAt": now_millis(),
+                    "platform": "android",
+                    "prefs": {
+                        "schemaVersion": 1,
+                        "keys": keys_v,
+                        "derived": { "favorites": favorites_v, "history": history_v, "groups": groups_v },
+                    },
+                    "sources": sources_v,
+                    "cookies": cookies_v,
+                });
+                serde_json::to_string(&rebuilt).unwrap_or_default()
+            } else {
+                let t_dir = Instant::now();
+                let mut best: Option<(u64, String)> = None; // (时间戳数值, 文件名)
+                if let Ok(entries) = crate::webdav::propfind(&cfg, "").await {
+                    for e in entries {
+                        if e.is_dir {
+                            continue;
+                        }
+                        let name = e
+                            .href
+                            .trim_end_matches('/')
+                            .rsplit('/')
+                            .next()
+                            .unwrap_or("")
+                            .to_string();
+                        if name.starts_with(WEBDAV_FILE_PREFIX) && name.ends_with(".json") && name != WEBDAV_LATEST_NAME {
+                            let stem = name.trim_start_matches(WEBDAV_FILE_PREFIX).trim_end_matches(".json");
+                            if let Some(datepart) = stem.get(..8) {
+                                if let Ok(d) = datepart.parse::<u64>() {
+                                    if best.as_ref().map(|(bd, _)| d > *bd).unwrap_or(true) {
+                                        best = Some((d, name));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                timings.push(format!("propfind_fallback:{}ms", t_dir.elapsed().as_millis()));
+                match best {
+                    Some((_, f)) => crate::webdav::get(&cfg, &f)
+                        .await
+                        .map_err(|e| if e == "webdav:not_found" { "webdav:no_backup".to_string() } else { e })?,
+                    None => return Err("webdav:no_backup".to_string()),
+                }
+            }
+        }
+    };
+
+    // 2) 解析文档
+    let t_parse = Instant::now();
+    let doc: Value = serde_json::from_str(&raw).map_err(|_| "webdav:bad_doc".to_string())?;
+    let updated_at = doc.get("updatedAt").and_then(|v| v.as_u64()).unwrap_or(0);
+    let prefs = doc.get("prefs").cloned().unwrap_or_else(|| json!({}));
+    timings.push(format!("parse:{}ms", t_parse.elapsed().as_millis()));
+
+    // 3) 应用源文件（恢复信任：并发解码+校验+签名后单次批量落盘，不跑逐条 QuickJS init，事件与副作用统一收口为一次，压低 sources_import 耗时）
+    let t_srcimp = Instant::now();
+    let mut source_imported = 0usize;
+    let mut source_failed = 0usize;
+    if let Some(list) = doc.get("sources").and_then(|v| v.as_array()) {
+        let store = store_arc();
+        let allow_untrusted = store.allow_untrusted();
+        let listed = list.len();
+        let codes: Vec<String> = list.iter()
+            .map(|it| it.get("code").and_then(|v| v.as_str()).unwrap_or("").trim().to_string())
+            .filter(|c| !c.is_empty())
+            .collect();
+        // 空 code 直接计失败。
+        source_failed += listed.saturating_sub(codes.len());
+
+        // 子阶段 1：解码 + validate + verify（CPU/签名，不启沙箱、不发网络）。
+        let t_val = Instant::now();
+        let sem = Arc::new(Semaphore::new(
+            std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(4, 8),
+        ));
+        let mut join = JoinSet::new();
+        for code in codes {
+            let permit = Arc::clone(&sem);
+            join.spawn(async move {
+                let _g = permit.acquire_owned().await.ok();
+                let raw = resolve_raw_input(&code).await.unwrap_or_else(|_| code.clone());
+                tokio::task::spawn_blocking(move || -> Result<(Arc<SourcePackage>, _), String> {
+                    let pkg = Arc::new(decode_package_input(&raw)?);
+                    validate_package(&pkg)?;
+                    let sig = verify_package(&pkg, allow_untrusted)?;
+                    Ok((pkg, sig))
+                }).await.map_err(|e| e.to_string())?
+            });
+        }
+        let mut ready: Vec<(Arc<SourcePackage>, _)> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        while let Some(res) = join.join_next().await {
+            match res {
+                Ok(Ok((pkg, sig))) => {
+                    let id = pkg.manifest.id.trim().to_string();
+                    if !id.is_empty() && seen.insert(id) { ready.push((pkg, sig)); }
+                }
+                _ => source_failed += 1,
+            }
+        }
+        timings.push(format!("src_validate:{}ms", t_val.elapsed().as_millis()));
+
+        // 子阶段 2：单次批量落盘（install_many 内部并行写 + 一次持久化）。
+        let t_write = Instant::now();
+        let mut imported_ids: Vec<String> = Vec::new();
+        if !ready.is_empty() {
+            let install_store = store.clone();
+            let batch = tokio::task::spawn_blocking(move || install_store.install_many(ready, false))
+                .await
+                .map_err(|e| crate::i18n_err::fmt1("error.sourceStoreIoFailed", e))??;
+            for (_id, r) in batch {
+                match r {
+                    Ok(summary) => { source_imported += 1; imported_ids.push(summary.id.clone()); }
+                    Err(_) => source_failed += 1,
+                }
+            }
+        }
+        timings.push(format!("src_write:{}ms", t_write.elapsed().as_millis()));
+
+        // 子阶段 3：统一通知/副作用一次（逐源清浏览器会话轻量 + 单次 sync_active_source_side_effects）。
+        let t_notify = Instant::now();
+        if !imported_ids.is_empty() {
+            for sid in &imported_ids {
+                super::browser_fetch::clear_for_source(Some(&app), sid);
+            }
+            sync_active_source_side_effects(true).await;
+        }
+        timings.push(format!("src_notify:{}ms", t_notify.elapsed().as_millis()));
+    }
+
+    timings.push(format!("sources_import:{}ms", t_srcimp.elapsed().as_millis()));
+
+    // 4) 应用 Cookie（仅在源已存在时；复用 LAN 导入通道）
+    let t_cookie = Instant::now();
+    let mut cookie_applied = 0usize;
+    let mut cookie_failed = 0usize;
+    if let Some(list) = doc.get("cookies").and_then(|v| v.as_array()) {
+        let store = store_arc();
+        for item in list {
+            let sid = item.get("sourceId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if sid.is_empty() {
+                cookie_failed += 1;
+                continue;
+            }
+            let bundle: super::clearance::LanSourceCookiesBundle = match serde_json::from_value(json!({
+                "sourceId": sid,
+                "origins": item.get("origins").cloned().unwrap_or_else(|| json!({})),
+                "learnedUa": item.get("learnedUa").cloned(),
+                "updatedAt": item.get("updatedAt").and_then(|v| v.as_u64()).unwrap_or(0),
+            })) {
+                Ok(b) => b,
+                Err(_) => {
+                    cookie_failed += 1;
+                    continue;
+                }
+            };
+            let s = store.clone();
+            let sid2 = sid.clone();
+            let res = tokio::task::spawn_blocking(move || -> Result<(), String> {
+                let pkg = s
+                    .get_package(&sid2)
+                    .ok_or_else(|| crate::i18n_err::key("error.sourceNotFound"))?;
+                let origins = crate::source::lan::sync::resolve_authorized_cookie_origins_for_lan(
+                    &s, &sid2, &pkg, true,
+                );
+                if origins.is_empty() {
+                    return Err("no_origin".to_string());
+                }
+                super::clearance::import_lan_cookies(&sid2, bundle, &origins)?;
+                Ok(())
+            })
+            .await;
+            match res {
+                Ok(Ok(())) => cookie_applied += 1,
+                _ => cookie_failed += 1,
+            }
+        }
+    }
+
+    timings.push(format!("cookies_apply:{}ms", t_cookie.elapsed().as_millis()));
+    timings.push(format!("restore_total:{}ms", total0.elapsed().as_millis()));
+    Ok(WebDavRestoreResult {
+        ok: true,
+        updated_at,
+        prefs,
+        source_imported,
+        source_failed,
+        cookie_applied,
+        cookie_failed,
+        timings,
+    })
+}

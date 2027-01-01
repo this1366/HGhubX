@@ -56,6 +56,7 @@ mod proxy;
 mod session;
 mod source;
 mod updater;
+mod webdav;
 #[cfg(target_os = "windows")]
 mod windows_window;
 
@@ -1180,6 +1181,10 @@ pub fn run() {
             source::commands::source_cookie_status,
             source::commands::source_cookie_list_all,
             source::commands::source_import_cookies,
+            source::commands::webdav_test,
+            source::commands::webdav_list,
+            source::commands::webdav_upload,
+            source::commands::webdav_restore,
             source::commands::source_clear_cookies,
             source::commands::source_clear_all_cookies,
             source::commands::source_verify_site,

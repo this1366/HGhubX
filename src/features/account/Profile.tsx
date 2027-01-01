@@ -3,6 +3,9 @@ import { Loader } from "../../shared/ui/ios/effects";
 import { lazy, startTransition, Suspense, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type UIEvent } from "react";
 import { createPortal } from "react-dom";
 import { api, APP_VERSION, fmt, fmtTime, isMobile, platform } from "../../shared/api/api";
+import { readPublicConfig } from "../sync/webdavApi";
+import { runWebdavRestore, uploadNow } from "../sync/webdavSync";
+import { useLongPress } from "../../shared/ui/hooks/useLongPress";
 import type { Detail, Post } from "../../shared/api/types";
 import {
   detailEpisodeCount, favoriteWatchState, filterFavoriteVideoIds, formatWatchProgress, resolveResumeTarget,
@@ -43,7 +46,7 @@ import { classifyCoverAspect, type CoverAspect } from "../../shared/ui/coverFit"
 import { cardEpisodeLabel } from "../../shared/lib/episodeDisplay";
 import { useContentPreferences } from "../../shared/model/contentPreferences";
 import { CollectionLink, CollectionLinks } from "../../shared/ui/CollectionLink";
-import { ICheck, IChevR, IClock, IHeart, ILogout, IRefresh, IScan, ISearch, ISettingsF, IStar, IUser, IFilter } from "../../shared/ui/icons";
+import { ICheck, IChevR, IClock, IHeart, ILogout, IRefresh, IScan, ISearch, ISettingsF, IStar, IUpload, IUser, IFilter } from "../../shared/ui/icons";
 import { ContinueWatchingRail, type ContinueWatchingItem } from "./ContinueWatchingRail";
 import { PULL_REFRESHING_HEIGHT, usePullToRefresh } from "./usePullToRefresh";
 import { formatI18nList, tr } from "../../shared/i18n";
@@ -93,9 +96,10 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
     seedFavoriteEpisodes, ackFavoriteEpisodes, setCollected,
     clearHistory, removeHistory, accountSync, syncAccount, accountGeneration,
     accountScope, sourceLibraryRevision, readSourceLibrarySnapshot, removeOtherSourceFavorite,
+    mergePeerLibraries, mergePeerLibrary,
   } = useAccount();
   const { push, setTab: setAppTab, activateSourceAndPush } = useNavigationActions();
-  const { lineEpoch, capabilities, accountFeatures, activeSource, sourceState, sourceStateStatus } = useSourceState();
+  const { lineEpoch, capabilities, accountFeatures, activeSource, sourceState, sourceStateStatus, refreshSourceState } = useSourceState();
   const sourceOrganization = useSourceOrganization();
   const toast = useToast();
   const history = useHistory(active);
@@ -105,6 +109,57 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const sourceReady = sourceStateStatus !== "loading";
   const [tab, setTab] = useState<"fav" | "history">("fav");
   const [scanOpen, setScanOpen] = useState(false);
+  // 顶栏 WebDAV 快捷上传：短按上传，长按恢复，复用设置页同一同步入口。
+  const [webdavBusy, setWebdavBusy] = useState(false);
+  const doQuickUpload = useCallback(async () => {
+    if (webdavBusy) return;
+    setWebdavBusy(true);
+    try {
+      const cfg = readPublicConfig();
+      if (!cfg.baseUrl.trim()) { toast(tr("webdav.noUrl"), "info", "webdav"); return; }
+      toast(tr("webdav.uploading"), "info", "webdav");
+      const r = await uploadNow({ baseUrl: cfg.baseUrl, remoteDir: cfg.remoteDir, allowInvalidCerts: cfg.allowInvalidCerts !== false, syncHistory: cfg.syncHistory !== false, manual: true });
+      const label = r.ok
+        ? r.message === "webdav.cooldown" ? tr("webdav.cooldown")
+          : r.message === "webdav.noChange" ? tr("webdav.noChange")
+            : r.message === "webdav.emptyGuard" ? tr("webdav.emptyGuard")
+              : `${tr("webdav.uploadDone")}${r.detail?.sourceCount != null ? ` · ${r.detail.sourceCount}` : ""}`
+        : r.message === "webdav.busy" ? tr("webdav.busy")
+          : r.message === "webdav.noUrl" ? tr("webdav.noUrl")
+            : r.message === "webdav.secureUnavailable" ? tr("webdav.secureUnavailable")
+              : tr("webdav.uploadFail");
+      toast(label, r.ok ? "ok" : "info", "webdav");
+      if (r.ok) window.dispatchEvent(new Event("hg:webdav-synced"));
+    } catch (e) {
+      toast(String((e as Error)?.message || e) || tr("webdav.uploadFail"), "info", "webdav");
+    } finally { setWebdavBusy(false); }
+  }, [webdavBusy, toast]);
+  const doQuickRestore = useCallback(async () => {
+    if (webdavBusy) return;
+    setWebdavBusy(true);
+    try {
+      const cfg = readPublicConfig();
+      if (!cfg.baseUrl.trim()) { toast(tr("webdav.noUrl"), "info", "webdav"); return; }
+      toast(tr("webdav.restoring"), "info", "webdav");
+      const installedIds = sourceState && sourceState !== "unsupported" ? sourceState.sources.map((s) => s.id) : undefined;
+      const { ok, label } = await runWebdavRestore({
+        baseUrl: cfg.baseUrl,
+        remoteDir: cfg.remoteDir,
+        allowInvalidCerts: cfg.allowInvalidCerts !== false,
+        applyFavorites: (buckets) => {
+          try { mergePeerLibraries(buckets, installedIds, undefined); } catch { /* 刷新失败不阻断 */ }
+        },
+        applyActive: (b) => {
+          try { mergePeerLibrary(b); } catch { /* 同上 */ }
+        },
+      });
+      toast(label, ok ? "ok" : "info", "webdav");
+      if (ok) refreshSourceState?.();
+    } catch (e) {
+      toast(String((e as Error)?.message || e) || tr("webdav.restoreFail"), "info", "webdav");
+    } finally { setWebdavBusy(false); }
+  }, [webdavBusy, toast, refreshSourceState, sourceState, mergePeerLibraries, mergePeerLibrary]);
+  const uploadLongPress = useLongPress({ enabled: platform === "android", onLongPress: () => { void doQuickRestore(); } });
   const scanMounted = useDelayedUnmount(scanOpen);
   const [favKind, setFavKind] = useState<"video" | "post">("video");
   const [favSourceFilter, setFavSourceFilter] = useState<string>("all");
@@ -2250,6 +2305,15 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
                 className="ios-icon-button">
                 <IScan size={17} strokeWidth={1.7} />
               </Button>
+              {platform === "android" && (
+                <span style={{ display: "inline-flex" }} {...uploadLongPress.bind}>
+                  <Button onClick={() => { if (uploadLongPress.consumeSuppressedClick()) return; void doQuickUpload(); }}
+                    aria-label={tr("webdav.uploadNow")} title={tr("webdav.uploadNow")}
+                    className="ios-icon-button" disabled={webdavBusy}>
+                    <IUpload size={18} strokeWidth={1.8} className={webdavBusy ? "animate-spin" : undefined} />
+                  </Button>
+                </span>
+              )}
               <Button onClick={() => push({ kind: "settings" })} aria-label={tr("nav.settings")} aria-describedby={updateDescription}
                 className="ios-icon-button">
                 <span className="relative inline-flex"><ISettingsF size={19} /><AppUpdateDot descriptionId={updateDescription} /></span>

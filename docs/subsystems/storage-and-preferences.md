@@ -254,3 +254,12 @@ pnpm test:playback --scenarios tv
 ## 直放偏好
 
 `hghubx_direct_player_v1` 保存统一播放引擎策略（`auto`、`native` 或 `web`，缺失或非法时使用 `auto`）；`hghubx_decoder_mode_v1` 保存硬软解模式（`auto`、`hw-copy` 或 `sw`，默认 `auto`）；`hghubx_playback_stats_v1` 保存播放信息浮层开关（`"1"` 开启，其余关闭）。
+
+## WebDAV 备份与同步
+
+当前仅 Android 开放完整入口：凭据加解密依赖 Android Keystore（`scripts/patch-android-splash.mjs` 向 `AppBridge` 注入 `secretSet`/`secretGet`/`secretRemove`，AES-256-GCM 密钥别名 `hghubx_webdav_key`，密文存应用私有 `hghubx_secure_v1`），其他平台缺少对应系统安全存储，因此设置面板按 `secureAvailable()` 禁用操作、后台自启按 `platform === "android"` 门控。这是已核实的系统底层能力限制，不是人为单端功能割裂。
+
+- **入口**：「设置 → 存储与诊断」内的可折叠 WebDAV 面板（操作按钮复用公共 `Button variant="secondary"` 紧凑胶囊样式），以及「我的」顶栏云上传图标按钮（短按立即上传、长按立即恢复）。
+- **命令与传输**：`src-tauri/src/webdav.rs` 实现 OPTIONS/GET/PUT/MKCOL/PROPFIND 与 `sha256_hex`，`src-tauri/src/source/commands.rs` 末尾注册 `webdav_test`、`webdav_list`、`webdav_upload`、`webdav_restore`（`src-tauri/src/lib.rs` 的 `generate_handler!` 全平台注册）；Rust 侧打包源文件与站点 Cookie，原始 Cookie 值不回传 WebView，前端持有 `favorites`/`history`/偏好等不透明 JSON 并复用 `mergePeerLibraries`/`mergePeerLibrary` 恢复。
+- **去重与本地键**：`hghubx_webdav_cfg_v1` 存非敏感公共配置；`hghubx_webdav_payload_hash_v1`、`hghubx_webdav_cat_hashes_v1` 存坐标指纹绑定的 SHA-256 去重基线（`webdavScope` 不含密码）；`hghubx_webdav_expanded_v1` 存面板展开态。自动同步由 `src/features/sync/webdavAutoSync.ts` 合并防抖窗口与 401/网络退避驱动。
+- **文案**：全部经 `tr("webdav.*")` 语义键，三包 1:1 同步；Rust 侧返回稳定短码（如 `webdav:no_backup`），由前端映射为语义键。

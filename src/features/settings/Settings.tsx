@@ -44,10 +44,11 @@ import { formatLocaleCompactName, getLocaleMeta, N_, tr, trDynamic, useLocale } 
 import LanguageSettings from "./LanguageSettings";
 import { SourceSelect } from "../../shared/ui/SourceSelect";
 import { useDelayedUnmount } from "../../shared/ui/hooks/useDelayedUnmount";
-import { matchSettingGroups, SETTING_CLUSTERS, SETTING_GROUP_TITLES, type SettingGroup } from "./settingsSearch";
+import { matchSettingGroups, matchesWebdavSearch, SETTING_CLUSTERS, SETTING_GROUP_TITLES, type SettingGroup } from "./settingsSearch";
 
 const LinePicker = lazy(() => import("./LinePicker"));
 const ProxySettings = lazy(() => import("./ProxySettings"));
+const WebDavSyncSettings = lazy(() => import("../sync/WebDavSyncSettings"));
 const SourceManager = lazy(() => import("./SourceManager"));
 const SiteCookieManagerModal = lazy(() => import("./SiteCookieManagerModal"));
 const LanInterconnect = lazy(() => import("./LanInterconnect"));
@@ -994,6 +995,9 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
           </>, clustered);
       case "storage":
         return section("storage", storageSummary, () => <>
+            <Suspense fallback={null}>
+              <WebDavSyncSettings forceOpen={matchesWebdavSearch(normalizedSearch)} />
+            </Suspense>
             <div className="ios-settings-subhead">
               <span className="ios-setting-icon" aria-hidden="true"><IBroom size={16} /></span>
               <span>{tr("settings.subhead.storageCache")}</span>

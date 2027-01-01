@@ -2977,6 +2977,9 @@ const App = memo(function App() {
 
   useEffect(() => {
     const root = document.documentElement;
+    if (platform === "android") {
+      void import("../features/sync/webdavAutoSync").then((m) => m.ensureAutoSyncStarted());
+    }
     const syncPageHidden = () => {
       if (document.hidden) root.dataset.pageHidden = "true";
       else delete root.dataset.pageHidden;

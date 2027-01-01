@@ -157,8 +157,9 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
       N_("settings.logLimit"),
       N_("settings.clearLogs"),
       N_("settings.logStorageLocation"),
+      N_("webdav.title"),
     ],
-    raw: ["DNS", "HTTP", "Cookie", "Cookies"],
+    raw: ["DNS", "HTTP", "Cookie", "Cookies", "WebDAV"],
   },
   about: {
     localized: [
@@ -237,4 +238,21 @@ export function matchSettingGroups(
     const haystack = groupHaystack(group, env, summaries?.[group]);
     return tokens.every((token) => haystack.includes(token));
   });
+}
+
+/** 查询命中 WebDAV 子项时自动展开设置面板。 */
+export function matchesWebdavSearch(query: string): boolean {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return false;
+  const labels = [
+    N_("webdav.title"), N_("webdav.desc"), N_("webdav.serverUrl"), N_("webdav.remoteDir"),
+    N_("webdav.username"), N_("webdav.password"), N_("webdav.syncHistory"),
+    N_("webdav.save"), N_("webdav.testConnection"), N_("webdav.uploadNow"), N_("webdav.restoreNow"),
+    N_("webdav.lastSync"),
+  ].map((k) => tr(k))
+    .concat([
+      "webdav", "dav", "backup", "restore", "sync",
+      "备份", "恢复", "同步", "观看历史", "远端目录", "服务器地址", "合并",
+    ]);
+  return tokens.some((token) => labels.some((label) => label.toLowerCase().includes(token)));
 }

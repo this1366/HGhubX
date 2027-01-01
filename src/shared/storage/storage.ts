@@ -32,6 +32,8 @@ export const STORAGE_KEYS = {
   danmakuBindings: "hghubx_danmaku_bindings_v1",
   searchScope: "hghubx_search_scope_v1",
   searchViewMode: "hghubx_search_view_v1",
+  webdavPayloadHash: "hghubx_webdav_payload_hash_v1",
+  webdavCatHashes: "hghubx_webdav_cat_hashes_v1",
 } as const;
 
 type StorageKey = typeof STORAGE_KEYS[keyof typeof STORAGE_KEYS];
@@ -500,3 +502,57 @@ export function pruneRecentSourceIds(installedIds: ReadonlySet<string>): void {
   if (next.length === current.length) return;
   writeRecentSourceIds(next);
 }
+
+/** 读取上次成功上传的备份内容 SHA-256（去重用）；仅当坐标指纹与当前一致才返回，否则空串（换盘/目录/账号→旧基线失效→放行）。 */
+export function readWebdavPayloadHash(scope: string): string {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.webdavPayloadHash);
+    if (!raw) return "";
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return ""; // 旧版裸 hex（无坐标）→ 不匹配
+    const o = parsed as { t?: unknown; hash?: unknown };
+    if (o.t !== scope || typeof o.hash !== "string") return "";
+    return /^[0-9a-f]{64}$/.test(o.hash) ? o.hash : "";
+  } catch {
+    return "";
+  }
+}
+
+/** 写入成功上传的备份内容 SHA-256（绑定坐标指纹；存储异常静默忽略）。 */
+export function writeWebdavPayloadHash(hash: string, scope: string): void {
+  if (!/^[0-9a-f]{64}$/.test(hash)) return;
+  try {
+    localStorage.setItem(STORAGE_KEYS.webdavPayloadHash, JSON.stringify({ t: scope, hash }));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 读取各分项上次成功上传的内容哈希表；仅当坐标指纹与当前一致才返回，否则空对象（换盘/目录→分项基线隔离）。 */
+export function readWebdavCatHashes(scope: string): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.webdavCatHashes);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return {};
+    const o = parsed as { t?: unknown; map?: unknown };
+    if (o.t !== scope || !o.map || typeof o.map !== "object" || Array.isArray(o.map)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(o.map as Record<string, unknown>)) {
+      if (typeof v === "string" && /^[0-9a-f]{64}$/.test(v)) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** 写入各分项本次内容哈希表（绑定坐标指纹，与读取严格对称）。 */
+export function writeWebdavCatHashes(map: Record<string, string>, scope: string): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.webdavCatHashes, JSON.stringify({ t: scope, map }));
+  } catch {
+    /* ignore quota */
+  }
+}
+

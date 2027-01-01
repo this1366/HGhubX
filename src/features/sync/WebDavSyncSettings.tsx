@@ -1,0 +1,388 @@
+// WebDAV 同步设置面板：操作按钮复用「全选」同款紧凑胶囊（Button variant="secondary" + min-h-[26px] text-[11px] px-2）。
+import { useEffect, useState } from "react";
+import { showToast, useAccount, useSourceState } from "../../shared/model/store";
+import { tr } from "../../shared/i18n";
+import { Button, Input } from "../../shared/ui/ios/controls";
+import { Toggle } from "../../shared/ui/ui";
+import { IGlobe, IEye, IEyeOff, IChevR } from "../../shared/ui/icons";
+import {
+  buildConfig,
+  readPublicConfig,
+  secureAvailable,
+  secureLoadCredentials,
+  secureSaveCredentials,
+  webdavTest,
+  writePublicConfig,
+} from "./webdavApi";
+import { runWebdavRestore, uploadNow } from "./webdavSync";
+import { ensureAutoSyncStarted, type AutoSyncState } from "./webdavAutoSync";
+
+// 与源广场「全选 / 选 10 个」完全一致的紧凑胶囊样式。
+const PILL_BUTTON = "min-h-[26px] text-[11px] px-2";
+
+export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { defaultExpanded?: boolean; forceOpen?: boolean } = {}) {
+  const notify = (msg: string, ok: boolean) => showToast(msg, ok ? "ok" : "info", "webdav");
+  const { mergePeerLibraries, mergePeerLibrary } = useAccount();
+  const { sourceState, refreshSourceState } = useSourceState();
+  const cfg0 = readPublicConfig();
+  const cred0 = secureLoadCredentials();
+  const [baseUrl, setBaseUrl] = useState(cfg0.baseUrl);
+  const [remoteDir, setRemoteDir] = useState(cfg0.remoteDir);
+  const [username, setUsername] = useState(cred0.username);
+  const [password, setPassword] = useState(cred0.password);
+  const [showPw, setShowPw] = useState(false);
+  const [showAcc, setShowAcc] = useState(false);
+  const [allowInvalid, setAllowInvalid] = useState(cfg0.allowInvalidCerts);
+  const [autoSync, setAutoSync] = useState(cfg0.autoSync !== false);
+  const [syncHistory, setSyncHistory] = useState(cfg0.syncHistory !== false);
+  const [busy, setBusy] = useState<"" | "save" | "test" | "upload" | "restore">("");
+  const [lastSyncAt, setLastSyncAt] = useState(cfg0.lastSyncAt);
+  const [lastResult, setLastResult] = useState(cfg0.lastResult);
+  const [autoSyncState, setAutoSyncState] = useState<AutoSyncState>("on");
+  const autoSyncOn = autoSync;
+  const EXPAND_KEY = "hghubx_webdav_expanded_v1";
+  const [expanded, setExpanded] = useState(() => {
+    if (forceOpen) return true;
+    if (typeof defaultExpanded === "boolean") return defaultExpanded;
+    try { return localStorage.getItem(EXPAND_KEY) === "1"; } catch { return false; }
+  });
+  useEffect(() => {
+    if (forceOpen) setExpanded(true);
+  }, [forceOpen]);
+  const toggleExpanded = () => setExpanded((v) => {
+    const n = !v;
+    try { localStorage.setItem(EXPAND_KEY, n ? "1" : "0"); } catch { /* ignore */ }
+    return n;
+  });
+
+  const secureOk = secureAvailable();
+  const disabled = busy !== "" || !secureOk;
+
+  const applyCurrentDraft = () => {
+    const cur = readPublicConfig();
+    const b = baseUrl.trim();
+    const rd = remoteDir.trim();
+    const eff = { baseUrl: b || cur.baseUrl, remoteDir: rd || cur.remoteDir, allowInvalidCerts: allowInvalid };
+    writePublicConfig({
+      baseUrl: eff.baseUrl,
+      remoteDir: eff.remoteDir,
+      allowInvalidCerts: allowInvalid,
+      syncHistory,
+    });
+    if (secureAvailable()) secureSaveCredentials(username, password);
+    return eff;
+  };
+
+  useEffect(() => {
+    ensureAutoSyncStarted();
+  }, []);
+
+  useEffect(() => {
+    const on = (e: Event) => {
+      const s = (e as CustomEvent<{ state?: AutoSyncState }>).detail?.state;
+      if (s) setAutoSyncState(s);
+    };
+    window.addEventListener("hg:webdav-autosync-status", on);
+    return () => window.removeEventListener("hg:webdav-autosync-status", on);
+  }, []);
+
+  const toggleAutoSync = (v: boolean) => {
+    setAutoSync(v);
+    writePublicConfig({ autoSync: v });
+  };
+  const toggleSyncHistory = (v: boolean) => {
+    setSyncHistory(v);
+    writePublicConfig({ syncHistory: v });
+  };
+
+  const save = () => {
+    setBusy("save");
+    try {
+      writePublicConfig({ baseUrl: baseUrl.trim(), remoteDir: remoteDir.trim(), allowInvalidCerts: allowInvalid });
+      const ok = secureSaveCredentials(username, password);
+      notify(ok ? tr("webdav.saved") : tr("webdav.secureUnavailable"), ok);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const test = async () => {
+    setBusy("test");
+    try {
+      const eff = applyCurrentDraft();
+      if (!eff.baseUrl) {
+        notify(tr("webdav.noUrl"), false);
+        return;
+      }
+      const res = await webdavTest(buildConfig(eff));
+      notify(
+        res.ok
+          ? tr("webdav.testOk")
+          : res.status === 401 || res.status === 403
+            ? tr("webdav.authFail")
+            : tr("webdav.connFail"),
+        res.ok,
+      );
+    } catch (e) {
+      notify(String((e as Error)?.message || e) || tr("webdav.connFail"), false);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const refreshStatus = () => {
+    const c = readPublicConfig();
+    setLastSyncAt(c.lastSyncAt);
+    setLastResult(c.lastResult);
+  };
+
+  const doUpload = async () => {
+    setBusy("upload");
+    try {
+      const r = await uploadNow({ ...applyCurrentDraft(), syncHistory: true, manual: true });
+      refreshStatus();
+      const catLabel = (n: string) =>
+        n === "favorites" ? tr("webdav.catFavorites")
+        : n === "history" ? tr("webdav.catHistory")
+        : n === "sources" ? tr("webdav.catSources")
+        : n === "cookies" ? tr("webdav.catCookies")
+        : n === "groups" ? tr("webdav.catGroups")
+        : n;
+      const failed = r.detail?.failed ?? [];
+      const has = (n: number) => (r.message || "").includes(String(n)) || failed.some((f) => f.status === n);
+      const label = r.ok
+        ? r.message === "webdav.cooldown"
+          ? tr("webdav.cooldown")
+          : r.message === "webdav.noChange"
+            ? tr("webdav.noChange")
+            : r.message === "webdav.emptyGuard"
+              ? tr("webdav.emptyGuard")
+              : tr("webdav.uploadDone") + (r.detail?.sourceCount != null ? ` · ${r.detail.sourceCount}` : "")
+        : r.message === "webdav.busy"
+          ? tr("webdav.busy")
+          : r.message === "webdav.noUrl"
+            ? tr("webdav.noUrl")
+            : has(401)
+              ? tr("webdav.errUnauthorized")
+              : has(403)
+                ? tr("webdav.errForbidden")
+                : has(429)
+                  ? tr("webdav.errRateLimit")
+                  : failed.length
+                    ? `${tr("webdav.partialFail")}: ${failed.map((f) => `${catLabel(f.name)}(${f.status || "?"})`).join(" ")}`
+                    : tr("webdav.uploadFail");
+      notify(label, r.ok);
+      if (r.ok) window.dispatchEvent(new Event("hg:webdav-synced"));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const doRestore = async () => {
+    setBusy("restore");
+    try {
+      const installedIds =
+        sourceState && sourceState !== "unsupported" ? sourceState.sources.map((s) => s.id) : undefined;
+      const { ok, label } = await runWebdavRestore({
+        ...applyCurrentDraft(),
+        applyFavorites: (buckets) => {
+          try {
+            mergePeerLibraries(buckets, installedIds, undefined);
+          } catch {
+            /* 刷新失败不阻断（磁盘已写入全量合并） */
+          }
+        },
+        applyActive: (b) => {
+          try {
+            mergePeerLibrary(b);
+          } catch {
+            /* 同上 */
+          }
+        },
+      });
+      refreshSourceState();
+      refreshStatus();
+      notify(label, ok);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const fmtTime = (ms: number) =>
+    ms > 0 ? new Date(ms).toLocaleString() : tr("webdav.neverSynced");
+  const resultLabel = (raw: string): string => {
+    if (raw === "ok" || raw === "webdav.uploadDone") return tr("webdav.uploadDone");
+    if (raw === "webdav.noChange") return tr("webdav.noChange");
+    if (raw === "webdav.emptyGuard") return tr("webdav.emptyGuard");
+    if (raw === "webdav.busy") return tr("webdav.busy");
+    if (raw === "webdav.noUrl") return tr("webdav.noUrl");
+    if (raw === "webdav.authFail") return tr("webdav.authFail");
+    if (raw === "webdav.connFail") return tr("webdav.connFail");
+    if (raw.includes("401")) return tr("webdav.errUnauthorized");
+    if (raw.includes("403")) return tr("webdav.errForbidden");
+    if (raw.includes("429")) return tr("webdav.errRateLimit");
+    if (raw.startsWith("webdav.partialFail")) return tr("webdav.partialFail");
+    if (raw.startsWith("webdav.uploadFail")) return tr("webdav.uploadFail");
+    return raw;
+  };
+  const statusText = lastResult ? resultLabel(lastResult) : "";
+  const autoSyncDot =
+    autoSyncState === "uploading" ? "#2F80ED"
+    : autoSyncState === "ok" || autoSyncState === "latest" ? "#1C7854"
+    : autoSyncState === "pending" ? "#C88A00"
+    : autoSyncState === "backoff" ? "#B4463C"
+    : "#9AA0A6";
+  const autoSyncLabel =
+    autoSyncState === "pending" ? tr("webdav.autoSyncPending")
+    : autoSyncState === "uploading" ? tr("webdav.autoSyncUploading")
+    : autoSyncState === "ok" ? tr("webdav.autoSyncDone")
+    : autoSyncState === "latest" ? tr("webdav.autoSyncLatest")
+    : autoSyncState === "backoff" ? tr("webdav.autoSyncBackoff")
+    : tr("webdav.autoSyncOn");
+
+  return (
+    <div>
+      <div
+        className="ios-settings-row items-center"
+        role="button"
+        tabIndex={0}
+        aria-expanded={expanded}
+        onClick={toggleExpanded}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleExpanded(); } }}
+        style={{ cursor: "pointer" }}
+      >
+        <span className="ios-setting-icon" aria-hidden="true"><IGlobe size={16} /></span>
+        <div className="flex-1 min-w-0">
+          <div className="text-[14px] text-on">{tr("webdav.title")}</div>
+          <div className="text-[12px] text-mut truncate">
+            {baseUrl.trim() ? `${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)}` : tr("webdav.desc")}
+          </div>
+        </div>
+        <span
+          aria-hidden="true"
+          className="text-mut"
+          style={{ display: "inline-flex", flexShrink: 0, transition: "transform 240ms ease", transform: expanded ? "rotate(90deg)" : "rotate(0deg)" }}
+        >
+          <IChevR size={18} />
+        </span>
+      </div>
+
+      {expanded && (
+        <div className="px-4 pb-4 flex flex-col gap-3">
+          {!secureOk && (
+            <div className="text-[12px] text-mut">{tr("webdav.secureUnavailable")}</div>
+          )}
+
+          <div className="flex flex-col gap-1">
+            <label className="text-[12px] text-mut" htmlFor="webdav-base-url">{tr("webdav.serverUrl")}</label>
+            <Input
+              id="webdav-base-url"
+              aria-label={tr("webdav.serverUrl")}
+              type="text"
+              inputMode="url"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={baseUrl}
+              disabled={disabled}
+              onChange={(e) => setBaseUrl(e.target.value)}
+            />
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className="text-[12px] text-mut" htmlFor="webdav-username">{tr("webdav.username")}</label>
+            <div className="relative w-full">
+              <Input
+                id="webdav-username"
+                aria-label={tr("webdav.username")}
+                type={showAcc ? "text" : "password"}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={username}
+                disabled={disabled}
+                style={{ paddingRight: 48 }}
+                onChange={(e) => setUsername(e.target.value)}
+              />
+              <button
+                type="button"
+                aria-label={tr("webdav.showAccount")}
+                onClick={() => setShowAcc((v) => !v)}
+                disabled={disabled}
+                className="text-mut flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 p-0 border-0 bg-transparent"
+              >
+                {showAcc ? <IEyeOff size={18} /> : <IEye size={18} />}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className="text-[12px] text-mut" htmlFor="webdav-password">{tr("webdav.password")}</label>
+            <div className="relative w-full">
+              <Input
+                id="webdav-password"
+                aria-label={tr("webdav.password")}
+                type={showPw ? "text" : "password"}
+                autoComplete="new-password"
+                value={password}
+                disabled={disabled}
+                style={{ paddingRight: 48 }}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <button
+                type="button"
+                aria-label={tr("webdav.showPassword")}
+                onClick={() => setShowPw((v) => !v)}
+                disabled={disabled}
+                className="text-mut flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 p-0 border-0 bg-transparent"
+              >
+                {showPw ? <IEyeOff size={18} /> : <IEye size={18} />}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-3">
+              <span className="min-w-0 text-[13px] text-on">{tr("webdav.autoSyncTitle")}</span>
+              <Toggle on={autoSync} disabled={disabled} label={tr("webdav.autoSyncTitle")} onChange={toggleAutoSync} />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="min-w-0 text-[13px] text-on">{tr("webdav.syncHistory")}</span>
+              <Toggle on={syncHistory} disabled={disabled} label={tr("webdav.syncHistory")} onChange={toggleSyncHistory} />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="secondary" disabled={disabled} onClick={() => void test()} className={PILL_BUTTON}>
+              {busy === "test" ? tr("webdav.testing") : tr("webdav.testConnection")}
+            </Button>
+            <Button type="button" variant="secondary" disabled={disabled} onClick={save} className={PILL_BUTTON}>
+              {busy === "save" ? tr("common.saving") : tr("webdav.save")}
+            </Button>
+            <Button type="button" variant="secondary" disabled={disabled} onClick={() => void doUpload()} className={PILL_BUTTON}>
+              {busy === "upload" ? tr("webdav.uploading") : tr("webdav.uploadNow")}
+            </Button>
+            <Button type="button" variant="secondary" disabled={disabled} onClick={() => void doRestore()} className={PILL_BUTTON}>
+              {busy === "restore" ? tr("webdav.restoring") : tr("webdav.restoreNow")}
+            </Button>
+          </div>
+
+          {statusText ? (
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[12px] text-mut">
+              {baseUrl.trim() && lastSyncAt > 0 && (
+                <span className="whitespace-nowrap">{`${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)}`}</span>
+              )}
+              <span className="min-w-0 break-words">{statusText}</span>
+            </div>
+          ) : null}
+          {autoSyncOn && baseUrl.trim() ? (
+            <div className="flex items-center gap-2 text-[12px] text-mut" role="status" aria-live="polite">
+              <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 999, background: autoSyncDot, display: "inline-block", flexShrink: 0 }} />
+              {`${tr("webdav.autoSyncTitle")}: ${autoSyncLabel}`}
+            </div>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
