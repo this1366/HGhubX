@@ -32,6 +32,15 @@ type HubItemStatus = "updatable" | "installed" | "unlocked" | "locked";
 /** 「今日更新」按钮循环顺序，与源广场官网的排序/筛选口径对齐。 */
 const TODAY_CYCLE: readonly HubFilter[] = ["today", "todayListed", "topLiked", "topImported"];
 
+/**
+ * 目录条目与本地 `manifest.id` 比对的有效 ID（与网页一致）：
+ * 自签源取 `baseManifestId`，其余取 `slug`。绝不能同时匹配两者——
+ * 同组多版本共享 `baseManifestId`，同时匹配会把同组最高版本误判成「可更新」。
+ */
+function catalogEntryId(item: HubCatalogItem): string {
+  return item.signatureStatus === "self_signed" ? item.baseManifestId : item.slug;
+}
+
 /** 与 Rust `source::manifest::parse_semver` / `semver_gt` 保持同一口径。 */
 function parseSemver(version: string): [number, number, number] | null {
   const core = version.trim().split("-")[0];
@@ -419,7 +428,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     setTestBusy(true);
     try {
       const state = await api.sourceState();
-      const local = state.sources.find((s) => s.id === item.slug || s.id === item.baseManifestId);
+      const local = state.sources.find((s) => s.id === catalogEntryId(item));
       if (!local) {
         toast(tr("hub.testPlayNotInstalled"), "info");
         return;
@@ -554,35 +563,23 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   }, [myAuthorId, myAuthorName]);
 
   const statusOf = useCallback((item: HubCatalogItem): HubItemStatus | null => {
-    // 已安装/可更新只看本地匹配，与账号解锁状态无关（否则切账号计数会跳动）。
-    const localExact = installedById.get(item.slug);
-    if (localExact) return semverGt(item.version, localExact.version) ? "updatable" : "installed";
-    // 自己上传的源在广场免费，无需积分解锁。
-    const unlocked = isMineItem(item)
-      || unlockedSet.has(item.slug) || unlockedSet.has(item.baseManifestId);
-    const localFamily = installedById.get(item.baseManifestId);
-    if (localFamily) {
-      // 同族（同 baseManifestId）命中：同一作者的版本（自签换 slug）视为更新；
-      // 异作者的版本等于新装别人的源，未解锁时按「未解锁」显示，
-      // 导入前由 needsUnlockFor 走积分解锁确认（服务端按 slug 逐个解锁校验）。
-      const authorKey = (item.author || item.authorNickname || "").toLowerCase();
-      const sameAuthor = authorKey
-        && (localFamily.author || "").toLowerCase() === authorKey;
-      if (sameAuthor) return semverGt(item.version, localFamily.version) ? "updatable" : "installed";
-      return unlocked ? "unlocked" : "locked";
-    }
-    if (!unlocked) return "locked";
-    return "unlocked";
+    // 与网页同口径：只用有效 ID（自签→baseManifestId，其余→slug）精确匹配本地 manifest.id。
+    // 已安装/可更新与账号解锁状态无关（否则切账号计数会跳动）。
+    const local = installedById.get(catalogEntryId(item));
+    if (local) return semverGt(item.version, local.version) ? "updatable" : "installed";
+    // 自己上传的源在广场免费，无需积分解锁；解锁记录按 slug 存。
+    if (isMineItem(item) || unlockedSet.has(item.slug)) return "unlocked";
+    return "locked";
   }, [installedById, unlockedSet, isMineItem]);
 
   /**
-   * 导入前置解锁检查：本地没有这个 slug（重装已有 slug 免费），
-   * 且不是自己的源、解锁记录里也没有时，需要先消耗积分解锁。
+   * 导入前置解锁检查：本地已装这个有效 ID（重装免费）、自己的源、
+   * 或解锁记录含该 slug 时免解锁；否则需先消耗积分解锁。
    */
   const needsUnlockFor = useCallback((item: HubCatalogItem) => {
     if (isMineItem(item)) return false;
-    if (unlockedSet.has(item.slug) || unlockedSet.has(item.baseManifestId)) return false;
-    return !installedById.get(item.slug);
+    if (unlockedSet.has(item.slug)) return false;
+    return !installedById.get(catalogEntryId(item));
   }, [isMineItem, unlockedSet, installedById]);
 
   // 与网页 `site.points.unlockCost` 同口径；目录缺失时按常见默认值 10 估算。
@@ -611,11 +608,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const hiddenUnlocked = useMemo(() => {
     const slugs = account?.unlockedSlugs ?? [];
     if (!slugs.length || !catalog) return 0;
-    const visible = new Set<string>();
-    for (const item of items) {
-      visible.add(item.slug);
-      visible.add(item.baseManifestId);
-    }
+    const visible = new Set(items.map((item) => item.slug));
     return slugs.filter((slug) => !visible.has(slug)).length;
   }, [account?.unlockedSlugs, catalog, items]);
 
