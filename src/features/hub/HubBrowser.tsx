@@ -7,11 +7,13 @@ import { tr } from "../../shared/i18n";
 import { notifySourceChanged } from "../../shared/lib/sourceEvents";
 import { useNavigationActions, useToast } from "../../shared/model/store";
 import { PULL_REFRESHING_HEIGHT, usePullToRefresh } from "../account/usePullToRefresh";
+import { useLongPress as useSharedLongPress } from "../../shared/ui/hooks/useLongPress";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
 import { IBell, ICoin, IComment, IEyeOff, IFlag, IHeart, IHeartF, IPlayF, IRefresh, IUpload } from "../../shared/ui/icons";
 import { DialogHeader, Modal, Sheet } from "../../shared/ui/ui";
 import { dedupeRules, isItemBlocked, loadBlockRules, saveBlockRules, type BlockRule } from "./blockRules";
+import { loadBadgeVisibility, saveBadgeVisibility, type BadgeKind, type BadgeVisibility } from "./badgeVisibility";
 import HubAccountsModal from "./HubAccountsModal";
 import HubBlockModal from "./HubBlockModal";
 import HubCommentsModal from "./HubCommentsModal";
@@ -148,6 +150,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const [uploadOpen, setUploadOpen] = useState(false);
   const [blockOpen, setBlockOpen] = useState(false);
   const [blockRules, setBlockRules] = useState<BlockRule[]>(() => loadBlockRules());
+  const [badgeVisibility, setBadgeVisibility] = useState<BadgeVisibility>(() => loadBadgeVisibility());
   const [follows, setFollows] = useState<FollowedAuthor[]>(() => loadFollowedAuthors());
   const [followOpen, setFollowOpen] = useState(false);
   const [followExpanded, setFollowExpanded] = useState<Set<string>>(() => new Set());
@@ -197,6 +200,16 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   useEffect(() => {
     if (open && !catalog && !loading && !error) void load();
   }, [open, catalog, loading, error, load]);
+
+  // 进入源广场时静默拉取最新目录，避免 30 分钟本地缓存导致与官网数据不同步（断网则回退缓存）。
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    api.hubCatalog(true)
+      .then((doc) => { if (alive) setCatalog(doc); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [open]);
 
   const refreshCatalog = useCallback(async () => {
     if (refreshing || loading) return;
@@ -649,15 +662,28 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     updateBlockRules(blockRules.filter((r) => !(r.kind === rule.kind && r.value === rule.value)));
   }, [blockRules, updateBlockRules]);
 
+  /** 长按屏蔽管理 / 关注动态按钮显隐各自黑色数字角标，数值计算与按钮功能不变。 */
+  const toggleBadgeVisibility = useCallback((kind: BadgeKind) => {
+    const next = { ...badgeVisibility, [kind]: !badgeVisibility[kind] };
+    setBadgeVisibility(next);
+    saveBadgeVisibility(next);
+    toast(next[kind] ? tr("hub.badgeShown") : tr("hub.badgeHidden"), "info");
+  }, [badgeVisibility, toast]);
+  const blockBadgePress = useSharedLongPress({ enabled: true, onLongPress: () => toggleBadgeVisibility("block") });
+  const followBadgePress = useSharedLongPress({ enabled: true, onLongPress: () => toggleBadgeVisibility("follow") });
+
+  /** 官网原始目录条目（今日更新 / 今日上架按此统计，与官网原始口径一致，不剔除已购源或屏蔽项）。 */
+  const rawItems = useMemo(() => catalog?.items ?? [], [catalog?.items]);
+
   const items = useMemo(
-    () => (catalog?.items ?? []).filter((item) => !isItemBlocked(item, blockRules)),
-    [catalog?.items, blockRules],
+    () => rawItems.filter((item) => !isItemBlocked(item, blockRules)),
+    [rawItems, blockRules],
   );
 
   useEffect(() => {
-    const visible = new Set(items.map((item) => item.slug));
+    const visible = new Set(rawItems.map((item) => item.slug));
     setCart((prev) => prev.every((slug) => visible.has(slug)) ? prev : prev.filter((slug) => visible.has(slug)));
-  }, [items]);
+  }, [rawItems]);
 
   const installedById = useMemo(() => {
     const map = new Map<string, InstalledSourceSummary>();
@@ -752,16 +778,14 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const hiddenUnlocked = useMemo(() => {
     const slugs = account?.unlockedSlugs ?? [];
     if (!slugs.length || !catalog) return 0;
-    const visible = new Set(items.map((item) => item.slug));
+    const visible = new Set(rawItems.map((item) => item.slug));
     return slugs.filter((slug) => !visible.has(slug)).length;
-  }, [account?.unlockedSlugs, catalog, items]);
+  }, [account?.unlockedSlugs, catalog, rawItems]);
 
   const counts = useMemo(() => {
     let updatable = 0;
     let installedCount = 0;
     let locked = 0;
-    let today = 0;
-    let todayListed = 0;
     let follow = 0;
     let mine = 0;
     for (const item of items) {
@@ -769,10 +793,15 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       if (status === "updatable") { updatable += 1; installedCount += 1; }
       else if (status === "installed") installedCount += 1;
       else if (status === "locked") locked += 1;
-      if ((item.updatedAt ?? 0) >= startOfToday) today += 1;
-      if ((item.createdAt ?? 0) >= startOfToday) todayListed += 1;
       if (isFollowedItem(item)) follow += 1;
       if (isMineItem(item)) mine += 1;
+    }
+    // 今日更新 / 今日上架与官网原始目录同口径，不受本地屏蔽规则影响。
+    let today = 0;
+    let todayListed = 0;
+    for (const item of rawItems) {
+      if ((item.updatedAt ?? 0) >= startOfToday) today += 1;
+      if ((item.createdAt ?? 0) >= startOfToday) todayListed += 1;
     }
     return {
       all: items.length,
@@ -785,7 +814,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       follow,
       mine,
     };
-  }, [items, statusOf, startOfToday, isFollowedItem, isMineItem]);
+  }, [items, rawItems, statusOf, startOfToday, isFollowedItem, isMineItem]);
 
   const matchesFilter = useCallback((item: HubCatalogItem) => {
     if (filter === "all") return true;
@@ -801,8 +830,10 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   }, [filter, statusOf, startOfToday, isFollowedItem, isMineItem]);
 
   const filtered = useMemo(() => {
+    // 今日更新 / 今日上架展示官网原始目录数据，不因本地屏蔽规则剔除。
+    const base = filter === "today" || filter === "todayListed" ? rawItems : items;
     const q = query.trim().toLowerCase();
-    const list = items.filter((item) => {
+    const list = base.filter((item) => {
       if (!matchesFilter(item)) return false;
       if (tagFilter && !(item.topics ?? []).includes(tagFilter)) return false;
       if (!q) return true;
@@ -812,13 +843,13 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     if (filter === "topLiked") return list.sort((a, b) => (b.likeCount ?? 0) - (a.likeCount ?? 0));
     if (filter === "topImported") return list.sort((a, b) => (b.importCount ?? 0) - (a.importCount ?? 0));
     return list;
-  }, [items, query, tagFilter, matchesFilter, filter]);
+  }, [rawItems, items, query, tagFilter, matchesFilter, filter]);
 
   const selected: HubCatalogItem | null = selectedSlug
-    ? items.find((item) => item.slug === selectedSlug) ?? null
+    ? rawItems.find((item) => item.slug === selectedSlug) ?? null
     : null;
   const versions = selected
-    ? items.filter((item) => item.groupId === selected.groupId && item.slug !== selected.slug)
+    ? rawItems.filter((item) => item.groupId === selected.groupId && item.slug !== selected.slug)
     : [];
 
   /** 更新时间格式：本地时区 `YYYY/MM/DD HH:mm`，如 2026/12/31 14:21。 */
@@ -941,8 +972,8 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   );
 
   useEffect(() => {
-    if (selectedSlug && !items.some((item) => item.slug === selectedSlug)) setSelectedSlug(null);
-  }, [selectedSlug, items]);
+    if (selectedSlug && !rawItems.some((item) => item.slug === selectedSlug)) setSelectedSlug(null);
+  }, [selectedSlug, rawItems]);
 
   const statusBadge = (status: HubItemStatus | null) => {
     if (status === "updatable") {
@@ -971,12 +1002,18 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
       : filter === "topImported" ? tr("hub.filterTopImported")
         : tr("hub.filterToday", counts.today);
 
+  // 「全部」按钮兼作 全部 ↔ 关注 切换（与今日更新四态循环同款），默认显示「全部」。
+  const allFollowActive = filter === "all" || filter === "follow";
+  const allFollowLabel = filter === "follow"
+    ? tr("hub.filterFollow", counts.follow)
+    : tr("hub.filterAll", counts.all);
+  const toggleAllFollow = () => setFilter((prev) => (prev === "all" ? "follow" : "all"));
+
   const filterOptions: Array<[HubFilter, string]> = [
-    ["all", tr("hub.filterAll", counts.all)],
+    ["all", allFollowLabel],
     ...(counts.updatable > 0 ? [["updatable", tr("hub.filterUpdatable", counts.updatable)] as [HubFilter, string]] : []),
     ["installed", tr("hub.filterInstalled", counts.installed)],
     ["locked", tr("hub.filterLocked", counts.locked)],
-    ["follow", tr("hub.filterFollow", counts.follow)],
     ...(account?.author && counts.mine > 0 ? [["mine", tr("hub.filterMine", counts.mine)] as [HubFilter, string]] : []),
   ];
 
@@ -1038,15 +1075,16 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
               </Button>
             )}
             <Button
+              {...followBadgePress.bind}
               type="button"
               variant="ghost"
-              onClick={() => setFollowOpen(true)}
+              onClick={(event) => { if (followBadgePress.consumeSuppressedClick(event)) return; setFollowOpen(true); }}
               aria-label={tr("hub.followTitle")}
               title={tr("hub.followTitle")}
               className="ios-icon-button ios-dialog-header-close relative"
             >
               <IHeart size={16} />
-              {followAttentionTotal > 0 ? (
+              {badgeVisibility.follow && (followAttentionTotal > 0 ? (
                 <span className="absolute top-0 right-0 min-w-[14px] h-[14px] px-0.5 rounded-full bg-primary text-on-primary text-[9px] font-semibold flex items-center justify-center leading-none">
                   {followAttentionTotal > 99 ? "99+" : followAttentionTotal}
                 </span>
@@ -1054,7 +1092,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 <span className="absolute top-0 right-0 min-w-[14px] h-[14px] px-0.5 rounded-full bg-primary text-on-primary text-[9px] font-semibold flex items-center justify-center leading-none">
                   {followNewTotal > 99 ? "99+" : followNewTotal}
                 </span>
-              ) : null}
+              ) : null)}
             </Button>
             <Button
               type="button"
@@ -1082,15 +1120,16 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
               )}
             </Button>
             <Button
+              {...blockBadgePress.bind}
               type="button"
               variant="ghost"
-              onClick={() => setBlockOpen(true)}
+              onClick={(event) => { if (blockBadgePress.consumeSuppressedClick(event)) return; setBlockOpen(true); }}
               aria-label={tr("hub.blockTitle")}
               title={tr("hub.blockTitle")}
               className="ios-icon-button ios-dialog-header-close relative"
             >
               <IEyeOff size={16} />
-              {blockRules.length > 0 && (
+              {badgeVisibility.block && blockRules.length > 0 && (
                 <span className="absolute top-0 right-0 min-w-[14px] h-[14px] px-0.5 rounded-full bg-primary text-on-primary text-[9px] font-semibold flex items-center justify-center leading-none">
                   {blockRules.length}
                 </span>
@@ -1258,15 +1297,27 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
               <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label={tr("hub.title")}>
                 {filterOptions.map(([key, label], index) => (
                   <Fragment key={key}>
-                    <Button
-                      type="button"
-                      variant={filter === key ? "primary" : "secondary"}
-                      aria-pressed={filter === key}
-                      onClick={() => setFilter(key)}
-                      className="min-h-[30px] text-[12px] px-2.5"
-                    >
-                      {label}
-                    </Button>
+                    {key === "all" ? (
+                      <Button
+                        type="button"
+                        variant={allFollowActive ? "primary" : "secondary"}
+                        aria-pressed={allFollowActive}
+                        onClick={toggleAllFollow}
+                        className="min-h-[30px] text-[12px] px-2.5"
+                      >
+                        {label}
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant={filter === key ? "primary" : "secondary"}
+                        aria-pressed={filter === key}
+                        onClick={() => setFilter(key)}
+                        className="min-h-[30px] text-[12px] px-2.5"
+                      >
+                        {label}
+                      </Button>
+                    )}
                     {index === 0 && (
                       <Button
                         type="button"

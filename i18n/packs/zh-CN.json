@@ -1350,6 +1350,8 @@
     "hub.author": "作者：{0}",
     "hub.authorHint": "点击查看作者全部源 · 长按屏蔽作者",
     "hub.authorNote": "作者备注",
+    "hub.badgeHidden": "角标已隐藏",
+    "hub.badgeShown": "角标已显示",
     "hub.blockAdd": "添加屏蔽",
     "hub.blockAuthorPlaceholder": "输入作者昵称",
     "hub.blockClearAll": "清空全部",
