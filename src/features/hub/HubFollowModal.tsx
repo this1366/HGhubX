@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import type { HubCatalogItem } from "../../shared/api/types";
 import { tr, useLocale } from "../../shared/i18n";
 import { Button } from "../../shared/ui/ios/controls";
@@ -9,12 +9,15 @@ import type { FollowedAuthor } from "./followAuthors";
 /**
  * 关注动态：本地关注作者的源更新列表（数据来自当前目录快照，无服务端请求）。
  * 点击源进入详情；展开/刷新某作者行会把其最新更新标记为已读。
+ * 折叠状态由父级持有：从详情返回后保持展开，完整退出源广场后才重置为默认折叠。
  */
 export default function HubFollowModal({
   open,
   onClose,
   items,
   follows,
+  expanded,
+  onToggleAuthor,
   onUnfollow,
   onMarkSeen,
   onOpenSource,
@@ -23,23 +26,15 @@ export default function HubFollowModal({
   onClose: () => void;
   items: HubCatalogItem[];
   follows: FollowedAuthor[];
+  expanded: Set<string>;
+  onToggleAuthor: (authorId: string) => void;
   onUnfollow: (authorId: string, nickname: string) => void;
   onMarkSeen: (authorId: string, maxUpdatedAt: number) => void;
   onOpenSource: (slug: string) => void;
 }) {
   const locale = useLocale();
-  // 默认全部折叠，避免关注作者较多时列表过长；点作者名展开/收起。
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  useEffect(() => { if (open) setExpanded(new Set()); }, [open]);
 
-  const toggleAuthor = (authorId: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(authorId)) next.delete(authorId);
-      else next.add(authorId);
-      return next;
-    });
-  };
+  const toggleAuthor = (authorId: string) => onToggleAuthor(authorId);
 
   const groups = useMemo(() => {
     return follows.map((author) => {

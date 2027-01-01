@@ -52,7 +52,7 @@
 
 **登录**：`POST /api/authors/login`（same-origin 凭据），请求体 `{"key":"hgak_…"}`；成功响应通过 `Set-Cookie` 下发会话，Cookie 名不固定，客户端按 `Set-Cookie` 原样保存 name=value，登录后再用 `GET /api/authors/me` 取账号态。`POST /api/authors/logout` 为登出入口。登录只保存 Cookie（`hub_session.json`，0600），不保存密钥本身。**待核实**：Cookie 过期时间与登录失败时的错误响应字段（当前任意非 2xx 均映射为 `error.hubLoginFailed`）。
 
-**多账号切换（本地）**：保存列表存 `hub_accounts.json`（0600，上限 10 个，条目为 `authorId/nickname/savedAt/cookies`，不含密钥）。`GET /api/authors/me` 成功后以响应身份自动登记/刷新当前会话条目（同时覆盖旧版单会话文件的迁移与 Cookie 轮换），401/403 时移除 `active` 条目；命令 `hub_saved_accounts` / `hub_switch_account(authorId)`（换 Cookie 后立即 /me 校验并激活）/ `hub_remove_saved_account(authorId)`（删除当前生效账号时同时清空本地会话）。登出走服务端 `POST /api/authors/logout`，会话随之失效，故同步从保存列表移除当前账号；其他保存账号不受影响，未登录状态下也可直接切回。
+**多账号切换（本地）**：保存列表存 `hub_accounts.json`（0600，上限 10 个，条目为 `authorId/nickname/savedAt/cookies`，不含密钥）。`GET /api/authors/me` 成功后以响应身份自动登记/刷新当前会话条目（同时覆盖旧版单会话文件的迁移与 Cookie 轮换），401/403 时移除 `active` 条目；命令 `hub_saved_accounts` / `hub_switch_account(authorId)`（换 Cookie 后立即 /me 校验并激活）/ `hub_remove_saved_account(authorId)`（删除当前生效账号时同时清空本地会话）。登出走服务端 `POST /api/authors/logout`，会话随之失效，故同步从保存列表移除当前账号；其他保存账号不受影响，未登录状态下也可直接切回。账号弹窗标题显示「账号 · 当前账号昵称」，列表中各账号的作者 ID 支持长按复制。
 
 ### 目录条目字段
 
@@ -68,8 +68,9 @@
 - 目录筛选状态（客户端口径）：目录条目有效 ID 为 `signatureStatus === "self_signed" ? baseManifestId : slug`，**只与 `source_state().sources[].id`（即包体 `manifest.id`）精确匹配**。同组多版本共享 `baseManifestId`，仅凭 ID 无法区分装了哪一条，因此当同有效 ID 在目录中有多个条目时需二次消歧：本地 `name`+`version` 与该条目一致，或本地 `author` 与条目作者一致且版本更高，才算命中；否则不视为已安装。命中且同版本为「已安装」（与账号解锁状态无关，切账号计数稳定）；命中且版本更高时，仅当 `unlockedSlugs` 含该条目 `slug`（或为本人上传）才标「可更新」，否则按未解锁走积分确认，避免点击更新直接触发下载 `402`。未命中且非本人上传、`unlockedSlugs` 不含该 `slug` 时为「未解锁」。导入前置解锁检查 `needsUnlockFor` 严格按下载鉴权口径：非本人上传且 `unlockedSlugs` 不含该 `slug` 时，一律先走 `POST /api/points/unlock` 确认。版本比较与 Rust `source::manifest::semver_gt` 同口径（取 `major.minor.patch`，忽略 `-` 后缀）。
 - 「今日更新」四态循环按钮（客户端口径，对齐官网排序/筛选）：默认「今日更新」（`item.updatedAt >= 本地时区当天 0 点`），每点一次按 今日更新 → 今日上架（`createdAt >= 当天 0 点`）→ 最多点赞（`likeCount` 降序）→ 最多导入（`importCount` 降序）→ 今日更新 循环；当天 0 点随目录刷新重算。详情页标签点击改为按 `topics` 精确筛出同标签源（不再直接屏蔽），列表顶部显示可清除的标签筛选条。
 - 详情页交互：右上角作者行点击按 `authorNickname` 搜索该作者全部源，长按 550ms 屏蔽作者；左上角标题区长按屏蔽此源（原两个屏蔽按钮移除）。点赞/点踩按钮与 `/api/sources/{slug}/like|unavailable` 同步，可再次点击撤回，状态来自 `/api/source-votes/me`。评论弹窗对接 `/api/sources/{slug}/comments` 的读取、发表、回复与删除。导入/解锁期间设关闭保护窗口，成功后仅退回源广场列表而不关闭弹窗。
-- 关注作者（纯本地，无服务端接口）：存 `localStorage`（`hghubx_hub_follow_authors_v1`，按 `authorId` 去重，作者维度含 `nickname`/`since`/`lastSeenUpdatedAt`）。详情页可关注/取关；「关注动态」按作者分组列出目录内其全部源，`updatedAt > lastSeenUpdatedAt` 视为「新」并计入口广场顶栏红点，点开作者条目或其任一源即把 `lastSeenUpdatedAt` 推进到该作者目录内最大 `updatedAt`。已屏蔽作者的条目不进入目录，天然不计入关注动态。
-- 「我的上传」筛选与一键试播（客户端口径）：以 `/api/authors/me` 的 `author.id`（缺失时退回 `author.nickname`）匹配目录条目的 `authorId`（或 `authorNickname`），列出当前登录账号发布的全部源；切换账号后自动跟随新身份。「试播检测」先确保本地已安装（未安装/需更新先导入，未解锁先走 `POST /api/points/unlock`），再 `source_activate` 激活该本地源、切回首页并触发 `hg:home-refresh`，随后从 `api_feed` 随机一页（前 20 页内）的视频中随机选一个进入播放页，用于快速验证源是否正常。
+- 筛选（客户端口径）：目录筛选按钮中「可更新」与「上传」（原「我的上传」）在计数为 0 时隐藏、不为 0 时显示；当前正停留在被隐藏的筛选上时自动回到「全部」。上传弹窗标题为「上传源广场」。
+- 关注作者（纯本地，无服务端接口）：存 `localStorage`（`hghubx_hub_follow_authors_v1`，按 `authorId` 去重，作者维度含 `nickname`/`since`/`lastSeenUpdatedAt`）。详情页可关注/取关；「关注动态」按作者分组列出目录内其全部源，默认全部折叠，`updatedAt > lastSeenUpdatedAt` 视为「新」并计入源广场顶栏红点，点开作者条目或其任一源即把 `lastSeenUpdatedAt` 推进到该作者目录内最大 `updatedAt`。从关注动态点开源进入详情后，返回回到关注动态弹窗并保持该作者的展开状态；展开状态在源广场会话内持续保留，完整退出源广场（关闭整个弹窗）后恢复默认全部折叠。已屏蔽作者的条目不进入目录，天然不计入关注动态。
+- 「上传」筛选与一键试播（客户端口径）：以 `/api/authors/me` 的 `author.id`（缺失时退回 `author.nickname`）匹配目录条目的 `authorId`（或 `authorNickname`），列出当前登录账号发布的全部源；切换账号后自动跟随新身份。「试播检测」先确保本地已安装（未安装/需更新先导入，未解锁先走 `POST /api/points/unlock`），再 `source_activate` 激活该本地源、切回首页并触发 `hg:home-refresh`，随后从 `api_feed` 随机一页（前 20 页内）的视频中随机选一个进入播放页，用于快速验证源是否正常。
 
 ## 失败与状态
 

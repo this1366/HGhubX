@@ -3,9 +3,31 @@ import { api } from "../../shared/api/api";
 import type { HubAccount, HubSavedAccount } from "../../shared/api/types";
 import { formatUserError } from "../../shared/api/errorFormat";
 import { tr } from "../../shared/i18n";
+import { copyText } from "../../shared/lib/clipboard";
 import { useToast } from "../../shared/model/store";
+import { useLongPress } from "../../shared/ui/hooks/useLongPress";
 import { Button } from "../../shared/ui/ios/controls";
 import { DialogHeader, Modal } from "../../shared/ui/ui";
+
+/** 账号 ID 长按复制，便于在转账等场景粘贴作者 ID。 */
+function CopyableAuthorId({ authorId }: { authorId: string }) {
+  const toast = useToast();
+  const handleLongPress = useCallback(() => {
+    copyText(authorId)
+      .then(() => toast(tr("hub.accountIdCopied", authorId), "ok"))
+      .catch(() => toast(tr("common.copyFailed"), "info"));
+  }, [authorId, toast]);
+  const { bind } = useLongPress({ enabled: true, onLongPress: handleLongPress });
+  return (
+    <span
+      {...bind}
+      title={tr("hub.longPressCopy")}
+      className="text-[11px] text-mut truncate select-none"
+    >
+      {authorId}
+    </span>
+  );
+}
 
 /**
  * 账号切换：列出本地保存的广场账号会话（Rust 侧 `hub_accounts.json`，仅 Cookie）。
@@ -15,6 +37,7 @@ export default function HubAccountsModal({
   open,
   onClose,
   loggedIn,
+  currentName,
   onSwitched,
   onLogin,
   onLogout,
@@ -22,6 +45,8 @@ export default function HubAccountsModal({
   open: boolean;
   onClose: () => void;
   loggedIn: boolean;
+  /** 当前登录账号昵称：标题「账号 · 昵称」直接显示当前选择，便于多账号下确认。 */
+  currentName?: string;
   /** 切换成功后回调；`account.authed === false` 表示目标账号登录已失效。 */
   onSwitched: (account: HubAccount) => void;
   onLogin: () => void;
@@ -92,9 +117,13 @@ export default function HubAccountsModal({
     }
   };
 
+  const activeAccount = accounts?.find((row) => row.active);
+  const shownName = activeAccount?.nickname || activeAccount?.authorId || currentName || "";
+  const title = shownName ? tr("hub.accountsTitleWithName", shownName) : tr("hub.accountsTitle");
+
   return (
-    <Modal open={open} onClose={onClose} label={tr("hub.accountsTitle")} width={480}>
-      <DialogHeader title={tr("hub.accountsTitle")} onClose={onClose} />
+    <Modal open={open} onClose={onClose} label={title} width={480}>
+      <DialogHeader title={title} onClose={onClose} />
       <div className="p-4 flex flex-col gap-3 overflow-y-auto scroll-y">
         {!loggedIn && (
           <p className="text-[12px] text-mut m-0">{tr("hub.accountsNotLoggedInHint")}</p>
@@ -119,7 +148,7 @@ export default function HubAccountsModal({
                       <span className="ml-2 text-[11px] font-semibold text-primary">{tr("hub.accountsCurrent")}</span>
                     )}
                   </span>
-                  <span className="text-[11px] text-mut truncate">{account.authorId}</span>
+                  <CopyableAuthorId authorId={account.authorId} />
                 </span>
                 {account.active ? (
                   <Button

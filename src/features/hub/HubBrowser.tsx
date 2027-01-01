@@ -150,6 +150,9 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const [blockRules, setBlockRules] = useState<BlockRule[]>(() => loadBlockRules());
   const [follows, setFollows] = useState<FollowedAuthor[]>(() => loadFollowedAuthors());
   const [followOpen, setFollowOpen] = useState(false);
+  const [followExpanded, setFollowExpanded] = useState<Set<string>>(() => new Set());
+  // 从关注动态点开源进入详情时置位：返回后回到关注动态弹窗（保留展开状态）。
+  const followReturnRef = useRef(false);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [requestsOpen, setRequestsOpen] = useState(false);
   const [inbox, setInbox] = useState<HubInbox>({ items: [] });
@@ -218,16 +221,46 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     allowInsideDialog: true,
   });
 
-  // 详情态的返回（系统返回键 / Escape / 遮罩 / 顶部把手 / ×）一律先回到列表首页，
+  // 详情态的返回（系统返回键 / Escape / 遮罩 / 顶部把手 / ×）先离开详情：
+  // 若详情是从关注动态点进来的则回到关注动态弹窗，否则回到列表首页；
   // 只有列表态的返回才关闭源广场弹窗。
   const handleClose = useCallback(() => {
     if (importActiveRef.current || Date.now() < importGuardUntilRef.current) return;
-    if (selectedSlug) setSelectedSlug(null);
-    else onClose();
+    if (selectedSlug) {
+      setSelectedSlug(null);
+      if (followReturnRef.current) {
+        followReturnRef.current = false;
+        setFollowOpen(true);
+      }
+      return;
+    }
+    onClose();
   }, [selectedSlug, onClose]);
+
+  // 完整退出源广场（关闭整个弹窗）后，关注动态恢复默认全部折叠。
+  useEffect(() => {
+    if (open) return;
+    followReturnRef.current = false;
+    setFollowExpanded(new Set());
+  }, [open]);
+
+  // 详情被其他路径关闭（如导入成功回到列表）时清掉返回关注动态标记，避免影响下次打开详情。
+  useEffect(() => {
+    if (!selectedSlug) followReturnRef.current = false;
+  }, [selectedSlug]);
+
+  const toggleFollowAuthorExpanded = useCallback((authorId: string) => {
+    setFollowExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(authorId)) next.delete(authorId);
+      else next.add(authorId);
+      return next;
+    });
+  }, []);
 
   const openDetail = useCallback((slug: string) => {
     listScrollTopRef.current = scrollRef.current?.scrollTop ?? 0;
+    followReturnRef.current = false;
     setSelectedSlug(slug);
   }, []);
 
@@ -930,12 +963,19 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
 
   const filterOptions: Array<[HubFilter, string]> = [
     ["all", tr("hub.filterAll", counts.all)],
-    ["updatable", tr("hub.filterUpdatable", counts.updatable)],
+    ...(counts.updatable > 0 ? [["updatable", tr("hub.filterUpdatable", counts.updatable)] as [HubFilter, string]] : []),
     ["installed", tr("hub.filterInstalled", counts.installed)],
     ["locked", tr("hub.filterLocked", counts.locked)],
     ["follow", tr("hub.filterFollow", counts.follow)],
-    ...(account?.author ? [["mine", tr("hub.filterMine", counts.mine)] as [HubFilter, string]] : []),
+    ...(account?.author && counts.mine > 0 ? [["mine", tr("hub.filterMine", counts.mine)] as [HubFilter, string]] : []),
   ];
+
+  // 筛选按钮在计数为 0 时隐藏；若当前正停留在该筛选上则回到全部，避免停在不可见筛选的空列表。
+  useEffect(() => {
+    if ((filter === "updatable" && counts.updatable === 0) || (filter === "mine" && counts.mine === 0)) {
+      setFilter("all");
+    }
+  }, [filter, counts.updatable, counts.mine]);
 
   const loginDialog = (
     <Modal open={loginOpen} onClose={() => { if (!loginBusy) { setLoginOpen(false); setLoginError(""); } }} label={tr("hub.loginTitle")} width={420}>
@@ -1584,6 +1624,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         open={accountsOpen}
         onClose={() => setAccountsOpen(false)}
         loggedIn={account?.authed === true}
+        currentName={account?.author?.nickname || account?.author?.id || ""}
         onSwitched={handleAccountSwitched}
         onLogin={() => { setAccountsOpen(false); setLoginOpen(true); }}
         onLogout={() => void logout()}
@@ -1599,10 +1640,13 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         onClose={() => setFollowOpen(false)}
         items={items}
         follows={follows}
+        expanded={followExpanded}
+        onToggleAuthor={toggleFollowAuthorExpanded}
         onUnfollow={(authorId, nickname) => toggleFollow(authorId, nickname)}
         onMarkSeen={markSeen}
         onOpenSource={(slug) => {
           setFollowOpen(false);
+          followReturnRef.current = true;
           listScrollTopRef.current = scrollRef.current?.scrollTop ?? 0;
           setSelectedSlug(slug);
         }}
