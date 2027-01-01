@@ -12,7 +12,7 @@ import { Button, Input } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
 import { IBell, ICoin, IComment, IEyeOff, IFlag, IHeart, IHeartF, IPlayF, IRefresh, IUpload } from "../../shared/ui/icons";
 import { DialogHeader, Modal, Sheet } from "../../shared/ui/ui";
-import { dedupeRules, isItemBlocked, loadBlockRules, saveBlockRules, type BlockRule } from "./blockRules";
+import { dedupeRules, isItemBlocked, loadBlockRules, ruleMatchesItem, saveBlockRules, type BlockRule } from "./blockRules";
 import { loadBadgeVisibility, saveBadgeVisibility, type BadgeKind, type BadgeVisibility } from "./badgeVisibility";
 import HubAccountsModal from "./HubAccountsModal";
 import HubBlockModal from "./HubBlockModal";
@@ -885,10 +885,19 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     return text.length >= 11 ? text.slice(5) : text;
   };
 
-  const blockItem = (kind: "author" | "name" | "topic", value: string, label: string) => {
+  /** 长按屏蔽/取消屏蔽：已存在对应维度规则时移除，否则新增。 */
+  const toggleBlockItem = (kind: "author" | "name", item: HubCatalogItem) => {
+    const value = kind === "author" ? (item.authorId || item.authorNickname) : item.name;
+    const label = kind === "author" ? item.authorNickname : item.name;
     if (!value || !label) return;
-    addBlockRule({ kind, value, label });
-    toast(tr("hub.blocked", label), "ok");
+    const existing = blockRules.find((rule) => rule.kind === kind && ruleMatchesItem(rule, item));
+    if (existing) {
+      removeBlockRule(existing);
+      toast(tr("hub.unblocked", label), "ok");
+    } else {
+      addBlockRule({ kind, value, label });
+      toast(tr("hub.blocked", label), "ok");
+    }
   };
 
   useEffect(() => {
@@ -900,7 +909,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     return () => { alive = false; };
   }, [selectedSlug, account?.authed]);
 
-  /** 点击作者名 = 按作者昵称搜索其全部上传；长按作者名 = 屏蔽作者。 */
+  /** 点击作者名 = 按作者昵称搜索其全部上传；长按作者名 = 屏蔽/取消屏蔽作者。 */
   const openAuthorSources = (nickname: string) => {
     if (!nickname) return;
     setQuery(nickname);
@@ -909,12 +918,12 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     setSelectedSlug(null);
   };
   const authorLongPress = useLongPress(
-    () => { if (selected) blockItem("author", selected.authorId || selected.authorNickname, selected.authorNickname); },
+    () => { if (selected) toggleBlockItem("author", selected); },
     () => { if (selected) openAuthorSources(selected.authorNickname); },
   );
-  /** 长按详情页左上角标题 = 屏蔽此源。 */
+  /** 长按详情页左上角标题 = 屏蔽/取消屏蔽此源。 */
   const sourceLongPress = useLongPress(
-    () => { if (selected) blockItem("name", selected.name, selected.name); },
+    () => { if (selected) toggleBlockItem("name", selected); },
   );
 
   /** 点赞可用 / 反馈不可用切换，与官网同口径，可再次点击撤回。 */
@@ -1450,7 +1459,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
           {catalog && selected && (
             <div className="flex flex-col gap-2.5">
               <div className="flex items-start justify-between gap-2">
-                {/* 左上角标题区长按 = 屏蔽此源 */}
+                {/* 左上角标题区长按 = 屏蔽/取消屏蔽此源 */}
                 <div className="flex flex-col gap-0.5 min-w-0 flex-1" {...sourceLongPress}>
                   <div className="flex items-baseline gap-2 flex-wrap">
                     <h3 className="text-[16px] font-bold text-on m-0">{selected.name}</h3>
@@ -1459,18 +1468,18 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                     {selected.isAdult && <span className="text-[11px] text-danger">{tr("hub.adult")}</span>}
                   </div>
                 </div>
-                {/* 右上角作者：点击搜索该作者全部源，长按屏蔽作者 */}
+              </div>
+              <p className="text-[12.5px] text-on m-0 leading-relaxed">{selected.description}</p>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {/* 点击作者名 = 搜索其全部源；长按 = 屏蔽/取消屏蔽作者 */}
                 <button
                   type="button"
                   {...authorLongPress}
                   title={tr("hub.authorHint")}
-                  className="shrink-0 text-[12px] text-mut bg-transparent border-0 p-0.5 cursor-pointer whitespace-nowrap"
+                  className="ios-button ios-button-secondary min-h-[26px] text-[11px] px-2.5 whitespace-nowrap"
                 >
                   {tr("hub.author", selected.authorNickname)}
                 </button>
-              </div>
-              <p className="text-[12.5px] text-on m-0 leading-relaxed">{selected.description}</p>
-              <div className="flex items-center gap-1.5 flex-wrap">
                 <Button
                   type="button"
                   variant="secondary"
@@ -1524,15 +1533,17 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                   <IPlayF size={12} />
                   {testBusy ? tr("hub.testPlayBusy") : tr("hub.testPlay")}
                 </Button>
-                <Button
-                  variant={cart.includes(selected.slug) ? "primary" : "secondary"}
-                  aria-pressed={cart.includes(selected.slug)}
-                  disabled={batchBusy}
-                  onClick={() => toggleCart(selected.slug)}
-                  className="flex-1 min-w-0 px-2 whitespace-nowrap"
-                >
-                  {cart.includes(selected.slug) ? tr("hub.removeFromCart") : tr("hub.addToCart")}
-                </Button>
+                {statusOf(selected) === "locked" && (
+                  <Button
+                    variant={cart.includes(selected.slug) ? "primary" : "secondary"}
+                    aria-pressed={cart.includes(selected.slug)}
+                    disabled={batchBusy}
+                    onClick={() => toggleCart(selected.slug)}
+                    className="flex-1 min-w-0 px-2 whitespace-nowrap"
+                  >
+                    {cart.includes(selected.slug) ? tr("hub.removeFromCart") : tr("hub.addToCart")}
+                  </Button>
+                )}
               </div>
 
               <div className="flex flex-col gap-1">
