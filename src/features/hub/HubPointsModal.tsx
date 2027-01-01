@@ -162,7 +162,7 @@ export default function HubPointsModal({
           <Button
             type="button"
             variant="ghost"
-            onClick={() => void load()}
+            onClick={() => { void load(); onBalanceChanged(); }}
             disabled={loading}
             aria-label={tr("common.refresh")}
             title={tr("common.refresh")}
@@ -178,27 +178,11 @@ export default function HubPointsModal({
         ) : loading && !points ? (
           <p className="text-[12px] text-mut m-0" role="status">{tr("hub.pointsLoading")}</p>
         ) : loadError && !points ? (
-          <div className="flex flex-col gap-2">
-            <p role="alert" className="text-[12px] text-danger break-words m-0">
-              {tr("hub.pointsLoadFailed", loadError)}
-            </p>
-            <Button type="button" variant="secondary" disabled={loading} onClick={() => void load()} className="min-h-[32px] text-[12px] self-start px-3">
-              {tr("common.refresh")}
-            </Button>
-          </div>
+          <p role="alert" className="text-[12px] text-danger break-words m-0">
+            {tr("hub.pointsLoadFailed", loadError)}
+          </p>
         ) : !points || points.authed === false ? (
-          <div className="flex flex-col gap-2">
-            <p className="text-[12px] text-mut m-0">{tr("hub.pointsSessionInvalid")}</p>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={loading}
-              onClick={() => { void load(); onBalanceChanged(); }}
-              className="min-h-[32px] text-[12px] self-start px-3"
-            >
-              {tr("common.refresh")}
-            </Button>
-          </div>
+          <p className="text-[12px] text-mut m-0">{tr("hub.pointsSessionInvalid")}</p>
         ) : (
           <>
             {loadError && (
@@ -207,19 +191,8 @@ export default function HubPointsModal({
               </p>
             )}
             <div className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap">
                 <strong className="text-[20px] text-on">{tr("hub.pointsBalance", points.balance ?? 0)}</strong>
-                <span className="flex items-center gap-1">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => void load()}
-                    disabled={loading}
-                    className="min-h-[30px] text-[12px]"
-                  >
-                    {loading ? tr("hub.pointsRefreshing") : tr("common.refresh")}
-                  </Button>
-                </span>
               </div>
               <span className="text-[11px] text-mut">
                 {tr(

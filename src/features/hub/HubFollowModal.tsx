@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { HubCatalogItem } from "../../shared/api/types";
 import { tr, useLocale } from "../../shared/i18n";
 import { Button } from "../../shared/ui/ios/controls";
@@ -28,6 +28,18 @@ export default function HubFollowModal({
   onOpenSource: (slug: string) => void;
 }) {
   const locale = useLocale();
+  // 默认全部折叠，避免关注作者较多时列表过长；点作者名展开/收起。
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  useEffect(() => { if (open) setExpanded(new Set()); }, [open]);
+
+  const toggleAuthor = (authorId: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(authorId)) next.delete(authorId);
+      else next.add(authorId);
+      return next;
+    });
+  };
 
   const groups = useMemo(() => {
     return follows.map((author) => {
@@ -65,56 +77,72 @@ export default function HubFollowModal({
         {follows.length === 0 ? (
           <p className="text-[12px] text-mut m-0">{tr("hub.followEmpty")}</p>
         ) : (
-          groups.map(({ author, sources, maxUpdatedAt, newCount }) => (
-            <div key={author.authorId} className="flex flex-col gap-1.5 rounded-lg border border-[var(--ios-edge)] p-3">
-              <div className="flex items-center gap-2 flex-wrap">
-                <strong className="text-[13px] text-on truncate flex-1 min-w-0">{author.nickname || author.authorId}</strong>
-                {newCount > 0 && (
+          groups.map(({ author, sources, maxUpdatedAt, newCount }) => {
+            const isOpen = expanded.has(author.authorId);
+            return (
+              <div key={author.authorId} className="flex flex-col gap-1.5 rounded-lg border border-[var(--ios-edge)] p-3">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => toggleAuthor(author.authorId)}
+                    aria-expanded={isOpen}
+                    className="flex items-center gap-1.5 flex-1 min-w-0 text-left bg-transparent border-0 p-0 cursor-pointer"
+                  >
+                    <span className="text-[10px] text-mut w-3 shrink-0" aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
+                    <strong className="text-[13px] text-on truncate">{author.nickname || author.authorId}</strong>
+                    {sources.length > 0 && (
+                      <span className="text-[11px] text-mut shrink-0">{tr("hub.followSourceCount", sources.length)}</span>
+                    )}
+                  </button>
+                  {newCount > 0 && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => openAuthor(author.authorId, maxUpdatedAt)}
+                      className="min-h-[26px] text-[11px] px-2 text-primary"
+                      title={tr("hub.followMarkSeen")}
+                    >
+                      <IRefresh size={12} />
+                      {tr("hub.followNewCount", newCount)}
+                    </Button>
+                  )}
                   <Button
                     type="button"
-                    variant="secondary"
-                    onClick={() => openAuthor(author.authorId, maxUpdatedAt)}
-                    className="min-h-[26px] text-[11px] px-2 text-primary"
-                    title={tr("hub.followMarkSeen")}
+                    variant="ghost"
+                    onClick={() => onUnfollow(author.authorId, author.nickname || author.authorId)}
+                    className="min-h-[26px] text-[11px] px-2 text-mut"
                   >
-                    <IRefresh size={12} />
-                    {tr("hub.followNewCount", newCount)}
+                    {tr("hub.unfollow")}
                   </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => onUnfollow(author.authorId, author.nickname || author.authorId)}
-                  className="min-h-[26px] text-[11px] px-2 text-mut"
-                >
-                  {tr("hub.unfollow")}
-                </Button>
-              </div>
-              {sources.length === 0 ? (
-                <p className="text-[11px] text-mut m-0">{tr("hub.followAuthorNoSources")}</p>
-              ) : (
-                <div className="flex flex-col gap-1">
-                  {sources.map((item) => {
-                    const isNew = (item.updatedAt ?? 0) > author.lastSeenUpdatedAt;
-                    return (
-                      <Button
-                        key={item.slug}
-                        type="button"
-                        variant="ghost"
-                        onClick={() => { openAuthor(author.authorId, maxUpdatedAt); onOpenSource(item.slug); }}
-                        className="min-h-[30px] text-left flex items-center gap-2 flex-wrap px-1 py-1 h-auto"
-                      >
-                        <span className="text-[12px] font-medium text-on">{item.name}</span>
-                        <span className="text-[11px] text-mut">{tr("hub.version", item.version)}</span>
-                        {isNew && <span className="text-[10px] font-semibold text-primary">{tr("hub.followNew")}</span>}
-                        <span className="text-[11px] text-mut ml-auto">{timeText(item.updatedAt)}</span>
-                      </Button>
-                    );
-                  })}
                 </div>
-              )}
-            </div>
-          ))
+                {isOpen && (
+                  sources.length === 0 ? (
+                    <p className="text-[11px] text-mut m-0">{tr("hub.followAuthorNoSources")}</p>
+                  ) : (
+                    <div className="flex flex-col gap-1">
+                      {sources.map((item) => {
+                        const isNew = (item.updatedAt ?? 0) > author.lastSeenUpdatedAt;
+                        return (
+                          <Button
+                            key={item.slug}
+                            type="button"
+                            variant="ghost"
+                            onClick={() => { openAuthor(author.authorId, maxUpdatedAt); onOpenSource(item.slug); }}
+                            className="min-h-[30px] text-left flex items-center gap-2 flex-wrap px-1 py-1 h-auto"
+                          >
+                            <span className="text-[12px] font-medium text-on">{item.name}</span>
+                            <span className="text-[11px] text-mut">{tr("hub.version", item.version)}</span>
+                            {isNew && <span className="text-[10px] font-semibold text-primary">{tr("hub.followNew")}</span>}
+                            <span className="text-[11px] text-mut ml-auto">{timeText(item.updatedAt)}</span>
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  )
+                )}
+              </div>
+            );
+          })
         )}
       </div>
     </Modal>

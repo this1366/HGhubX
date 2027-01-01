@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, isMobile, type InstalledSourceSummary } from "../../shared/api/api";
 import { isPostCard } from "../../shared/api/cardKind";
 import type { HubAccount, HubCatalog, HubCatalogItem, HubInbox, HubInboxMessage, VideoCard } from "../../shared/api/types";
@@ -429,7 +429,10 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     setTestBusy(true);
     try {
       const state = await api.sourceState();
-      const local = state.sources.find((s) => s.id === catalogEntryId(item));
+      const effectiveId = catalogEntryId(item);
+      const local = state.sources.find((s) => s.id === item.slug)
+        ?? state.sources.find((s) => s.id === effectiveId && s.name === item.name && s.version === item.version)
+        ?? state.sources.find((s) => s.id === effectiveId);
       if (!local) {
         toast(tr("hub.testPlayNotInstalled"), "info");
         return;
@@ -563,25 +566,53 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     return (item.authorNickname || "").toLowerCase() === myAuthorName;
   }, [myAuthorId, myAuthorName]);
 
+  /**
+   * 同一有效 ID（自签→baseManifestId，其余→slug）在目录中的条目数。
+   * 同组多版本（如爱奇艺 4 版共享 baseManifestId）仅凭本地 manifest.id 无法区分装了哪一条，
+   * 必须再用「名称+版本 / 作者」消歧，否则会把同组最高版本误判成「可更新」。
+   */
+  const familySizes = useMemo(() => {
+    const counts = new Map<string, number>();
+    // 基于全量目录而非屏蔽后的列表，避免屏蔽同族条目后消歧变松。
+    for (const item of catalog?.items ?? []) {
+      const key = catalogEntryId(item);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [catalog?.items]);
+
+  /** 服务端下载校验按 slug 逐个解锁：除本人上传外，只认 unlockedSlugs 里的 slug。 */
+  const needsUnlockFor = useCallback((item: HubCatalogItem) => {
+    if (isMineItem(item)) return false;
+    return !unlockedSet.has(item.slug);
+  }, [isMineItem, unlockedSet]);
+
   const statusOf = useCallback((item: HubCatalogItem): HubItemStatus | null => {
-    // 与网页同口径：只用有效 ID（自签→baseManifestId，其余→slug）精确匹配本地 manifest.id。
-    // 已安装/可更新与账号解锁状态无关（否则切账号计数会跳动）。
     const local = installedById.get(catalogEntryId(item));
-    if (local) return semverGt(item.version, local.version) ? "updatable" : "installed";
+    if (local) {
+      const familySize = familySizes.get(catalogEntryId(item)) ?? 1;
+      let matched = familySize <= 1;
+      if (!matched) {
+        // 同族多版本：只有本地名称+版本精确一致、或同作者且版本更高时才算命中该条目。
+        const sameNameVersion = local.name === item.name && local.version === item.version;
+        const sameAuthor = (local.author || "").toLowerCase()
+          === (item.authorNickname || item.author || "").toLowerCase();
+        matched = sameNameVersion
+          || (sameAuthor && semverGt(item.version, local.version));
+      }
+      if (matched) {
+        if (semverGt(item.version, local.version)) {
+          // 更高版本必须是已解锁 slug 才能直接更新；否则按未解锁走积分确认，避免 402。
+          return needsUnlockFor(item) ? "unlocked" : "updatable";
+        }
+        // 同版本已安装：与账号解锁状态无关，切账号计数稳定。
+        return "installed";
+      }
+    }
     // 自己上传的源在广场免费，无需积分解锁；解锁记录按 slug 存。
     if (isMineItem(item) || unlockedSet.has(item.slug)) return "unlocked";
     return "locked";
-  }, [installedById, unlockedSet, isMineItem]);
-
-  /**
-   * 导入前置解锁检查：本地已装这个有效 ID（重装免费）、自己的源、
-   * 或解锁记录含该 slug 时免解锁；否则需先消耗积分解锁。
-   */
-  const needsUnlockFor = useCallback((item: HubCatalogItem) => {
-    if (isMineItem(item)) return false;
-    if (unlockedSet.has(item.slug)) return false;
-    return !installedById.get(catalogEntryId(item));
-  }, [isMineItem, unlockedSet, installedById]);
+  }, [installedById, familySizes, needsUnlockFor, isMineItem, unlockedSet]);
 
   // 与网页 `site.points.unlockCost` 同口径；目录缺失时按常见默认值 10 估算。
   const unlockCost = catalog?.site?.points?.unlockCost ?? 10;
@@ -760,7 +791,6 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     ["all", tr("hub.filterAll", counts.all)],
     ["updatable", tr("hub.filterUpdatable", counts.updatable)],
     ["installed", tr("hub.filterInstalled", counts.installed)],
-    ["unlocked", tr("hub.filterUnlocked", counts.unlocked)],
     ["locked", tr("hub.filterLocked", counts.locked)],
     ["follow", tr("hub.filterFollow", counts.follow)],
     ...(account?.author ? [["mine", tr("hub.filterMine", counts.mine)] as [HubFilter, string]] : []),
@@ -796,10 +826,10 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const content = (
     <>
       <DialogHeader
-        /* 列表态与详情态都不显示标题文字：列表态为图标行，详情态仅保留关闭 ×
-           （返回到列表走系统返回键 / Escape / 遮罩 / 下滑把手）。 */
+        /* 列表态为图标行；详情态右上角保留关闭 ×（左上角留空，不再出现孤零零的关闭）。 */
         title=""
         onClose={handleClose}
+        leading={selected ? <span className="flex-1" aria-hidden="true" /> : undefined}
         actions={selected ? undefined : (
           <>
             {catalog?.site?.uploadsEnabled !== false && (
@@ -934,7 +964,8 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
               </Button>
               <Button
                 type="button"
-                variant="ghost"
+                variant={filter === "unlocked" ? "secondary" : "ghost"}
+                aria-pressed={filter === "unlocked"}
                 onClick={() => { setFilter("unlocked"); setSelectedSlug(null); }}
                 className="min-h-[28px] text-[12px] text-mut px-2 whitespace-nowrap"
               >
@@ -1027,27 +1058,29 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 </div>
               )}
               <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label={tr("hub.title")}>
-                <Button
-                  key="today-cycle"
-                  type="button"
-                  variant={TODAY_CYCLE.includes(filter) ? "primary" : "secondary"}
-                  aria-pressed={TODAY_CYCLE.includes(filter)}
-                  onClick={cycleTodayFilter}
-                  className="min-h-[30px] text-[12px] px-2.5"
-                >
-                  {todayCycleLabel}
-                </Button>
-                {filterOptions.map(([key, label]) => (
-                  <Button
-                    key={key}
-                    type="button"
-                    variant={filter === key ? "primary" : "secondary"}
-                    aria-pressed={filter === key}
-                    onClick={() => setFilter(key)}
-                    className="min-h-[30px] text-[12px] px-2.5"
-                  >
-                    {label}
-                  </Button>
+                {filterOptions.map(([key, label], index) => (
+                  <Fragment key={key}>
+                    <Button
+                      type="button"
+                      variant={filter === key ? "primary" : "secondary"}
+                      aria-pressed={filter === key}
+                      onClick={() => setFilter(key)}
+                      className="min-h-[30px] text-[12px] px-2.5"
+                    >
+                      {label}
+                    </Button>
+                    {index === 0 && (
+                      <Button
+                        type="button"
+                        variant={TODAY_CYCLE.includes(filter) ? "primary" : "secondary"}
+                        aria-pressed={TODAY_CYCLE.includes(filter)}
+                        onClick={cycleTodayFilter}
+                        className="min-h-[30px] text-[12px] px-2.5"
+                      >
+                        {todayCycleLabel}
+                      </Button>
+                    )}
+                  </Fragment>
                 ))}
               </div>
               {filtered.length === 0 ? (
@@ -1130,14 +1163,14 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
           )}
 
           {catalog && selected && (
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-2.5">
               <div className="flex items-baseline gap-2 flex-wrap">
-                <h3 className="text-[15px] font-bold text-on">{selected.name}</h3>
+                <h3 className="text-[16px] font-bold text-on m-0">{selected.name}</h3>
                 <span className="text-[12px] text-mut">{tr("hub.version", selected.version)}</span>
                 {statusBadge(statusOf(selected))}
                 {selected.isAdult && <span className="text-[11px] text-danger">{tr("hub.adult")}</span>}
               </div>
-              <p className="text-[12.5px] text-on m-0">{selected.description}</p>
+              <p className="text-[12.5px] text-on m-0 leading-relaxed">{selected.description}</p>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[12px] text-mut">{tr("hub.author", selected.authorNickname)}</span>
                 <span className="flex items-center gap-1.5 flex-wrap">
@@ -1181,15 +1214,16 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                 </span>
               </div>
 
-              <div className="flex gap-2 flex-wrap">
+              <div className="flex gap-1.5 flex-nowrap">
                 <Button
                   variant="primary"
                   disabled={importingSlug !== null || batchBusy}
                   onClick={() => requestImport(selected.slug)}
+                  className="flex-1 min-w-0 px-2 whitespace-nowrap"
                 >
                   {importingSlug === selected.slug
                     ? tr("hub.importing")
-                    : statusOf(selected) === "locked"
+                    : needsUnlockFor(selected)
                       ? tr("hub.unlockButton", unlockCost)
                       : statusOf(selected) === "updatable" ? tr("hub.update") : tr("hub.import")}
                 </Button>
@@ -1198,6 +1232,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                   disabled={testBusy || importingSlug !== null || batchBusy}
                   onClick={() => requestTestPlay(selected)}
                   title={tr("hub.testPlay")}
+                  className="flex-1 min-w-0 px-2 whitespace-nowrap"
                 >
                   <IPlayF size={12} />
                   {testBusy ? tr("hub.testPlayBusy") : tr("hub.testPlay")}
@@ -1207,6 +1242,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                   aria-pressed={cart.includes(selected.slug)}
                   disabled={batchBusy}
                   onClick={() => toggleCart(selected.slug)}
+                  className="flex-1 min-w-0 px-2 whitespace-nowrap"
                 >
                   {cart.includes(selected.slug) ? tr("hub.removeFromCart") : tr("hub.addToCart")}
                 </Button>
