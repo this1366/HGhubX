@@ -1404,6 +1404,7 @@
     "hub.followNewCount": "{0} 个新更新",
     "hub.followSourceCount": "{0} 个源",
     "hub.followTitle": "关注动态",
+    "hub.followTitleWithCount": "关注动态 {0}",
     "hub.followed": "已关注 {0}，其源更新后会出现在关注动态",
     "hub.following": "已关注",
     "hub.import": "一键导入",

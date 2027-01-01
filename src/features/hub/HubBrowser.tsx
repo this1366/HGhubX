@@ -930,6 +930,16 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     [follows, items],
   );
 
+  // 关注作者的源中「未解锁 / 可更新」总数：以与列表同口径的状态判定，显示在关注按钮角标。
+  const followAttentionTotal = useMemo(
+    () => items.reduce((sum, item) => {
+      if (!followIds.has((item.authorId || "").toLowerCase())) return sum;
+      const status = statusOf(item);
+      return sum + (status === "locked" || status === "updatable" ? 1 : 0);
+    }, 0),
+    [followIds, items, statusOf],
+  );
+
   useEffect(() => {
     if (selectedSlug && !items.some((item) => item.slug === selectedSlug)) setSelectedSlug(null);
   }, [selectedSlug, items]);
@@ -1036,11 +1046,15 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
               className="ios-icon-button ios-dialog-header-close relative"
             >
               <IHeart size={16} />
-              {followNewTotal > 0 && (
+              {followAttentionTotal > 0 ? (
+                <span className="absolute top-0 right-0 min-w-[14px] h-[14px] px-0.5 rounded-full bg-primary text-on-primary text-[9px] font-semibold flex items-center justify-center leading-none">
+                  {followAttentionTotal > 99 ? "99+" : followAttentionTotal}
+                </span>
+              ) : followNewTotal > 0 ? (
                 <span className="absolute top-0 right-0 min-w-[14px] h-[14px] px-0.5 rounded-full bg-primary text-on-primary text-[9px] font-semibold flex items-center justify-center leading-none">
                   {followNewTotal > 99 ? "99+" : followNewTotal}
                 </span>
-              )}
+              ) : null}
             </Button>
             <Button
               type="button"
@@ -1642,6 +1656,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
         follows={follows}
         expanded={followExpanded}
         onToggleAuthor={toggleFollowAuthorExpanded}
+        statusOf={statusOf}
         onUnfollow={(authorId, nickname) => toggleFollow(authorId, nickname)}
         onMarkSeen={markSeen}
         onOpenSource={(slug) => {

@@ -21,6 +21,7 @@ export default function HubFollowModal({
   onUnfollow,
   onMarkSeen,
   onOpenSource,
+  statusOf,
 }: {
   open: boolean;
   onClose: () => void;
@@ -31,6 +32,8 @@ export default function HubFollowModal({
   onUnfollow: (authorId: string, nickname: string) => void;
   onMarkSeen: (authorId: string, maxUpdatedAt: number) => void;
   onOpenSource: (slug: string) => void;
+  /** 与源广场列表同口径的本地安装/解锁状态，用于标记未解锁与可更新。 */
+  statusOf: (item: HubCatalogItem) => "updatable" | "installed" | "unlocked" | "locked" | null;
 }) {
   const locale = useLocale();
 
@@ -59,12 +62,15 @@ export default function HubFollowModal({
     }
   };
 
+  const totalSources = groups.reduce((sum, group) => sum + group.sources.length, 0);
+  const title = tr("hub.followTitleWithCount", totalSources);
+
   const openAuthor = (authorId: string, maxUpdatedAt: number) => onMarkSeen(authorId, maxUpdatedAt);
 
   return (
-    <Modal open={open} onClose={onClose} label={tr("hub.followTitle")} width={520}>
+    <Modal open={open} onClose={onClose} label={title} width={520}>
       <DialogHeader
-        title={tr("hub.followTitle")}
+        title={title}
         leading={<IHeartF size={16} />}
         onClose={onClose}
       />
@@ -117,6 +123,10 @@ export default function HubFollowModal({
                     <div className="flex flex-col gap-1">
                       {sources.map((item) => {
                         const isNew = (item.updatedAt ?? 0) > author.lastSeenUpdatedAt;
+                        const status = statusOf(item);
+                        const attention = status === "locked" ? tr("hub.statusLocked")
+                          : status === "updatable" ? tr("hub.statusUpdatable")
+                            : "";
                         return (
                           <Button
                             key={item.slug}
@@ -125,10 +135,14 @@ export default function HubFollowModal({
                             onClick={() => { openAuthor(author.authorId, maxUpdatedAt); onOpenSource(item.slug); }}
                             className="min-h-[30px] text-left flex items-center gap-2 flex-wrap px-1 py-1 h-auto"
                           >
-                            <span className="text-[12px] font-medium text-on">{item.name}</span>
-                            <span className="text-[11px] text-mut">{tr("hub.version", item.version)}</span>
+                            <span className={`text-[12px] font-medium ${attention ? "text-danger" : "text-on"}`}>{item.name}</span>
+                            <span className={`text-[11px] ${attention ? "text-danger" : "text-mut"}`}>{tr("hub.version", item.version)}</span>
                             {isNew && <span className="text-[10px] font-semibold text-primary">{tr("hub.followNew")}</span>}
-                            <span className="text-[11px] text-mut ml-auto">{timeText(item.updatedAt)}</span>
+                            {attention ? (
+                              <span className="text-[11px] font-semibold text-danger ml-auto">{attention}</span>
+                            ) : (
+                              <span className="text-[11px] text-mut ml-auto">{timeText(item.updatedAt)}</span>
+                            )}
                           </Button>
                         );
                       })}
