@@ -47,9 +47,13 @@ export default function HubFollowModal({
         .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
       const maxUpdatedAt = sources.reduce((max, item) => Math.max(max, item.updatedAt ?? 0), 0);
       const newCount = sources.filter((item) => (item.updatedAt ?? 0) > author.lastSeenUpdatedAt).length;
-      return { author, sources, maxUpdatedAt, newCount };
+      const attentionCount = sources.filter((item) => {
+        const status = statusOf(item);
+        return status === "locked" || status === "updatable";
+      }).length;
+      return { author, sources, maxUpdatedAt, newCount, attentionCount };
     });
-  }, [follows, items]);
+  }, [follows, items, statusOf]);
 
   const timeText = (seconds: number) => {
     if (!Number.isFinite(seconds) || seconds <= 0) return "";
@@ -63,22 +67,27 @@ export default function HubFollowModal({
   };
 
   const totalSources = groups.reduce((sum, group) => sum + group.sources.length, 0);
-  const title = tr("hub.followTitleWithCount", totalSources);
+  const title = (
+    <span className="inline-flex items-center gap-1.5">
+      {tr("hub.followTitle")}
+      <IHeartF size={14} />
+      <span>{totalSources}</span>
+    </span>
+  );
 
   const openAuthor = (authorId: string, maxUpdatedAt: number) => onMarkSeen(authorId, maxUpdatedAt);
 
   return (
-    <Modal open={open} onClose={onClose} label={title} width={520}>
+    <Modal open={open} onClose={onClose} label={tr("hub.followTitle")} width={520}>
       <DialogHeader
         title={title}
-        leading={<IHeartF size={16} />}
         onClose={onClose}
       />
       <div className="p-4 flex flex-col gap-3 overflow-y-auto scroll-y">
         {follows.length === 0 ? (
           <p className="text-[12px] text-mut m-0">{tr("hub.followEmpty")}</p>
         ) : (
-          groups.map(({ author, sources, maxUpdatedAt, newCount }) => {
+          groups.map(({ author, sources, maxUpdatedAt, newCount, attentionCount }) => {
             const isOpen = expanded.has(author.authorId);
             return (
               <div key={author.authorId} className="flex flex-col gap-1.5 rounded-lg border border-[var(--ios-edge)] p-3">
@@ -90,7 +99,7 @@ export default function HubFollowModal({
                     className="flex items-center gap-1.5 flex-1 min-w-0 text-left bg-transparent border-0 p-0 cursor-pointer"
                   >
                     <span className="text-[10px] text-mut w-3 shrink-0" aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
-                    <strong className="text-[13px] text-on truncate">{author.nickname || author.authorId}</strong>
+                    <strong className={`text-[13px] truncate ${attentionCount > 0 ? "text-danger" : "text-on"}`}>{author.nickname || author.authorId}</strong>
                     {sources.length > 0 && (
                       <span className="text-[11px] text-mut shrink-0">{tr("hub.followSourceCount", sources.length)}</span>
                     )}

@@ -1404,7 +1404,6 @@
     "hub.followNewCount": "{0} new updates",
     "hub.followSourceCount": "{0} sources",
     "hub.followTitle": "Follow feed",
-    "hub.followTitleWithCount": "Follow feed {0}",
     "hub.followed": "Followed {0}; new updates will appear in the follow feed",
     "hub.following": "Following",
     "hub.import": "Import",
