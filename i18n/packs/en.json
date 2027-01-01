@@ -1332,7 +1332,7 @@
     "feed.volumeUpDown": "Volume Up / Down",
     "hub.accountHiddenUnlocked": "delisted {0}",
     "hub.accountIdCopied": "Account copied: {0}",
-    "hub.accountQuickSwitchHint": "Tap to switch account · long-press to sign in to another",
+    "hub.accountQuickSwitchHint": "Tap to switch account · long-press to open accounts",
     "hub.accountSwitched": "Switched to {0}",
     "hub.accountsAdd": "Add another account",
     "hub.accountsCurrent": "Current",

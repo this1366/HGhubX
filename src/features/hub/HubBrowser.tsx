@@ -432,8 +432,8 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   }, [handleAccountSwitched, loadSavedAccounts, toast]);
 
   const accountNamePress = useSharedLongPress({
-    enabled: quickSwitchEnabled,
-    onLongPress: () => setLoginOpen(true),
+    enabled: true,
+    onLongPress: () => setAccountsOpen(true),
   });
 
   /** 真正执行导入；成功后留在源广场列表页（toast 提示，本地源状态后台刷新）。 */
@@ -1049,16 +1049,16 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
 
   const statusBadge = (status: HubItemStatus | null) => {
     if (status === "updatable") {
-      return <span className="text-[11px] font-semibold text-primary">{tr("hub.statusUpdatable")}</span>;
+      return <span className="text-[11px] font-semibold text-danger">{tr("hub.statusUpdatable")}</span>;
     }
     if (status === "installed") {
       return <span className="text-[11px] text-mut">{tr("hub.statusInstalled")}</span>;
     }
     if (status === "unlocked") {
-      return <span className="text-[11px] text-primary">{tr("hub.statusUnlocked")}</span>;
+      return <span className="text-[11px] text-danger">{tr("hub.statusUnlocked")}</span>;
     }
     if (status === "locked") {
-      return <span className="text-[11px] text-warn">{tr("hub.statusLocked")}</span>;
+      return <span className="text-[11px] text-mut">{tr("hub.statusLocked")}</span>;
     }
     return null;
   };
@@ -1067,11 +1067,11 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const listStatusBadges = (status: HubItemStatus | null) => (
     <>
       {status === "updatable" ? (
-        <span className="text-[11px] font-semibold text-primary shrink-0">{tr("hub.statusUpdatable")}</span>
+        <span className="text-[11px] font-semibold text-danger shrink-0">{tr("hub.statusUpdatable")}</span>
       ) : status === "locked" ? (
-        <span className="text-[11px] font-semibold text-primary shrink-0">{tr("hub.statusLocked")}</span>
+        <span className="text-[11px] font-semibold text-danger shrink-0">{tr("hub.statusLocked")}</span>
       ) : (
-        <span className="text-[11px] font-semibold text-warn shrink-0">{tr("hub.statusUnlocked")}</span>
+        <span className="text-[11px] text-mut shrink-0">{tr("hub.statusUnlocked")}</span>
       )}
       {status === "installed" || status === "updatable" ? (
         <span className="text-[11px] text-mut shrink-0">{tr("hub.statusInstalled")}</span>
@@ -1485,7 +1485,7 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                         <span className="flex items-center gap-2 flex-wrap w-full min-w-0">
                           {listStatusBadges(itemStatus)}
                           {item.isAdult && <span className="text-[11px] text-danger shrink-0">{tr("hub.adult")}</span>}
-                          {item.healthWarning && <span className="text-[11px] text-warn shrink-0">{tr("hub.warning")}</span>}
+                          {item.healthWarning && <span className="text-[11px] text-mut shrink-0">{tr("hub.warning")}</span>}
                         </span>
                         <span className="text-[11px] text-mut flex gap-x-2 gap-y-0.5 flex-wrap w-full min-w-0">
                           <span className="max-w-full truncate">{item.authorNickname || item.author || ""}</span>

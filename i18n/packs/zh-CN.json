@@ -1332,7 +1332,7 @@
     "feed.volumeUpDown": "调高 / 调低音量",
     "hub.accountHiddenUnlocked": "已下架 {0}",
     "hub.accountIdCopied": "已复制账号：{0}",
-    "hub.accountQuickSwitchHint": "点击切换账号 · 长按登录其他账号",
+    "hub.accountQuickSwitchHint": "点击切换账号 · 长按打开账号页",
     "hub.accountSwitched": "已切换到 {0}",
     "hub.accountsAdd": "登录其他账号",
     "hub.accountsCurrent": "当前",
