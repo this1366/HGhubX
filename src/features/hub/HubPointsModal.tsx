@@ -230,8 +230,13 @@ export default function HubPointsModal({
               </p>
             )}
             <div className="flex flex-col gap-1.5">
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <strong className="text-[20px] text-on">{tr("hub.pointsBalance", points.balance ?? 0)}</strong>
+                {todayGain !== null && (
+                  <span className="ios-button ios-button-secondary inline-flex items-center min-h-[32px] text-[12px] shrink-0 whitespace-nowrap text-primary">
+                    {tr("hub.pointsTodayGained", todayGain)}
+                  </span>
+                )}
               </div>
               <span className="text-[11px] text-mut">
                 {tr(
@@ -243,11 +248,6 @@ export default function HubPointsModal({
                   points.unlockedCount ?? 0,
                 )}
               </span>
-              {todayGain !== null && (
-                <span className="text-[11px] text-primary">
-                  {tr("hub.pointsTodayGained", todayGain)}
-                </span>
-              )}
               <p className="text-[11px] text-mut m-0">
                 {tr(
                   "hub.pointsRule",
