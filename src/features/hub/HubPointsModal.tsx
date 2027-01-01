@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api } from "../../shared/api/api";
 import type { HubPoints, HubPointsRecipient, HubPointsTransferResult } from "../../shared/api/types";
 import { formatUserError } from "../../shared/api/errorFormat";
@@ -43,6 +43,7 @@ export default function HubPointsModal({
 }) {
   const locale = useLocale();
   const [points, setPoints] = useState<HubPoints | null>(null);
+  const [todayGain, setTodayGain] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [recipientQuery, setRecipientQuery] = useState("au_FqQsVHqGrESk");
@@ -69,14 +70,53 @@ export default function HubPointsModal({
     }
   }, [onBalanceChanged]);
 
+  /**
+   * 今日新增积分：与「最近流水」同源 `/api/authors/me/points`，按每页 100 条向前翻页，
+   * 直到遇到今天 0 点之前的流水或翻完，只累计今天一整天的正增量（不记减少）。
+   * 断网时保留上次结果，不把失败误显为 0。
+   */
+  const loadTodayGain = useCallback(async () => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const startSec = Math.floor(start.getTime() / 1000);
+    const PAGE_SIZE = 100;
+    const MAX_PAGES = 20;
+    let sum = 0;
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      let doc: HubPoints;
+      try {
+        doc = await api.hubPoints(PAGE_SIZE, page * PAGE_SIZE);
+      } catch {
+        return;
+      }
+      if (doc.authed === false) {
+        setTodayGain(0);
+        return;
+      }
+      const entries = doc.ledger ?? [];
+      if (!entries.length) break;
+      let reachedOlder = false;
+      for (const entry of entries) {
+        const ts = entry.createdAt > 1e12 ? entry.createdAt / 1000 : entry.createdAt;
+        if (ts < startSec) { reachedOlder = true; break; }
+        if (entry.delta > 0) sum += entry.delta;
+      }
+      if (reachedOlder || entries.length < PAGE_SIZE) break;
+    }
+    setTodayGain(sum);
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     setRecipient(null);
     setRecipientError("");
     setTransferError("");
     setTransferResult(null);
-    if (loggedIn) void load();
-  }, [open, loggedIn, load]);
+    if (loggedIn) {
+      void load();
+      void loadTodayGain();
+    }
+  }, [open, loggedIn, load, loadTodayGain]);
 
   const lookupRecipient = async () => {
     const q = recipientQuery.trim();
@@ -123,6 +163,7 @@ export default function HubPointsModal({
       setRecipient(null);
       setRecipientQuery("");
       await load();
+      void loadTodayGain();
       onBalanceChanged();
     } catch (err) {
       setTransferError(formatUserError(err));
@@ -138,17 +179,6 @@ export default function HubPointsModal({
     && points.authed !== false
     && (points.transferExempt === true || (points.checkinDays ?? 0) >= (points.transferMinCheckinDays ?? 0));
   const ledger = points?.ledger ?? [];
-  // 今日新增积分：仅统计本地时区当天流水中的正增量，不把减少计入。
-  const todayGain = useMemo(() => {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    const startSec = Math.floor(start.getTime() / 1000);
-    return ledger.reduce((sum, entry) => {
-      if (!(entry.delta > 0)) return sum;
-      const ts = entry.createdAt > 1e12 ? entry.createdAt / 1000 : entry.createdAt;
-      return ts >= startSec ? sum + entry.delta : sum;
-    }, 0);
-  }, [ledger]);
   const timeText = (seconds: number) => {
     if (!Number.isFinite(seconds) || seconds <= 0) return "";
     try {
@@ -171,7 +201,7 @@ export default function HubPointsModal({
           <Button
             type="button"
             variant="ghost"
-            onClick={() => { void load(); onBalanceChanged(); }}
+            onClick={() => { void load(); void loadTodayGain(); onBalanceChanged(); }}
             disabled={loading}
             aria-label={tr("common.refresh")}
             title={tr("common.refresh")}
@@ -213,9 +243,11 @@ export default function HubPointsModal({
                   points.unlockedCount ?? 0,
                 )}
               </span>
-              <span className="text-[11px] text-primary">
-                {tr("hub.pointsTodayGained", todayGain)}
-              </span>
+              {todayGain !== null && (
+                <span className="text-[11px] text-primary">
+                  {tr("hub.pointsTodayGained", todayGain)}
+                </span>
+              )}
               <p className="text-[11px] text-mut m-0">
                 {tr(
                   "hub.pointsRule",
