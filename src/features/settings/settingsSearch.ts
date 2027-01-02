@@ -167,7 +167,7 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
     localized: [
       N_("webdav.title"), N_("webdav.desc"), N_("webdav.serverUrl"), N_("webdav.remoteDir"),
       N_("webdav.username"), N_("webdav.password"), N_("webdav.syncHistory"),
-      N_("webdav.save"), N_("webdav.testConnection"), N_("webdav.uploadNow"), N_("webdav.restoreNow"),
+      N_("webdav.editConfig"), N_("webdav.confirm"), N_("webdav.testConnection"), N_("webdav.uploadNow"), N_("webdav.restoreNow"),
       N_("webdav.lastSync"),
     ],
     raw: ["WebDAV", "DAV", "backup", "restore", "sync", "备份", "恢复", "同步", "观看历史", "远端目录", "服务器地址", "合并"],
