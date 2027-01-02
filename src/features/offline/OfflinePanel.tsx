@@ -1,36 +1,41 @@
-// “离线播放”面板：按「视频源 + 剧集 id」分组展示，点击卡片打开选集式弹窗，
-// 长按剧卡进入批量管理（全选/取消/移除，与观看历史一致）。本页不提供播放功能。
+// “离线播放”面板：按「视频源 + 剧集 id」分组，点击卡片打开选集式弹窗，
+// 在弹窗内选集后可外播 / 分享 / 导出公共下载目录（按需合并为单文件 MP4 并缓存复用）。
+// 长按剧卡进入批量管理（全选/取消/移除，与观看历史一致）。本页不提供应用内播放功能。
 import { useEffect, useMemo, useRef, useState } from "react";
-import { LOCAL } from "../../shared/api/api";
-import { tr } from "../../shared/i18n";
+import { isAndroid, isIos, LOCAL } from "../../shared/api/api";
+import { tr, trDynamic } from "../../shared/i18n";
 import { useToast } from "../../shared/model/store";
 import { Button } from "../../shared/ui/ios/controls";
 import { ICheck, IClose } from "../../shared/ui/icons";
 import { ConfirmDialog, Sheet } from "../../shared/ui/ui";
-import { deleteOffline } from "./api";
+import { deleteOffline, exportOfflinePublic, mergeCancelOffline, mergePrepareOffline, openOfflineExternal, shareOffline } from "./api";
 import type { OfflineJob, OfflineStats } from "./api";
 
 const mb = (b: number) => (b / 1048576).toFixed(1);
 const img = (u: string) => (u ? `${LOCAL}/img?u=${encodeURIComponent(u)}` : "");
 
 type OfflineGroup = { key: string; title: string; cover: string; jobs: OfflineJob[] };
+type SingleAction = "play" | "share" | "export";
 
 const groupKeyOf = (j: OfflineJob) => `${j.source_id}\u0000${j.vid}`;
-const isActive = (j: OfflineJob) => j.status === "downloading" || j.status === "queued";
+const isActive = (j: OfflineJob) => j.status === "downloading" || j.status === "queued" || j.status === "merging";
 
 /** 500ms 长按进入批量管理；滑动超过阈值视为滚动而非长按。 */
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP = 10;
 
-export function OfflinePanel({ jobs, stats, refresh, cancel, filter }: {
+export function OfflinePanel({ jobs, stats, mergeProgress, refresh, cancel, filter }: {
   jobs: OfflineJob[];
   stats: OfflineStats;
+  mergeProgress: Record<string, number>;
   refresh: () => Promise<void>;
   cancel: (id: string) => Promise<void>;
   filter: "all" | "downloading";
 }) {
   const toast = useToast();
   const [openGroupKey, setOpenGroupKey] = useState<string | null>(null);
+  const [selectedEpId, setSelectedEpId] = useState<string | null>(null);
+  const [mergingId, setMergingId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [removeOpen, setRemoveOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -61,10 +66,15 @@ export function OfflinePanel({ jobs, stats, refresh, cancel, filter }: {
     () => groups.find((g) => g.key === openGroupKey) ?? null,
     [groups, openGroupKey],
   );
+  const selectedEp = useMemo(
+    () => openGroup?.jobs.find((j) => j.id === selectedEpId && j.status === "done") ?? null,
+    [openGroup, selectedEpId],
+  );
 
   useEffect(() => {
     setSelectedIds([]);
     setOpenGroupKey(null);
+    setSelectedEpId(null);
   }, [filter]);
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -134,13 +144,50 @@ export function OfflinePanel({ jobs, stats, refresh, cancel, filter }: {
       return;
     }
     if (selectionMode) toggleGroup(g);
-    else setOpenGroupKey(g.key);
+    else {
+      setOpenGroupKey(g.key);
+      setSelectedEpId(g.jobs.find((j) => j.status === "done")?.id ?? null);
+    }
   };
+
+  const runSingleAction = async (action: SingleAction) => {
+    if (!selectedEp || mergingId) return;
+    setMergingId(selectedEp.id);
+    try {
+      await mergePrepareOffline(selectedEp.id);
+      if (action === "play") await openOfflineExternal(selectedEp.id);
+      else if (action === "share") await shareOffline(selectedEp.id);
+      else {
+        const path = await exportOfflinePublic(selectedEp.id);
+        toast(path, "ok");
+      }
+    } catch (e) {
+      toast(trDynamic(String(e)), "info");
+    } finally {
+      setMergingId(null);
+    }
+  };
+
+  const onCancelMerge = async () => {
+    if (!mergingId) return;
+    try {
+      await mergeCancelOffline(mergingId);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const mergePct = mergingId ? (mergeProgress[mergingId] ?? 0) : 0;
+  const canExternal = isAndroid;
+  const canShare = isAndroid || isIos;
 
   return (
     <>
       <div className="mt-1.5 shrink-0 flex justify-end">
-        <span className="text-[12px] text-mut tabular-nums">{tr("offline.used", stats.usedMb)}</span>
+        <span className="text-[12px] text-mut tabular-nums">
+          {tr("offline.used", stats.usedMb)}
+          {stats.mergedBytes > 0 ? ` · ${tr("offline.mergedUsed", mb(stats.mergedBytes))}` : ""}
+        </span>
       </div>
 
       {selectionMode && (
@@ -219,14 +266,16 @@ export function OfflinePanel({ jobs, stats, refresh, cancel, filter }: {
                   <div key={j.id} className="mt-2 rounded-(--r-xs) bg-s1 px-2.5 py-2">
                     <div className="flex items-center gap-2">
                       <span className="flex-1 min-w-0 truncate text-[12px] text-mut tabular-nums">
-                        {tr("offline.episodeLabel", j.ep)} · {j.status === "queued" ? tr("offline.queued") : `${j.progress}% · ${mb(j.downloaded_bytes)} MB`}
+                        {tr("offline.episodeLabel", j.ep)} · {j.status === "queued" ? tr("offline.queued") : j.status === "merging" ? tr("offline.merging") : `${j.progress}% · ${mb(j.downloaded_bytes)} MB`}
                       </span>
-                      <Button className="min-h-9 px-2 text-primary" onClick={() => void cancel(j.id)}>
-                        {tr("offline.cancel")}
-                      </Button>
+                      {j.status !== "merging" && (
+                        <Button className="min-h-9 px-2 text-primary" onClick={() => void cancel(j.id)}>
+                          {tr("offline.cancel")}
+                        </Button>
+                      )}
                     </div>
                     <div className="mt-1.5 h-1.5 rounded bg-s3 overflow-hidden">
-                      <div className="h-full bg-primary transition-[width]" style={{ width: `${j.progress}%` }} />
+                      <div className="h-full bg-primary transition-[width]" style={{ width: `${j.status === "merging" ? (mergeProgress[j.id] ?? j.progress) : j.progress}%` }} />
                     </div>
                   </div>
                 ))}
@@ -251,7 +300,7 @@ export function OfflinePanel({ jobs, stats, refresh, cancel, filter }: {
         </div>
       )}
 
-      <Sheet open={!!openGroup} onClose={() => setOpenGroupKey(null)} label={openGroup?.title ?? tr("common.episodes")}>
+      <Sheet open={!!openGroup} onClose={() => { if (!mergingId) setOpenGroupKey(null); }} label={openGroup?.title ?? tr("common.episodes")}>
         <div className="video-details-sheet">
           <div className="shrink-0 flex items-center gap-2 px-4 pt-2.5 pb-2">
             <span className="flex-1 min-w-0 truncate text-[15px] font-bold text-on">{openGroup?.title}</span>
@@ -265,17 +314,57 @@ export function OfflinePanel({ jobs, stats, refresh, cancel, filter }: {
           </div>
           <div className="flex-1 min-h-0 scroll-y px-4 pb-4">
             <div className="grid grid-cols-4 gap-2">
-              {openGroup?.jobs.map((j) => (
-                <span key={j.id}
-                  className={`episode-tile ios-button is-compact${isActive(j) || j.status !== "done" ? " is-watched" : ""}`}
-                  style={isActive(j) ? { borderColor: "var(--p-primary)", color: "var(--p-primary)" }
-                    : j.status === "failed" ? { borderColor: "var(--p-danger)", color: "var(--p-danger)" }
-                    : undefined}
-                  title={tr("offline.episodeLabel", j.ep)}>
-                  {j.ep}
-                </span>
-              ))}
+              {openGroup?.jobs.map((j) => {
+                const done = j.status === "done";
+                return (
+                  <Button key={j.id} disabled={!done}
+                    aria-pressed={done ? selectedEpId === j.id : undefined}
+                    title={tr("offline.episodeLabel", j.ep)}
+                    onClick={() => setSelectedEpId(j.id)}
+                    className={`episode-tile ios-button is-compact pressable${selectedEpId === j.id && done ? " is-current" : !done ? " is-watched" : ""}`}
+                    style={!done && isActive(j) ? { borderColor: "var(--p-primary)", color: "var(--p-primary)" }
+                      : j.status === "failed" ? { borderColor: "var(--p-danger)", color: "var(--p-danger)" }
+                      : undefined}>
+                    {j.ep}
+                  </Button>
+                );
+              })}
             </div>
+          </div>
+          <div className="shrink-0 border-t border-[var(--ios-edge)] px-4 py-3 flex flex-col gap-2">
+            {mergingId ? (
+              <>
+                <span className="text-[12px] text-mut tabular-nums">{tr("offline.merging")} {mergePct}%</span>
+                <div className="h-1.5 rounded bg-s3 overflow-hidden">
+                  <div className="h-full bg-primary transition-[width]" style={{ width: `${mergePct}%` }} />
+                </div>
+                <Button className="min-h-11 px-3 text-primary" onClick={() => void onCancelMerge()}>
+                  {tr("offline.cancelMerge")}
+                </Button>
+              </>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button disabled={!selectedEp || !canExternal || !!mergingId}
+                  title={!canExternal ? tr("offline.externalPlayerUnsupported") : undefined}
+                  onClick={() => void runSingleAction("play")}
+                  className="ios-filter-pill min-h-[44px] px-3.5 text-[12px] text-primary pressable">
+                  {tr("offline.externalPlay")}
+                </Button>
+                <Button disabled={!selectedEp || !canShare || !!mergingId}
+                  title={!canShare ? tr("offline.shareUnsupported") : undefined}
+                  onClick={() => void runSingleAction("share")}
+                  className="ios-filter-pill min-h-[44px] px-3.5 text-[12px] text-primary pressable">
+                  {tr("offline.share")}
+                </Button>
+                {isAndroid && (
+                  <Button disabled={!selectedEp || !!mergingId}
+                    onClick={() => void runSingleAction("export")}
+                    className="ios-filter-pill min-h-[44px] px-3.5 text-[12px] text-on/90 pressable">
+                    {tr("offline.exportPublic")}
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </Sheet>

@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { PlayInfo, PlayQuality } from "../../shared/api/types";
 
-export type OfflineStatus = "queued" | "downloading" | "done" | "failed" | "canceled";
+export type OfflineStatus = "queued" | "downloading" | "merging" | "done" | "failed" | "canceled";
 
 export type StreamSpec = {
   kind: "hls" | "mp4";
@@ -27,6 +27,7 @@ export type OfflineJob = {
   total_bytes: number;
   error?: string | null;
   local_file?: string | null;
+  merged_file?: string | null;
   dir?: string;
 };
 
@@ -41,7 +42,10 @@ export type EnqueueInput = {
   stream: StreamSpec;
 };
 
-export type OfflineStats = { done: number; total: number; usedBytes: number; usedMb: number };
+export type OfflineStats = { done: number; total: number; usedBytes: number; partsBytes: number; mergedBytes: number; usedMb: number };
+
+export type MergePrepared = { file: string; mime: string; merged: boolean };
+export type MergeProgress = { id: string; status: OfflineStatus; progress: number };
 
 export const enqueueOffline = (request: EnqueueInput) => invoke<OfflineJob>("offline_enqueue", { request });
 export const listOffline = () => invoke<OfflineJob[]>("offline_list");
@@ -50,12 +54,20 @@ export const retryOffline = (id: string) => invoke<OfflineJob>("offline_retry", 
 export const deleteOffline = (id: string) => invoke<void>("offline_delete", { id });
 export const clearCompletedOffline = () => invoke<number>("offline_clear_completed");
 export const statsOffline = () => invoke<OfflineStats>("offline_stats");
+export const mergePrepareOffline = (id: string) => invoke<MergePrepared>("offline_merge_prepare", { id });
+export const mergeCancelOffline = (id: string) => invoke<void>("offline_merge_cancel", { id });
+export const openOfflineExternal = (id: string) => invoke<void>("offline_open_external", { id });
+export const shareOffline = (id: string) => invoke<void>("offline_share", { id });
+export const exportOfflinePublic = (id: string) => invoke<string>("offline_export_public", { id });
 
 export const subscribeOfflineProgress = (onJob: (job: OfflineJob) => void): Promise<UnlistenFn> =>
   listen<OfflineJob>("offline://progress", (e) => onJob(e.payload));
 
 export const subscribeOfflineChanged = (onChanged: () => void): Promise<UnlistenFn> =>
   listen("offline://changed", () => onChanged());
+
+export const subscribeOfflineMergeProgress = (onProgress: (p: MergeProgress) => void): Promise<UnlistenFn> =>
+  listen<MergeProgress>("offline://merge-progress", (e) => onProgress(e.payload));
 
 type Qualityish = PlayQuality & { playlist?: string; playlistBaseUrl?: string };
 

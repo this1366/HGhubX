@@ -2614,6 +2614,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
             <OfflinePanel
               jobs={offline.jobs}
               stats={offline.stats}
+              mergeProgress={offline.mergeProgress}
               refresh={offline.refresh}
               cancel={offline.cancel}
               filter={offlineFilter}
