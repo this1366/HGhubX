@@ -11,6 +11,7 @@ import { tr } from "../../shared/i18n";
 import { useToast } from "../../shared/model/store";
 import { Button, Input, TextArea } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
+import { IChevronDown, IChevronUp } from "../../shared/ui/icons";
 import { DialogHeader, Modal } from "../../shared/ui/ui";
 import SourceCheckbox from "../settings/SourceCheckbox";
 
@@ -61,6 +62,8 @@ export default function HubUploadModal({
   const [organization, setOrganization] = useState<SourceOrganization>(EMPTY_ORGANIZATION);
   /** 分组视图：all = 全部（含分组头），ungrouped = 未分组，其余为具体分组 id。 */
   const [groupView, setGroupView] = useState<"all" | "ungrouped" | string>("all");
+  /** all 视图内已展开的分组（含未分组块的 "ungrouped" 键）；默认全部折叠。 */
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [localProgress, setLocalProgress] = useState<{ done: number; total: number } | null>(null);
 
@@ -71,6 +74,7 @@ export default function HubUploadModal({
     setLocalProgress(null);
     setSelectedIds(new Set());
     setGroupView("all");
+    setExpandedGroups(new Set());
     let alive = true;
     setLocalLoading(true);
     api.sourceState()
@@ -114,6 +118,14 @@ export default function HubUploadModal({
       for (const id of ids) {
         if (all) next.delete(id); else next.add(id);
       }
+      return next;
+    });
+  };
+  /** 展开/折叠一个分组块（默认折叠）。 */
+  const toggleGroupExpanded = (key: string) => {
+    setExpandedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
       return next;
     });
   };
@@ -305,18 +317,31 @@ export default function HubUploadModal({
                 {groupView === "all" && buckets.groups.map((group) => {
                   const ids = group.sources.map((source) => source.id);
                   const allSelected = ids.every((id) => selectedIds.has(id));
+                  const expanded = expandedGroups.has(group.id);
                   return (
                     <div key={group.id} className="flex flex-col gap-1">
-                      <label className="flex items-center gap-2 py-0.5 cursor-pointer">
-                        <SourceCheckbox
-                          checked={allSelected}
+                      <div className="flex items-center gap-1 py-0.5">
+                        <label className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer">
+                          <SourceCheckbox
+                            checked={allSelected}
+                            disabled={busy}
+                            onChange={() => toggleGroup(ids)}
+                          />
+                          <span className="text-[12px] font-semibold text-on truncate">{group.name}</span>
+                          <span className="text-[11px] text-mut">{tr("hub.uploadLocalGroupCount", group.sources.length)}</span>
+                        </label>
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          aria-label={group.name}
                           disabled={busy}
-                          onChange={() => toggleGroup(ids)}
-                        />
-                        <span className="text-[12px] font-semibold text-on truncate">{group.name}</span>
-                        <span className="text-[11px] text-mut">{tr("hub.uploadLocalGroupCount", group.sources.length)}</span>
-                      </label>
-                      {group.sources.map((source) => (
+                          onClick={() => toggleGroupExpanded(group.id)}
+                          className="p-1 rounded-full text-mut pressable shrink-0"
+                        >
+                          {expanded ? <IChevronUp size={14} /> : <IChevronDown size={14} />}
+                        </button>
+                      </div>
+                      {expanded && group.sources.map((source) => (
                         <label key={`${group.id}-${source.id}`} className="flex items-center gap-2 pl-5 py-0.5 cursor-pointer">
                           <SourceCheckbox
                             checked={selectedIds.has(source.id)}
@@ -332,10 +357,25 @@ export default function HubUploadModal({
                 })}
                 {(groupView === "all" || groupView === "ungrouped") && buckets.ungrouped.length > 0 && (
                   <div className="flex flex-col gap-1">
-                    {(groupView === "all" && buckets.groups.length > 0) && (
-                      <span className="text-[12px] font-semibold text-on py-0.5">{tr("hub.uploadLocalUngrouped")}</span>
-                    )}
-                    {buckets.ungrouped.map((source) => (
+                    {(groupView === "all" && buckets.groups.length > 0) && (() => {
+                      const expanded = expandedGroups.has("ungrouped");
+                      return (
+                        <div className="flex items-center gap-1 py-0.5">
+                          <span className="text-[12px] font-semibold text-on flex-1 min-w-0 py-0.5">{tr("hub.uploadLocalUngrouped")}</span>
+                          <button
+                            type="button"
+                            aria-expanded={expanded}
+                            aria-label={tr("hub.uploadLocalUngrouped")}
+                            disabled={busy}
+                            onClick={() => toggleGroupExpanded("ungrouped")}
+                            className="p-1 rounded-full text-mut pressable shrink-0"
+                          >
+                            {expanded ? <IChevronUp size={14} /> : <IChevronDown size={14} />}
+                          </button>
+                        </div>
+                      );
+                    })()}
+                    {(groupView === "ungrouped" || groupView === "all" && (buckets.groups.length === 0 || expandedGroups.has("ungrouped"))) && buckets.ungrouped.map((source) => (
                       <label key={source.id} className="flex items-center gap-2 py-0.5 cursor-pointer">
                         <SourceCheckbox
                           checked={selectedIds.has(source.id)}
