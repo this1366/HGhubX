@@ -1960,7 +1960,7 @@ class MainActivity : TauriActivity() {
     }
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
-    HgShareBridge.register(applicationContext)
+    HgShareBridge.register(this)
     applySystemBarTheme(lastSystemBarDark)
     pipHelper = PictureInPictureHelper { action ->
       dispatchMediaAction(action, null, null)
@@ -2081,7 +2081,7 @@ class MainActivity : TauriActivity() {
     for (const name of readdirSync(ffmpegLibDir)) {
       const src = join(ffmpegLibDir, name);
       const dst = join(jniLibsDir, name);
-      if (!existsSync(dst) || readFileSync(dst).equals(readFileSync(src))) continue;
+      if (existsSync(dst) && readFileSync(dst).equals(readFileSync(src))) continue;
       copyFileSync(src, dst);
     }
   }

@@ -8,14 +8,14 @@ import { useToast } from "../../shared/model/store";
 import { Button } from "../../shared/ui/ios/controls";
 import { ICheck, IClose } from "../../shared/ui/icons";
 import { ConfirmDialog, Sheet } from "../../shared/ui/ui";
-import { deleteOffline, exportOfflinePublic, mergeCancelOffline, mergePrepareOffline, openOfflineExternal, shareOffline } from "./api";
+import { deleteOffline, mergeCancelOffline, mergePrepareOffline, openOfflineExternal, shareOffline } from "./api";
 import type { OfflineJob, OfflineStats } from "./api";
 
 const mb = (b: number) => (b / 1048576).toFixed(1);
 const img = (u: string) => (u ? `${LOCAL}/img?u=${encodeURIComponent(u)}` : "");
 
 type OfflineGroup = { key: string; title: string; cover: string; jobs: OfflineJob[] };
-type SingleAction = "play" | "share" | "export";
+type SingleAction = "play" | "share";
 
 const groupKeyOf = (j: OfflineJob) => `${j.source_id}\u0000${j.vid}`;
 const isActive = (j: OfflineJob) => j.status === "downloading" || j.status === "queued" || j.status === "merging";
@@ -150,17 +150,13 @@ export function OfflinePanel({ jobs, stats, mergeProgress, refresh, cancel, filt
     }
   };
 
-  const runSingleAction = async (action: SingleAction) => {
-    if (!selectedEp || mergingId) return;
-    setMergingId(selectedEp.id);
+  const runSingleAction = async (action: SingleAction, job = selectedEp) => {
+    if (!job || mergingId) return;
+    setMergingId(job.id);
     try {
-      await mergePrepareOffline(selectedEp.id);
-      if (action === "play") await openOfflineExternal(selectedEp.id);
-      else if (action === "share") await shareOffline(selectedEp.id);
-      else {
-        const path = await exportOfflinePublic(selectedEp.id);
-        toast(path, "ok");
-      }
+      await mergePrepareOffline(job.id);
+      if (action === "play") await openOfflineExternal(job.id);
+      else await shareOffline(job.id);
     } catch (e) {
       toast(trDynamic(String(e)), "info");
     } finally {
@@ -320,7 +316,10 @@ export function OfflinePanel({ jobs, stats, mergeProgress, refresh, cancel, filt
                   <Button key={j.id} disabled={!done}
                     aria-pressed={done ? selectedEpId === j.id : undefined}
                     title={tr("offline.episodeLabel", j.ep)}
-                    onClick={() => setSelectedEpId(j.id)}
+                    onClick={() => {
+                      setSelectedEpId(j.id);
+                      void runSingleAction("play", j);
+                    }}
                     className={`episode-tile ios-button is-compact pressable${selectedEpId === j.id && done ? " is-current" : !done ? " is-watched" : ""}`}
                     style={!done && isActive(j) ? { borderColor: "var(--p-primary)", color: "var(--p-primary)" }
                       : j.status === "failed" ? { borderColor: "var(--p-danger)", color: "var(--p-danger)" }
@@ -356,13 +355,6 @@ export function OfflinePanel({ jobs, stats, mergeProgress, refresh, cancel, filt
                   className="ios-filter-pill min-h-[44px] px-3.5 text-[12px] text-primary pressable">
                   {tr("offline.share")}
                 </Button>
-                {isAndroid && (
-                  <Button disabled={!selectedEp || !!mergingId}
-                    onClick={() => void runSingleAction("export")}
-                    className="ios-filter-pill min-h-[44px] px-3.5 text-[12px] text-on/90 pressable">
-                    {tr("offline.exportPublic")}
-                  </Button>
-                )}
               </div>
             )}
           </div>

@@ -6,7 +6,6 @@ import { N_ } from "./packs";
 export const BACKEND_I18N_KEYS = [
   N_("app.failedToReadFile"),
   N_("offline.androidBridgeUnavailable"),
-  N_("offline.exportUnsupported"),
   N_("offline.externalPlayerUnsupported"),
   N_("offline.mergeBusy"),
   N_("offline.mergeCanceled"),

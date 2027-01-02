@@ -36,12 +36,12 @@
 
 | 平台 | 合并 | 外播 | 分享 | 导出公共下载 |
 | --- | --- | --- | --- | --- |
-| Android `arm64-v8a`（`com.hghubx.app`） | 支持（随包 ffmpeg-kit 6.0.LTS，LGPL v3） | `ACTION_VIEW` + `content://` + `FLAG_GRANT_READ_URI_PERMISSION` | `ACTION_SEND` | MediaStore Downloads/HGhubX |
+| Android `arm64-v8a`（`com.hghubx.app`） | 支持（随包 ffmpeg-kit 6.0.LTS，LGPL v3） | `ACTION_VIEW` + `content://` + `FLAG_GRANT_READ_URI_PERMISSION` | `ACTION_SEND`（与诊断日志导出同款 chooser） | 不提供 |
 | Android 其他 ABI | 返回 `offline.mergeFfmpegUnavailable` | 同上（仅 MP4 直链） | 同上 | 同上 |
-| iOS | 返回 `offline.mergeFfmpegUnavailable` | 置灰，提示 `offline.externalPlayerUnsupported` | MP4 直链走 `present_share_sheet` | 置灰 |
-| 桌面 | 返回 `offline.mergeFfmpegUnavailable` | 置灰 | 置灰 | 置灰 |
+| iOS | 返回 `offline.mergeFfmpegUnavailable` | 置灰，提示 `offline.externalPlayerUnsupported` | MP4 直链走 `present_share_sheet` | 不提供 |
+| 桌面 | 返回 `offline.mergeFfmpegUnavailable` | 置灰 | 置灰 | 不提供 |
 
-Android 需在 `res/xml/file_paths.xml` 放行 `<files-path name="hg_offline" path="offline/" />`；`System.loadLibrary("ffmpegkit")` 触发 `JNI_OnLoad`，由 `FfmpegKitConfigStub.kt` 提供最小 Java 类面并保留 `com.arthenica.ffmpegkit.**` 的 R8 规则。三方应用拒收 `content://` 或文件超限时，UI 提供「导出到下载」降级动作。
+Android 需在 `res/xml/file_paths.xml` 放行 `<files-path name="hg_offline" path="offline/" />`；`System.loadLibrary("ffmpegkit")` 触发 `JNI_OnLoad`，由 `FfmpegKitConfigStub.kt` 提供最小 Java 类面并保留 `com.arthenica.ffmpegkit.**` 的 R8 规则。系统分享面板与「设置 > 导出诊断日志」一致（FileProvider + ClipData + `createChooser` + 主线程启动）；不提供公共下载目录导出降级动作。
 
 ## 5. 存储统计与清理
 
@@ -58,5 +58,5 @@ Android 需在 `res/xml/file_paths.xml` 放行 `<files-path name="hg_offline" pa
 - `arm64-v8a` APK 打包：确认 `jniLibs/arm64-v8a/*.so` 与 `FFmpegKitConfig.kt` stub 入包、`JNI_OnLoad` 成功、`ffmpeg_execute` 可调用。
 - TS 分片与 fMP4（`init_*.mp4` + `seg_*.m4s`）样本转封装、`#EXT-X-BYTERANGE` 样本、剥离 `#EXT-X-KEY` 后无二次解密。
 - 音画同步、时长与 moov/faststart 完整性；`#EXT-X-DISCONTINUITY` 与混杂格式明确报错。
-- 外部播放器 `ACTION_VIEW`、系统分享 `ACTION_SEND`、导出公共下载目录降级。
+- 外部播放器 `ACTION_VIEW`、系统分享 `ACTION_SEND`。
 - 合并中取消、存储空间不足回滚、删除任务中止合并、缓存复用与 `offline_stats` 口径。

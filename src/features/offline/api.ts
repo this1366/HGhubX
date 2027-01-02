@@ -58,7 +58,6 @@ export const mergePrepareOffline = (id: string) => invoke<MergePrepared>("offlin
 export const mergeCancelOffline = (id: string) => invoke<void>("offline_merge_cancel", { id });
 export const openOfflineExternal = (id: string) => invoke<void>("offline_open_external", { id });
 export const shareOffline = (id: string) => invoke<void>("offline_share", { id });
-export const exportOfflinePublic = (id: string) => invoke<string>("offline_export_public", { id });
 
 export const subscribeOfflineProgress = (onJob: (job: OfflineJob) => void): Promise<UnlistenFn> =>
   listen<OfflineJob>("offline://progress", (e) => onJob(e.payload));

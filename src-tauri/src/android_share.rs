@@ -43,6 +43,10 @@ fn call_bridge(mode: &str, path: &str, mime: &str, title: &str) -> Result<String
             &args,
         )
         .map_err(|_| i18n_err::key("offline.shareFailed"))?;
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+        return Err(i18n_err::key("offline.shareFailed"));
+    }
     let jni::objects::JValueGen::Object(obj) = result else {
         return Err(i18n_err::key("offline.shareFailed"));
     };
@@ -63,8 +67,4 @@ pub(crate) fn open_external(path: &str, mime: &str, title: &str) -> Result<(), S
 
 pub(crate) fn share_file(path: &str, mime: &str, title: &str) -> Result<(), String> {
     call_bridge("share", path, mime, title).map(|_| ())
-}
-
-pub(crate) fn export_public(path: &str, mime: &str, title: &str) -> Result<String, String> {
-    call_bridge("export", path, mime, title)
 }

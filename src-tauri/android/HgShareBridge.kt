@@ -1,29 +1,32 @@
 package com.hghubx.app
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import java.io.File
-import java.io.FileOutputStream
+import java.lang.ref.WeakReference
 
 /**
- * 离线单文件外播 / 系统分享 / 公共下载目录降级导出。
+ * 离线单文件外播 / 系统分享。
  *
- * 由 patch-android-splash.mjs 拷贝到生成工程；register() 在 MainActivity  onCreate 调用，
- * 同时通过 System.loadLibrary("ffmpegkit") 触发 ffmpegkit 的 JNI_OnLoad
- * （FfmpegKitConfigStub.kt 提供 com.arthenica.ffmpegkit.FFmpegKitConfig 类）。
+ * 分享交互与「设置 > 导出诊断日志」的 AppBridge.shareFile 一致：
+ * FileProvider content:// + FLAG_GRANT_READ_URI_PERMISSION + ClipData + createChooser，
+ * 并在主线程 startActivity，避免从 Rust JNI 附加线程直接启动 Activity 崩溃。
+ *
+ * register() 在 MainActivity.onCreate 调用，同时 System.loadLibrary("ffmpegkit")
+ * 触发 ffmpegkit 的 JNI_OnLoad（FfmpegKitConfigStub.kt 提供最小 Java 类面）。
  */
 object HgShareBridge {
   private var appContext: Context? = null
+  private var activityRef: WeakReference<MainActivity>? = null
 
   @JvmStatic
-  fun register(context: Context) {
-    appContext = context.applicationContext
+  fun register(activity: MainActivity) {
+    appContext = activity.applicationContext
+    activityRef = WeakReference(activity)
     try {
       System.loadLibrary("ffmpegkit")
     } catch (_: Throwable) {
@@ -41,27 +44,41 @@ object HgShareBridge {
     val ctx = appContext ?: return ""
     val file = File(path)
     if (!file.isFile || file.length() <= 0L) return ""
+    val type = mime.ifEmpty { guessMime(file) }
     return try {
       when (mode) {
-        "export" -> exportToDownloads(ctx, file)
-        "play" -> {
-          val uri = fileUri(ctx, file)
-          val view = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mime.ifEmpty { guessMime(file) })
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        "play", "share" -> {
+          val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+          val intent = if (mode == "play") {
+            Intent(Intent.ACTION_VIEW).apply {
+              setDataAndType(uri, type)
+              putExtra(Intent.EXTRA_SUBJECT, title)
+              clipData = ClipData.newRawUri(title, uri)
+            }
+          } else {
+            Intent(Intent.ACTION_SEND).apply {
+              this.type = type
+              putExtra(Intent.EXTRA_STREAM, uri)
+              putExtra(Intent.EXTRA_SUBJECT, title)
+              clipData = ClipData.newRawUri(title, uri)
+            }
           }
-          ctx.startActivity(Intent.createChooser(view, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-          file.absolutePath
-        }
-        "share" -> {
-          val uri = fileUri(ctx, file)
-          val send = Intent(Intent.ACTION_SEND).apply {
-            type = mime.ifEmpty { guessMime(file) }
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, title)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+          intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+          val chooser = Intent.createChooser(intent, title).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
           }
-          ctx.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+          val activity = activityRef?.get()
+          if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
+            activity.runOnUiThread {
+              try {
+                activity.startActivity(chooser)
+              } catch (_: Throwable) {
+              }
+            }
+          } else {
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(chooser)
+          }
           file.absolutePath
         }
         else -> ""
@@ -71,41 +88,8 @@ object HgShareBridge {
     }
   }
 
-  private fun fileUri(ctx: Context, file: File): Uri =
-    FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
-
   private fun guessMime(file: File): String {
     val ext = file.extension.lowercase()
     return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "video/mp4"
-  }
-
-  /** 三方 IM / 播放器拒收 content:// 或文件超限时，导出一份可见副本到公共下载目录。 */
-  private fun exportToDownloads(ctx: Context, file: File): String {
-    val displayName = file.name
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      val values = android.content.ContentValues().apply {
-        put(MediaStore.Downloads.DISPLAY_NAME, displayName)
-        put(MediaStore.Downloads.MIME_TYPE, guessMime(file))
-        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/HGhubX")
-        put(MediaStore.Downloads.IS_PENDING, 1)
-      }
-      val resolver = ctx.contentResolver
-      val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-        ?: return ""
-      resolver.openOutputStream(uri).use { out ->
-        if (out == null) return ""
-        file.inputStream().use { input -> input.copyTo(out) }
-      }
-      values.clear()
-      values.put(MediaStore.Downloads.IS_PENDING, 0)
-      resolver.update(uri, values, null, null)
-      "Downloads/HGhubX/$displayName"
-    } else {
-      val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "HGhubX")
-      if (!dir.exists() && !dir.mkdirs()) return ""
-      val target = File(dir, displayName)
-      FileOutputStream(target).use { out -> file.inputStream().use { input -> input.copyTo(out) } }
-      target.absolutePath
-    }
   }
 }

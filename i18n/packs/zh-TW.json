@@ -1561,8 +1561,6 @@
     "offline.downloading": "下載中",
     "offline.empty": "暫無離線內容",
     "offline.episodeLabel": "第{0}集",
-    "offline.exportPublic": "匯出至下載",
-    "offline.exportUnsupported": "目前平台不支援匯出至下載目錄",
     "offline.externalPlay": "外部播放",
     "offline.externalPlayerUnsupported": "目前平台不支援外部播放器",
     "offline.failed": "下載失敗",

@@ -1561,8 +1561,6 @@
     "offline.downloading": "Downloading",
     "offline.empty": "No offline content",
     "offline.episodeLabel": "Ep {0}",
-    "offline.exportPublic": "Save to Downloads",
-    "offline.exportUnsupported": "Exporting to Downloads is not supported on this platform",
     "offline.externalPlay": "Play externally",
     "offline.externalPlayerUnsupported": "External player is not supported on this platform",
     "offline.failed": "Download failed",

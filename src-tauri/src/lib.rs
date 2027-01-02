@@ -1205,7 +1205,6 @@ pub fn run() {
             offline::offline_merge_cancel,
             offline::offline_open_external,
             offline::offline_share,
-            offline::offline_export_public,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

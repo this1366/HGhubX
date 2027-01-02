@@ -1367,8 +1367,6 @@
     "offline.downloading": "กำลังดาวน์โหลด",
     "offline.empty": "ยังไม่มีเนื้อหานอกไลน์",
     "offline.episodeLabel": "ตอนที่ {0}",
-    "offline.exportPublic": "บันทึกไปยังดาวน์โหลด",
-    "offline.exportUnsupported": "แพลตฟอร์มนี้ไม่รองรับการส่งออกไปยังดาวน์โหลด",
     "offline.externalPlay": "เล่นด้วยแอปภายนอก",
     "offline.externalPlayerUnsupported": "แพลตฟอร์มนี้ไม่รองรับเครื่องเล่นภายนอก",
     "offline.failed": "ดาวน์โหลดล้มเหลว",

@@ -341,19 +341,3 @@ pub async fn offline_share(app: AppHandle, id: String) -> Result<(), String> {
         Err(crate::i18n_err::key("offline.shareUnsupported"))
     }
 }
-
-/// 降级：导出一份可见副本到公共下载目录（三方应用拒收 content:// 时使用）。
-#[tauri::command]
-pub async fn offline_export_public(app: AppHandle, id: String) -> Result<String, String> {
-    let (path, mime) = single_file(&app, &id).await?;
-    let title = store::snapshot(&id).map(|j| j.title).unwrap_or_default();
-    #[cfg(target_os = "android")]
-    {
-        crate::android_share::export_public(&path.to_string_lossy(), &mime, &title)
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = (path, mime, title);
-        Err(crate::i18n_err::key("offline.exportUnsupported"))
-    }
-}
