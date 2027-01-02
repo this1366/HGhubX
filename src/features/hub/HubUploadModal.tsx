@@ -61,9 +61,7 @@ export default function HubUploadModal({
   const [localLoading, setLocalLoading] = useState(false);
   const [localSources, setLocalSources] = useState<InstalledSourceSummary[]>([]);
   const [organization, setOrganization] = useState<SourceOrganization>(EMPTY_ORGANIZATION);
-  /** 分组视图：all = 全部（含分组头），ungrouped = 未分组，其余为具体分组 id。 */
-  const [groupView, setGroupView] = useState<"all" | "ungrouped" | string>("all");
-  /** all 视图内已展开的分组（含未分组块的 "ungrouped" 键）；默认全部折叠。 */
+  /** 列表内已展开的分组（含未分组块的 "ungrouped" 键）；默认全部折叠。 */
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [localProgress, setLocalProgress] = useState<{ done: number; total: number } | null>(null);
@@ -75,7 +73,6 @@ export default function HubUploadModal({
     setResult(null);
     setLocalProgress(null);
     setSelectedIds(new Set());
-    setGroupView("all");
     setExpandedGroups(new Set());
     let alive = true;
     setLocalLoading(true);
@@ -96,12 +93,7 @@ export default function HubUploadModal({
     [localSources, organization],
   );
   const displayName = (source: InstalledSourceSummary) => sourceDisplayName(source, organization);
-  const visibleSources = useMemo(() => {
-    if (groupView === "all") return localSources;
-    if (groupView === "ungrouped") return buckets.ungrouped;
-    return buckets.groups.find((group) => group.id === groupView)?.sources ?? [];
-  }, [groupView, localSources, buckets]);
-  const visibleIds = useMemo(() => visibleSources.map((source) => source.id), [visibleSources]);
+  const visibleIds = useMemo(() => localSources.map((source) => source.id), [localSources]);
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
 
   const toggleOne = (id: string) => {
@@ -333,45 +325,11 @@ export default function HubUploadModal({
                 </span>
               )}
             </div>
-            {organization.groups.length > 0 && (
-              <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label={tr("hub.uploadLocalGroupFilter")}>
-                <Button
-                  type="button"
-                  variant={groupView === "all" ? "primary" : "secondary"}
-                  disabled={busy}
-                  onClick={() => setGroupView("all")}
-                  className="min-h-[26px] text-[11px] px-2"
-                >
-                  {tr("hub.uploadLocalGroupAll")}
-                </Button>
-                {organization.groups.map((group) => (
-                  <Button
-                    key={group.id}
-                    type="button"
-                    variant={groupView === group.id ? "primary" : "secondary"}
-                    disabled={busy}
-                    onClick={() => setGroupView(group.id)}
-                    className="min-h-[26px] text-[11px] px-2"
-                  >
-                    {group.name}
-                  </Button>
-                ))}
-                <Button
-                  type="button"
-                  variant={groupView === "ungrouped" ? "primary" : "secondary"}
-                  disabled={busy}
-                  onClick={() => setGroupView("ungrouped")}
-                  className="min-h-[26px] text-[11px] px-2"
-                >
-                  {tr("hub.uploadLocalUngrouped")}
-                </Button>
-              </div>
-            )}
-            {localSources.length === 0 || visibleSources.length === 0 ? (
+            {localSources.length === 0 ? (
               <p className="text-[11px] text-mut m-0">{tr("hub.uploadLocalEmpty")}</p>
             ) : (
               <div className="flex flex-col gap-1.5 max-h-56 overflow-y-auto scroll-y rounded-lg border border-[var(--ios-edge)] p-2">
-                {groupView === "all" && buckets.groups.map((group) => {
+                {buckets.groups.map((group) => {
                   const ids = group.sources.map((source) => source.id);
                   const allSelected = ids.every((id) => selectedIds.has(id));
                   const expanded = expandedGroups.has(group.id);
@@ -412,13 +370,23 @@ export default function HubUploadModal({
                     </div>
                   );
                 })}
-                {(groupView === "all" || groupView === "ungrouped") && buckets.ungrouped.length > 0 && (
+                {buckets.ungrouped.length > 0 && (
                   <div className="flex flex-col gap-1">
-                    {(groupView === "all" && buckets.groups.length > 0) && (() => {
+                    {buckets.groups.length > 0 && (() => {
+                      const ids = buckets.ungrouped.map((source) => source.id);
+                      const allSelected = ids.every((id) => selectedIds.has(id));
                       const expanded = expandedGroups.has("ungrouped");
                       return (
                         <div className="flex items-center gap-1 py-0.5">
-                          <span className="text-[12px] font-semibold text-on flex-1 min-w-0 py-0.5">{tr("hub.uploadLocalUngrouped")}</span>
+                          <label className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer">
+                            <SourceCheckbox
+                              checked={allSelected}
+                              disabled={busy}
+                              onChange={() => toggleGroup(ids)}
+                            />
+                            <span className="text-[12px] font-semibold text-on truncate">{tr("hub.uploadLocalUngrouped")}</span>
+                            <span className="text-[11px] text-mut">{tr("hub.uploadLocalGroupCount", buckets.ungrouped.length)}</span>
+                          </label>
                           <button
                             type="button"
                             aria-expanded={expanded}
@@ -432,7 +400,7 @@ export default function HubUploadModal({
                         </div>
                       );
                     })()}
-                    {(groupView === "ungrouped" || groupView === "all" && (buckets.groups.length === 0 || expandedGroups.has("ungrouped"))) && buckets.ungrouped.map((source) => (
+                    {(buckets.groups.length === 0 || expandedGroups.has("ungrouped")) && buckets.ungrouped.map((source) => (
                       <label key={source.id} className="flex items-center gap-2 py-0.5 cursor-pointer">
                         <SourceCheckbox
                           checked={selectedIds.has(source.id)}
@@ -445,17 +413,6 @@ export default function HubUploadModal({
                     ))}
                   </div>
                 )}
-                {groupView !== "all" && groupView !== "ungrouped" && visibleSources.map((source) => (
-                  <label key={source.id} className="flex items-center gap-2 py-0.5 cursor-pointer">
-                    <SourceCheckbox
-                      checked={selectedIds.has(source.id)}
-                      disabled={busy}
-                      onChange={() => toggleOne(source.id)}
-                    />
-                    <span className="text-[12px] text-on truncate flex-1 min-w-0">{displayName(source)}</span>
-                    <span className="text-[11px] text-mut shrink-0">v{source.version}</span>
-                  </label>
-                ))}
               </div>
             )}
             <div className="flex items-center gap-2">
