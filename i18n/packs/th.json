@@ -1371,6 +1371,7 @@
     "offline.filter": "กรอง",
     "offline.needVideo": "วิดีโอ nàyยังดาวน์โหลดไม่ได้",
     "offline.noStream": "ไม่พบสตรีมที่ดาวน์โหลดได้",
+    "offline.play": "เล่น",
     "offline.queued": "เพิ่มเข้าคิวออฟไลน์แล้ว",
     "offline.removeSelectedBody": "รายการออฟไลน์ที่เลือก {0} รายการและไฟล์ในเครื่องจะถูกลบ และไม่สามารถกู้คืนได้",
     "offline.removeSelectedTitle": "ลบรายการออฟไลน์ที่เลือก",

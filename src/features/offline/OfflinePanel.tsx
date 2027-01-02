@@ -19,7 +19,7 @@ type OfflineFilter = "all" | "downloading" | "done";
 type OfflineGroup = { key: string; title: string; cover: string; jobs: OfflineJob[] };
 
 const groupKeyOf = (j: OfflineJob) => `${j.source_id}\u0000${j.vid}`;
-const is_active = (j: OfflineJob) => j.status === "downloading" || j.status === "queued";
+const isActive = (j: OfflineJob) => j.status === "downloading" || j.status === "queued";
 
 /** 500ms 长按进入批量管理；滑动超过阈值视为滚动而非长按。 */
 const LONG_PRESS_MS = 500;
@@ -39,7 +39,7 @@ export function OfflinePanel() {
   const counts = useMemo(
     () => ({
       all: jobs.length,
-      downloading: jobs.filter(is_active).length,
+      downloading: jobs.filter(isActive).length,
       done: jobs.filter((j) => j.status === "done").length,
     }),
     [jobs],
@@ -48,7 +48,7 @@ export function OfflinePanel() {
   const shown = useMemo(
     () =>
       jobs.filter((j) =>
-        filter === "all" ? true : filter === "downloading" ? is_active(j) : j.status === "done",
+        filter === "all" ? true : filter === "downloading" ? isActive(j) : j.status === "done",
       ),
     [jobs, filter],
   );
@@ -187,7 +187,7 @@ export function OfflinePanel() {
         <div className="mt-3 flex-1 flex flex-col gap-2.5">
           {groups.map((g) => {
             const doneJobs = g.jobs.filter((j) => j.status === "done");
-            const activeJobs = g.jobs.filter(is_active);
+            const activeJobs = g.jobs.filter(isActive);
             const failedJobs = g.jobs.filter((j) => j.status === "failed");
             const canceledJobs = g.jobs.filter((j) => j.status === "canceled");
             const groupSelected = g.jobs.length > 0 && g.jobs.every((j) => selectedSet.has(j.id));

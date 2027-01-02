@@ -1568,6 +1568,7 @@
     "offline.keepAliveTitle": "Downloading",
     "offline.needVideo": "This video can't be downloaded",
     "offline.noStream": "No downloadable stream found",
+    "offline.play": "Play",
     "offline.queued": "Added to offline download queue",
     "offline.removeSelectedBody": "{0} selected offline item(s) and their local files will be removed. This can't be undone.",
     "offline.removeSelectedTitle": "Remove selected offline items",

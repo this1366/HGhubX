@@ -9,6 +9,12 @@ const DIRECT_MEDIA_MIME_RE = /(?:^|[^a-z])video[_/](?:mp4|webm|quicktime|ogg|x-m
 const FLV_MEDIA_EXT_RE = /\.flv$/i;
 const FLV_MEDIA_MIME_RE = /(?:^|[^a-z])(?:video[_/])?x-flv(?:$|[^a-z])/i;
 const HLS_PLAYLIST_EXT_RE = /\.(?:m3u8|m3u)$/i;
+const OFFLINE_DIRECT_FILE_RE = /\.(?:mp4|m4v|mov|webm|mkv)(?:&|$)/i;
+
+/** Offline `/off` 路由：`f=` 为直连媒体扩展名时按直连处理，否则是 HLS 清单。 */
+export function isOfflineDirectRoute(search: string): boolean {
+  return OFFLINE_DIRECT_FILE_RE.test(search);
+}
 
 /**
  * Determine whether a stream URL is an HTTP-FLV live/media stream.
@@ -39,6 +45,7 @@ export function isDirectMediaUrl(src: string, preferDirect = false): boolean {
   try {
     const parsed = new URL(src);
     if (parsed.href.startsWith(`${LOCAL}/`)) {
+      if (parsed.pathname === "/off") return isOfflineDirectRoute(parsed.search);
       return parsed.pathname === "/seg";
     }
     if (HLS_PLAYLIST_EXT_RE.test(parsed.pathname)) return false;
@@ -57,9 +64,9 @@ export function playbackSource(src: string, hlsSupported: boolean, preferDirect 
   let direct = false;
   try {
     const source = new URL(src);
-    if (source.href.startsWith(`${LOCAL}/`) && (source.pathname === "/hls" || source.pathname === "/seg")) {
+    if (source.href.startsWith(`${LOCAL}/`) && (source.pathname === "/hls" || source.pathname === "/seg" || source.pathname === "/off")) {
       route = `${source.pathname}${source.search}${source.hash}`;
-      direct = source.pathname === "/seg";
+      direct = source.pathname === "/seg" || (source.pathname === "/off" && isOfflineDirectRoute(source.search));
     }
   } catch { /* An unwrapped source is passed intact to the local media route. */ }
   if (!route) {

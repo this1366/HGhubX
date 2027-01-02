@@ -1568,6 +1568,7 @@
     "offline.keepAliveTitle": "正在下載",
     "offline.needVideo": "該影片暫不支援離線下載",
     "offline.noStream": "無法解析可下載的串流位址",
+    "offline.play": "播放",
     "offline.queued": "已加入離線下載佇列",
     "offline.removeSelectedBody": "將移除 {0} 項已選離線內容及其本地檔案，操作不可復原。",
     "offline.removeSelectedTitle": "移除已選離線內容",
