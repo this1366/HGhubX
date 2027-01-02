@@ -29,7 +29,7 @@ export function OfflinePanel({ jobs, stats, mergeProgress, refresh, cancel, filt
   stats: OfflineStats;
   mergeProgress: Record<string, number>;
   refresh: () => Promise<void>;
-  cancel: (id: string) => Promise<void>;
+  cancel: (_id: string) => Promise<void>;
   filter: "all" | "downloading";
 }) {
   const toast = useToast();
@@ -181,7 +181,7 @@ export function OfflinePanel({ jobs, stats, mergeProgress, refresh, cancel, filt
     <>
       <div className="mt-1.5 shrink-0 flex justify-end">
         <span className="text-[12px] text-mut tabular-nums">
-          {tr("offline.used", stats.usedMb)}
+          {tr("offline.used", (stats.usedBytes / 1073741824).toFixed(2))}
           {stats.mergedBytes > 0 ? ` · ${tr("offline.mergedUsed", mb(stats.mergedBytes))}` : ""}
         </span>
       </div>
@@ -264,11 +264,6 @@ export function OfflinePanel({ jobs, stats, mergeProgress, refresh, cancel, filt
                       <span className="flex-1 min-w-0 truncate text-[12px] text-mut tabular-nums">
                         {tr("offline.episodeLabel", j.ep)} · {j.status === "queued" ? tr("offline.queued") : j.status === "merging" ? tr("offline.merging") : `${j.progress}% · ${mb(j.downloaded_bytes)} MB`}
                       </span>
-                      {j.status !== "merging" && (
-                        <Button className="min-h-9 px-2 text-primary" onClick={() => void cancel(j.id)}>
-                          {tr("offline.cancel")}
-                        </Button>
-                      )}
                     </div>
                     <div className="mt-1.5 h-1.5 rounded bg-s3 overflow-hidden">
                       <div className="h-full bg-primary transition-[width]" style={{ width: `${j.status === "merging" ? (mergeProgress[j.id] ?? j.progress) : j.progress}%` }} />
