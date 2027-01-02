@@ -1,12 +1,12 @@
 // WebDAV 设置面板：作为「数据与诊断」下与「存储与诊断」平级的子栏目，行样式与公共设置行对齐；
 // 「编辑 WebDAV 配置」行沿用「固定倍速」的“标题 + 全宽值框”布局，点击值框打开配置弹窗；
-// 弹窗内为服务器地址 / 用户名 / 密码，底部左「测试连接」、右「确定」；其余操作按钮仍为「全选」同款紧凑胶囊。
+// 弹窗为设置页通用的居中弹窗（与「清理日志」同款：标题 + 正文 + 底部左「测试连接」右「确定」），
+// 其余操作按钮仍为「全选」同款紧凑胶囊。
 import { useEffect, useState } from "react";
 import { showToast, useAccount, useSourceState } from "../../shared/model/store";
-import { isMobile } from "../../shared/api/api";
 import { tr } from "../../shared/i18n";
 import { Button, Input } from "../../shared/ui/ios/controls";
-import { DialogHeader, Modal, Sheet, Toggle } from "../../shared/ui/ui";
+import { DialogHeader, Modal, Toggle } from "../../shared/ui/ui";
 import { IChevR, IEye, IEyeOff, IGlobe } from "../../shared/ui/icons";
 import {
   buildConfig,
@@ -250,81 +250,79 @@ export default function WebDavSyncSettings() {
     : autoSyncState === "backoff" ? tr("webdav.autoSyncBackoff")
     : tr("webdav.autoSyncOn");
 
-  const fieldClass = `w-full min-w-0 ${isMobile ? "min-h-12 text-[16px]" : "text-[14px]"}`;
-  const actionClass = `${isMobile ? "min-h-12" : "min-h-10"} flex-1 px-3`;
-  const eyeBtnClass = isMobile
-    ? "absolute right-1 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-11 h-11 min-w-11 min-h-11 p-0 border-0 rounded-full bg-transparent shadow-none text-mut"
-    : "absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-8 h-8 min-w-8 min-h-8 rounded-lg border-0 bg-transparent shadow-none text-mut hover:bg-[var(--p-hover)] hover:text-on";
+  const fieldClass = "w-full min-w-0";
+  const eyeBtnClass = "absolute right-1 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-11 h-11 min-w-11 min-h-11 p-0 border-0 rounded-full bg-transparent shadow-none text-mut";
 
   const editorBody = (
-    <div data-sheet-body="" className="flex flex-col min-h-0 max-h-full" style={isMobile ? undefined : { maxHeight: "min(78dvh, 640px)" }}>
+    <>
       <DialogHeader
         title={tr("webdav.editConfig")}
         onClose={closeEditor}
         closeDisabled={busy !== ""}
       />
-      <div className={`flex-1 min-h-0 overflow-y-auto ${isMobile ? "px-4" : "px-5"} pt-4 pb-3 space-y-3`}>
-        <Input
-          aria-label={tr("webdav.serverUrl")}
-          placeholder={tr("webdav.serverUrl")}
-          type="text"
-          inputMode="url"
-          autoComplete="off"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          value={baseUrl}
-          disabled={disabled}
-          className={fieldClass}
-          onChange={(e) => setBaseUrl(e.target.value)}
-        />
-        <Input
-          aria-label={tr("webdav.username")}
-          placeholder={tr("webdav.username")}
-          type="text"
-          autoComplete="off"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          value={username}
-          disabled={disabled}
-          className={fieldClass}
-          onChange={(e) => setUsername(e.target.value)}
-        />
-        <div className="relative">
+      <div className="ios-confirm-body">
+        <div className="space-y-3">
           <Input
-            aria-label={tr("webdav.password")}
-            placeholder={tr("webdav.password")}
-            type={showPw ? "text" : "password"}
-            autoComplete="new-password"
+            aria-label={tr("webdav.serverUrl")}
+            placeholder={tr("webdav.serverUrl")}
+            type="text"
+            inputMode="url"
+            autoComplete="off"
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
-            value={password}
+            value={baseUrl}
             disabled={disabled}
             className={fieldClass}
-            style={{ paddingRight: isMobile ? 52 : 42 }}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => setBaseUrl(e.target.value)}
           />
-          <Button
-            type="button"
-            aria-label={tr("webdav.showPassword")}
-            aria-pressed={showPw}
-            onClick={() => setShowPw((v) => !v)}
+          <Input
+            aria-label={tr("webdav.username")}
+            placeholder={tr("webdav.username")}
+            type="text"
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={username}
             disabled={disabled}
-            className={eyeBtnClass}
-          >
-            {showPw ? <IEyeOff size={isMobile ? 20 : 16} /> : <IEye size={isMobile ? 20 : 16} />}
-          </Button>
+            className={fieldClass}
+            onChange={(e) => setUsername(e.target.value)}
+          />
+          <div className="relative">
+            <Input
+              aria-label={tr("webdav.password")}
+              placeholder={tr("webdav.password")}
+              type={showPw ? "text" : "password"}
+              autoComplete="new-password"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              value={password}
+              disabled={disabled}
+              className={fieldClass}
+              style={{ paddingRight: 52 }}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            <Button
+              type="button"
+              aria-label={tr("webdav.showPassword")}
+              aria-pressed={showPw}
+              onClick={() => setShowPw((v) => !v)}
+              disabled={disabled}
+              className={eyeBtnClass}
+            >
+              {showPw ? <IEyeOff size={20} /> : <IEye size={20} />}
+            </Button>
+          </div>
         </div>
       </div>
-      <div className={`flex gap-3 ${isMobile ? "px-4" : "px-5"} pt-2 pb-4`}>
+      <div className="ios-confirm-actions">
         <Button
           type="button"
           variant="secondary"
           disabled={disabled}
           onClick={() => void test()}
-          className={actionClass}
         >
           {busy === "test" ? tr("webdav.testing") : tr("webdav.testConnection")}
         </Button>
@@ -333,12 +331,11 @@ export default function WebDavSyncSettings() {
           variant="primary"
           disabled={disabled}
           onClick={save}
-          className={actionClass}
         >
           {busy === "save" ? tr("common.saving") : tr("webdav.confirm")}
         </Button>
       </div>
-    </div>
+    </>
   );
 
   return (
@@ -400,27 +397,16 @@ export default function WebDavSyncSettings() {
         </div>
       ) : null}
 
-      {isMobile ? (
-        <Sheet
-          open={editorOpen}
-          onClose={closeEditor}
-          label={tr("webdav.editConfig")}
-          avoidNativeKeyboard
-          dismissible={busy === ""}
-        >
-          {editorBody}
-        </Sheet>
-      ) : (
-        <Modal
-          open={editorOpen}
-          onClose={closeEditor}
-          label={tr("webdav.editConfig")}
-          width={460}
-          dismissible={busy === ""}
-        >
-          {editorBody}
-        </Modal>
-      )}
+      <Modal
+        open={editorOpen}
+        onClose={closeEditor}
+        label={tr("webdav.editConfig")}
+        width={420}
+        dismissible={busy === ""}
+        confirmDialog
+      >
+        {editorBody}
+      </Modal>
     </>
   );
 }
