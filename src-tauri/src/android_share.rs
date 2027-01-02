@@ -47,7 +47,7 @@ fn call_bridge(mode: &str, path: &str, mime: &str, title: &str) -> Result<String
         return Err(i18n_err::key("offline.shareFailed"));
     };
     let s: String = env
-        .get_string(obj.into())
+        .get_string((&obj).into())
         .map_err(|_| i18n_err::key("offline.shareFailed"))?
         .into();
     if s.is_empty() {

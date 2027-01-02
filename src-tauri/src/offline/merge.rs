@@ -369,12 +369,13 @@ fn invoke_ffmpeg(args: &[CString]) -> Result<i32, MergeError> {
     use libloading::{Library, Symbol};
     type FnExecute = unsafe extern "C" fn(c_int, *mut *mut c_char) -> c_int;
     unsafe {
-        let lib = Library::new("libffmpegkit.so").map_err(|_| MergeError::FfmpegUnavailable)?;
+        // ffmpegkit 的 JNI_OnLoad 启动了常驻日志线程，必须保持库驻留，不能 dlclose。
+        let lib: &'static Library = Box::leak(Box::new(
+            Library::new("libffmpegkit.so").map_err(|_| MergeError::FfmpegUnavailable)?,
+        ));
         let exec: Symbol<FnExecute> = lib
             .get(b"ffmpeg_execute")
             .map_err(|_| MergeError::FfmpegUnavailable)?;
-        // ffmpegkit 的 JNI_OnLoad 启动了常驻日志线程，必须保持库驻留，不能 dlclose。
-        std::mem::forget(lib);
         let mut argv: Vec<*mut c_char> = args.iter().map(|a| a.as_ptr() as *mut c_char).collect();
         Ok(exec(argv.len() as c_int, argv.as_mut_ptr()))
     }
