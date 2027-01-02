@@ -157,9 +157,9 @@ export function EpisodesPanel({ videoId, seasonPicker, episodes, current, onPick
         <div className="shrink-0 flex items-center gap-2 px-4 pb-2">
           <Button
             disabled={batchBusy}
+            aria-busy={batchBusy}
             onClick={onBatch}
-            className="ios-filter-pill min-h-[40px] px-3.5 text-[12px] text-primary pressable"
-            style={{ opacity: batchBusy ? 0.6 : 1 }}
+            className="ios-filter-pill min-h-[44px] px-3.5 text-[12px] text-primary pressable"
           >
             {batchBusy ? batchProg : tr("offline.downloadAll")}
           </Button>

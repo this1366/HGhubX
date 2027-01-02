@@ -2,6 +2,8 @@
 import { useEffect, useRef } from "react";
 import { LOCAL } from "../../shared/api/api";
 import { tr } from "../../shared/i18n";
+import { Button } from "../../shared/ui/ios/controls";
+import { IClose } from "../../shared/ui/icons";
 import type { OfflineJob } from "./api";
 
 const offUrl = (job: OfflineJob, file: string) =>
@@ -52,14 +54,14 @@ export function OfflinePlayer({ job, onClose }: { job: OfflineJob | null; onClos
   return (
     <div className="fixed inset-0 z-[100] bg-black flex flex-col" role="dialog" aria-label={job.title}>
       <div className="shrink-0 flex items-center gap-2 px-3 py-2 text-white">
-        <button
+        <Button
           type="button"
           onClick={onClose}
           aria-label={tr("common.back")}
-          className="w-9 h-9 rounded-full flex items-center justify-center bg-white/15 pressable"
+          className="h-11 w-11 rounded-full flex items-center justify-center bg-white/15 text-white pressable"
         >
-          ✕
-        </button>
+          <IClose size={18} />
+        </Button>
         <span className="flex-1 min-w-0 truncate text-[15px]">{job.title}</span>
         {job.quality_label ? <span className="text-[12px] opacity-70 shrink-0">{job.quality_label}</span> : null}
       </div>

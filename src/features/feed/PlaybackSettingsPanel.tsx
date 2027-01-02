@@ -3,7 +3,7 @@ import { Button, Input, SegmentedControl, Surface } from "../../shared/ui/ios/co
 import { Toggle } from "../../shared/ui/ui";
 import {
   IBoltF, IClock, IClose, IComment, ICompress, IDanmaku, IExpand, IGlobe, IHeart, IHeartF,
-  IList, ILockF, IMoon, IPip, IRefresh, IStar, IStarF, IVertSwap, IVol, IVolMute,
+  IList, ILockF, IMoon, IPip, IRefresh, IStar, IStarF, IToBottom, IVertSwap, IVol, IVolMute,
 } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { triggerHaptic } from "../../shared/lib/haptics";
@@ -107,17 +107,11 @@ export function PlaybackSettingsPanel({
       onClick: onOpenEpisodes,
     });
   }
-  if (onDownload) {
+  if (fs && onDownload) {
     tiles.push({
       id: "download",
       label: tr("offline.download"),
-      icon: (
-        <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M12 3v11" />
-          <path d="m7 10 5 5 5-5" />
-          <path d="M5 21h14" />
-        </svg>
-      ),
+      icon: <IToBottom size={18} />,
       disabled: downloadBusy,
       busy: downloadBusy,
       onClick: onDownload,

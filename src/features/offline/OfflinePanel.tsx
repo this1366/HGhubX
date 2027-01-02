@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { LOCAL } from "../../shared/api/api";
 import { tr } from "../../shared/i18n";
 import { Button } from "../../shared/ui/ios/controls";
+import { ITrash } from "../../shared/ui/icons";
 import { Toggle } from "../../shared/ui/ui";
 import { usePrecacheSetting, updatePrecache } from "./precache";
 import { useOfflineDownloads } from "./useOfflineDownloads";
@@ -41,7 +42,7 @@ export function OfflinePanel() {
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <span className="text-[12px] text-mut tabular-nums">{tr("offline.stats", stats.done, stats.usedMb)}</span>
           {stats.done > 0 && (
-            <Button className="min-h-9 px-2 text-primary" onClick={() => void clear()}>
+            <Button className="min-h-11 px-2 text-primary font-semibold" onClick={() => void clear()}>
               {tr("offline.clearDone")}
             </Button>
           )}
@@ -100,17 +101,17 @@ export function OfflinePanel() {
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 {(j.status === "downloading" || j.status === "queued") && (
-                  <Button className="min-h-9 px-2" onClick={() => void cancel(j.id)}>
+                  <Button className="min-h-11 px-2 text-primary" onClick={() => void cancel(j.id)}>
                     {tr("offline.cancel")}
                   </Button>
                 )}
                 {j.status === "done" && j.local_file && (
-                  <Button className="min-h-9 px-3 text-primary" onClick={() => setPlaying(j)}>
+                  <Button className="min-h-11 px-3 text-primary font-semibold" onClick={() => setPlaying(j)}>
                     {tr("offline.play")}
                   </Button>
                 )}
-                <Button variant="danger" className="min-h-9 w-9 px-0" aria-label={tr("offline.delete")} onClick={() => void remove(j.id)}>
-                  ✕
+                <Button variant="danger" className="h-11 w-11 rounded-full px-0" aria-label={tr("offline.delete")} title={tr("offline.delete")} onClick={() => void remove(j.id)}>
+                  <ITrash size={16} />
                 </Button>
               </div>
             </div>

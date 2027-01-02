@@ -1,6 +1,7 @@
 // 离线下载入口：取当前剧集真实流地址 → 加入离线下载队列。支持全屏胶囊(chip)与竖屏侧栏(rail)两种形态。
 import { useCallback, useState } from "react";
 import { Button } from "../../shared/ui/ios/controls";
+import { IToBottom } from "../../shared/ui/icons";
 import { tr } from "../../shared/i18n";
 import { showToast, type Toast } from "../../shared/model/store";
 import { queueOneEpisode } from "./batch";
@@ -18,15 +19,6 @@ type Props = {
   /** chip=全屏顶栏圆形按钮（默认）；rail=竖屏右侧操作栏图标+文字。 */
   variant?: "chip" | "rail";
 };
-
-const DownloadIcon = ({ size = 19 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
-    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M12 3v11" />
-    <path d="m7 10 5 5 5-5" />
-    <path d="M5 21h14" />
-  </svg>
-);
 
 export function DownloadControl({ vid, ep, kind, sourceId, title, cover, preferredQualityId, notify, variant = "chip" }: Props) {
   const [busy, setBusy] = useState(false);
@@ -54,16 +46,16 @@ export function DownloadControl({ vid, ep, kind, sourceId, title, cover, preferr
   }
 
   return (
-    <button
+    <Button
       type="button"
       onClick={onClick}
       disabled={busy}
+      aria-busy={busy}
       aria-label={tr("offline.download")}
       className="mobile-fs-btn hg-chip shrink-0 w-9 h-9 rounded-full flex items-center justify-center pressable"
-      style={{ opacity: busy ? 0.45 : 1 }}
     >
-      <DownloadIcon />
-    </button>
+      <IToBottom size={19} />
+    </Button>
   );
 }
 
@@ -79,7 +71,7 @@ function ButtonLikeRail({ busy, onClick }: { busy: boolean; onClick: () => void 
       className="mobile-action-download flex flex-col items-center gap-1 pressable"
       style={{ opacity: busy ? 0.6 : 1 }}
     >
-      <span className="hg-ink hg-ov-shadow"><DownloadIcon size={26} /></span>
+      <span className="hg-ink hg-ov-shadow"><IToBottom size={26} /></span>
       <span className="text-[12px] text-white/95 hg-ov-shadow-strong">{tr("offline.download")}</span>
     </Button>
   );
