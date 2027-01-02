@@ -15,6 +15,8 @@ export type SourceOrganizationEntry = {
   groupId: string | null;
   /** Full ordered membership for multi-group entries; groupId mirrors its first item. */
   groupIds?: readonly string[];
+  /** 最近一次组织信息变更时间（毫秒），缺失视为 0；供多端同步合并判断新旧。 */
+  updatedAt?: number;
 };
 export type SourceCheckStatus = "passed" | "unreachable" | "failed";
 export type SourceOrganization = {
@@ -60,9 +62,23 @@ function withGroups(entry: SourceOrganizationEntry, ids: readonly string[]): Sou
 }
 
 function putEntry(entries: Map<string, SourceOrganizationEntry>, id: string, entry: SourceOrganizationEntry) {
-  if (entry.pinned || entry.archived || entry.alias || entry.note || entry.groupId !== null) entries.set(id, entry);
-  else entries.delete(id);
+  // Keep cleared entries that carry an updatedAt stamp (sync tombstone) so removals also merge correctly.
+  if (entry.pinned || entry.archived || entry.alias || entry.note || entry.groupId !== null || (entry.updatedAt ?? 0) > 0) {
+    entries.set(id, entry);
+  } else {
+    entries.delete(id);
+  }
 }
+
+const sameMembership = (a: SourceOrganizationEntry, b: SourceOrganizationEntry) => {
+  const ai = groupIdsOf(a);
+  const bi = groupIdsOf(b);
+  return a.groupId === b.groupId && ai.length === bi.length && ai.every((id, i) => id === bi[i]);
+};
+
+const sameOrganizationFields = (a: SourceOrganizationEntry, b: SourceOrganizationEntry) =>
+  a.pinned === b.pinned && a.archived === b.archived && a.alias === b.alias && a.note === b.note
+  && sameMembership(a, b);
 
 function checkedGroupIds(groups: readonly unknown[]): Set<string> {
   const ids = new Set<string>();
@@ -89,7 +105,10 @@ export function readSourceOrganization(): SourceOrganization {
       && (entry.alias === undefined || (typeof entry.alias === "string" && entry.alias.length <= SOURCE_ALIAS_LIMIT));
     const validArchived = entry !== null && isRecord(entry)
       && (entry.archived === undefined || typeof entry.archived === "boolean");
-    if (!id || !isRecord(entry) || !validAlias || !validArchived || typeof entry.pinned !== "boolean" || typeof entry.note !== "string"
+    const validUpdatedAt = entry !== null && isRecord(entry)
+      && (entry.updatedAt === undefined
+        || (typeof entry.updatedAt === "number" && Number.isFinite(entry.updatedAt) && entry.updatedAt >= 0));
+    if (!id || !isRecord(entry) || !validAlias || !validArchived || !validUpdatedAt || typeof entry.pinned !== "boolean" || typeof entry.note !== "string"
       || entry.note.length > SOURCE_NOTE_LIMIT) {
       throw new Error("invalid source organization entry");
     }
@@ -100,6 +119,7 @@ export function readSourceOrganization(): SourceOrganization {
     entries.set(id, {
       pinned: entry.pinned, archived: entry.archived === true, alias, note: entry.note, groupId,
       ...(groupIds && groupIds.length > 1 ? { groupIds } : {}),
+      ...(typeof entry.updatedAt === "number" && entry.updatedAt > 0 ? { updatedAt: Math.floor(entry.updatedAt) } : {}),
     });
   }
   return { groups, entries };
@@ -111,7 +131,30 @@ export function updateSourceOrganization(update: SourceOrganizationUpdate): Sour
   const next = update(current);
   if (next === current) return current;
   const known = checkedGroupIds(next.groups);
-  const serializedEntries = Object.fromEntries(Array.from(next.entries, ([id, entry]) => {
+  const now = Date.now();
+  // Stamp changed entries so sync merges can tell newer edits from older ones;
+  // cleared entries stay as tombstones (default fields + stamp) so removals propagate too.
+  const entries = new Map<string, SourceOrganizationEntry>();
+  for (const [id, entry] of next.entries) {
+    if (!id || typeof entry.pinned !== "boolean" || typeof entry.archived !== "boolean"
+      || typeof entry.alias !== "string" || entry.alias.length > SOURCE_ALIAS_LIMIT
+      || typeof entry.note !== "string" || entry.note.length > SOURCE_NOTE_LIMIT
+      || (entry.updatedAt !== undefined && (typeof entry.updatedAt !== "number" || !Number.isFinite(entry.updatedAt) || entry.updatedAt < 0))) {
+      throw new Error("invalid source organization entry");
+    }
+    if (!validMembership(entry, known)) {
+      throw new SourceOrganizationInputError(tr("settings.theSelectedGroupNoLongerExists"));
+    }
+    const prev = current.entries.get(id);
+    if (!prev) entries.set(id, { ...entry, updatedAt: Math.max(now, entry.updatedAt ?? 0) });
+    else if (!sameOrganizationFields(entry, prev)) entries.set(id, { ...entry, updatedAt: Math.max(now, (prev.updatedAt ?? 0) + 1) });
+    else entries.set(id, { ...entry, ...(prev.updatedAt ? { updatedAt: prev.updatedAt } : {}) });
+  }
+  for (const [id, prev] of current.entries) {
+    if (entries.has(id)) continue;
+    entries.set(id, { ...EMPTY_ENTRY, updatedAt: Math.max(now, (prev.updatedAt ?? 0) + 1) });
+  }
+  const serializedEntries = Object.fromEntries(Array.from(entries, ([id, entry]) => {
     if (!id || typeof entry.pinned !== "boolean" || typeof entry.archived !== "boolean"
       || typeof entry.alias !== "string" || entry.alias.length > SOURCE_ALIAS_LIMIT
       || typeof entry.note !== "string" || entry.note.length > SOURCE_NOTE_LIMIT) {
@@ -127,6 +170,7 @@ export function updateSourceOrganization(update: SourceOrganizationUpdate): Sour
       note: entry.note,
       groupId: entry.groupId,
       ...(entry.groupIds && entry.groupIds.length > 1 ? { groupIds: entry.groupIds } : {}),
+      ...(entry.updatedAt ? { updatedAt: Math.floor(entry.updatedAt) } : {}),
     }];
   }));
   localStorage.setItem(STORAGE_KEYS.sourceOrganization, JSON.stringify({
@@ -135,7 +179,7 @@ export function updateSourceOrganization(update: SourceOrganizationUpdate): Sour
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("hg:source-org-changed"));
   }
-  return next;
+  return { ...next, entries };
 }
 
 export function assignSourcesToGroup(

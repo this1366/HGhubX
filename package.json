@@ -42,6 +42,7 @@
     "test:ui-resilience": "node scripts/test-ui-resilience.mjs",
     "test:tv-fixes": "node scripts/test-tv-fixes.mjs",
     "test:lan-sync-merge": "node scripts/test-lan-sync-merge.mjs",
+    "test:webdav-org-sync": "node scripts/test-webdav-org-sync.mjs",
     "test:smoke": "node scripts/test-smoke.mjs",
     "tauri": "tauri",
     "app:dev": "tauri dev",

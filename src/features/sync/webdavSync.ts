@@ -5,6 +5,7 @@ import { STORAGE_KEYS, readWebdavPayloadHash, writeWebdavPayloadHash, readWebdav
 import { api, logLine } from "../../shared/api/api";
 import type { PeerLibraryMergeInput } from "../../shared/model/accountData";
 import { tr } from "../../shared/i18n";
+import { mergeSourceOrganization } from "./webdavOrgMerge";
 import {
   buildConfig,
   readPublicConfig,
@@ -245,80 +246,6 @@ function mergeSourceLibrary(localRaw: string | null, incomingRaw: string): strin
     out[sid] = merged;
   }
   return JSON.stringify({ version: 1, ...(incoming.legacyClaimedBy ? { legacyClaimedBy: incoming.legacyClaimedBy } : local.legacyClaimedBy ? { legacyClaimedBy: local.legacyClaimedBy } : {}), buckets: out });
-}
-
-// 合并 source_organization（分组）：按分组 id 与规范化名称去重并集，保留本地新增分组，
-// entries 按 sourceId 并集且本地优先（避免覆盖较新整理/误删），并把远端分组 id 归一到合并后有效组。
-function mergeSourceOrganization(localRaw: string | null, incomingRaw: string): string {
-  const gkey = (n: string) => n.normalize("NFKC").toLowerCase();
-  const norm = (s: string | null): { groups: { id: string; name: string }[]; entries: Record<string, Record<string, unknown>> } => {
-    let o: unknown;
-    try {
-      o = s ? JSON.parse(s) : null;
-    } catch {
-      return { groups: [], entries: {} };
-    }
-    if (!o || typeof o !== "object") return { groups: [], entries: {} };
-    const oo = o as Record<string, unknown>;
-    const groups: { id: string; name: string }[] = [];
-    const seen = new Set<string>();
-    for (const g of Array.isArray(oo.groups) ? oo.groups : []) {
-      if (g && typeof g === "object") {
-        const gg = g as Record<string, unknown>;
-        if (typeof gg.id === "string" && typeof gg.name === "string" && gg.name.trim() && !seen.has(gg.id)) {
-          seen.add(gg.id);
-          groups.push({ id: gg.id, name: gg.name });
-        }
-      }
-    }
-    const entries: Record<string, Record<string, unknown>> = {};
-    if (oo.entries && typeof oo.entries === "object" && !Array.isArray(oo.entries)) {
-      for (const [sid, e] of Object.entries(oo.entries as Record<string, unknown>)) {
-        if (sid && e && typeof e === "object" && !Array.isArray(e)) entries[sid] = e as Record<string, unknown>;
-      }
-    }
-    return { groups, entries };
-  };
-  const L = norm(localRaw);
-  const I = norm(incomingRaw);
-
-  // 合并分组：本地优先，同名/同 id 归一，远端独有分组追加（保留本地新增，避免误删）。
-  const outGroups = [...L.groups];
-  const idSet = new Set(outGroups.map((g) => g.id));
-  const keyToId = new Map(outGroups.map((g) => [gkey(g.name), g.id]));
-  const idRemap = new Map<string, string>();
-  for (const g of I.groups) {
-    if (idSet.has(g.id)) {
-      idRemap.set(g.id, g.id);
-      continue;
-    }
-    const k = gkey(g.name);
-    if (keyToId.has(k)) {
-      idRemap.set(g.id, keyToId.get(k)!);
-      continue;
-    }
-    outGroups.push({ id: g.id, name: g.name });
-    idSet.add(g.id);
-    keyToId.set(k, g.id);
-    idRemap.set(g.id, g.id);
-  }
-  const validIds = new Set(outGroups.map((g) => g.id));
-
-  // 合并条目：按 sourceId 并集，本地优先；将 groupId 归一到合并后有效组（无效则置 null）。
-  const outEntries: Record<string, Record<string, unknown>> = {};
-  for (const [sid, e] of Object.entries(I.entries)) outEntries[sid] = { ...e };
-  for (const [sid, e] of Object.entries(L.entries)) outEntries[sid] = { ...e };
-  for (const sid of Object.keys(outEntries)) {
-    const e = outEntries[sid];
-    const gid = e.groupId;
-    if (typeof gid === "string") {
-      const mapped = idRemap.get(gid);
-      e.groupId = mapped && validIds.has(mapped) ? mapped : validIds.has(gid) ? gid : null;
-    } else {
-      e.groupId = null;
-    }
-  }
-  return JSON.stringify({ version: 1, groups: outGroups, entries: outEntries });
 }
 
 // 合并 credential（按 sourceId 并集，本地已存在则保留——站点验证以本机会话为准）。
