@@ -33,7 +33,6 @@ import type { FeedPanel } from "./useFeedViewport";
 import { TrackMenu } from "../playback/TrackMenu";
 import { PlaybackSettingsPanel } from "./PlaybackSettingsPanel";
 import { DownloadControl } from "../offline/DownloadControl";
-import { useOfflinePrecache } from "../offline/precache";
 import { queueOneEpisode } from "../offline/batch";
 import { PanelSwipeArea } from "./PanelSwipeArea";
 import { DuoSeatedDeck, type SeatedTab } from "./DuoSeatedDeck";
@@ -200,17 +199,6 @@ export const FeedPlayerShellChrome = memo(function FeedPlayerShellChrome({
   const epDownload = activeSource?.id
     ? { sourceId: activeSource.id, title: meta.title || "", cover: meta.cover || "", qualityId: activeQuality?.id ?? null }
     : undefined;
-  useOfflinePrecache({
-    active,
-    kind,
-    curId,
-    curEp,
-    episodes,
-    sourceId: activeSource?.id,
-    title: meta.title || "",
-    cover: meta.cover || "",
-    qualityId: activeQuality?.id ?? null,
-  });
   const [dlBusy, setDlBusy] = useState(false);
   const handleDownload = useCallback(async () => {
     if (!activeSource?.id || curId <= 0 || dlBusy) return;
