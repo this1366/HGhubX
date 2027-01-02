@@ -10,11 +10,12 @@ use super::store;
 use crate::i18n_err;
 use std::collections::HashSet;
 use std::ffi::CString;
+#[cfg(target_os = "android")]
 use std::os::raw::{c_char, c_int};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -116,7 +117,7 @@ fn parse_playlist(dir: &Path, text: &str) -> Result<CleanPlaylist, MergeError> {
             continue;
         }
         if line.starts_with("#EXT-X-BYTERANGE") {
-            pending_range = parse_byte_range(line).ok_or(MergeError::UnsupportedPlaylist)?;
+            pending_range = Some(parse_byte_range(line).ok_or(MergeError::UnsupportedPlaylist)?);
             continue;
         }
         if let Some(rest) = line.strip_prefix("#EXTINF:") {
@@ -161,7 +162,8 @@ fn parse_playlist(dir: &Path, text: &str) -> Result<CleanPlaylist, MergeError> {
     // 不同容器类型的分片不能靠 concat 直接合并；ffmpeg 单输入需要统一格式。
     let families: HashSet<&str> = segments
         .iter()
-        .chain(map_file.iter())
+        .map(|s| s.file.as_str())
+        .chain(map_file.iter().map(|s| s.as_str()))
         .map(|f| match f.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).as_deref() {
             Some("ts") => "ts",
             Some("mp4") | Some("m4s") => "fmp4",
@@ -446,7 +448,7 @@ pub(crate) async fn ensure_merged_file(app: &AppHandle, id: &str) -> Result<Stri
     let playlist = dir.join(&local);
     if let (Ok(m), Ok(p)) = (std::fs::metadata(&merged), std::fs::metadata(&playlist)) {
         let mtime = |t: std::time::SystemTime| t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        if m.len() > 1024 && mtime(m.modified().unwrap_or_default()) >= mtime(p.modified().unwrap_or_default()) {
+        if m.len() > 1024 && mtime(m.modified().unwrap_or(std::time::UNIX_EPOCH)) >= mtime(p.modified().unwrap_or(std::time::UNIX_EPOCH)) {
             return Ok(MERGED_FILE.to_string());
         }
     }
@@ -529,10 +531,11 @@ async fn merge_hls_inner(app: &AppHandle, job: &JobInfo, dir: &Path, playlist: &
     let job_for_progress = merged_job.clone();
     let total_us = clean.total_us;
     let progress_ref = progress_path.clone();
+    let stop_for_progress = Arc::clone(&stop);
     let progress_task = tokio::spawn(async move {
         loop {
             tokio::time::sleep(std::time::Duration::from_millis(600)).await;
-            if stop.load(Ordering::Relaxed) {
+            if stop_for_progress.load(Ordering::Relaxed) {
                 break;
             }
             let pct = ((read_progress_us(&progress_ref) as f64 / total_us.max(1) as f64) * 95.0).min(95.0) as u8;
@@ -573,6 +576,11 @@ async fn merge_hls_inner(app: &AppHandle, job: &JobInfo, dir: &Path, playlist: &
     restored.merged_file = None;
     store::upsert(restored.clone());
     let _ = app.emit("offline://progress", &restored);
+    let _ = app.emit("offline://merge-progress", serde_json::json!({
+        "id": restored.id,
+        "status": JobStatus::Done,
+        "progress": 0,
+    }));
     Err(if canceled || matches!(rc, Ok(c) if c != 0) && stop.load(Ordering::Relaxed) {
         MergeError::Canceled
     } else {

@@ -22,7 +22,7 @@ fn index_path() -> PathBuf {
 pub fn bind(dir: &Path) {
     let root = dir.join("offline");
     let _ = std::fs::create_dir_all(&root);
-    let _ = ROOT.set(root);
+    let _ = ROOT.set(root.clone());
     // 恢复索引；进程重启后仍在“下载中/排队”的任务视为已取消，等待用户重试。
     if let Ok(text) = std::fs::read_to_string(index_path()) {
         if let Ok(mut jobs) = serde_json::from_str::<Vec<JobInfo>>(&text) {

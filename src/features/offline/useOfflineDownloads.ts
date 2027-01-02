@@ -2,15 +2,15 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   cancelOffline, clearCompletedOffline, deleteOffline, listOffline, retryOffline, statsOffline,
-  subscribeOfflineChanged, subscribeOfflineProgress,
-  type OfflineJob, type OfflineStats,
+  subscribeOfflineChanged, subscribeOfflineMergeProgress, subscribeOfflineProgress,
+  type MergeProgress, type OfflineJob, type OfflineStats,
 } from "./api";
 
-const EMPTY_STATS: OfflineStats = { done: 0, total: 0, usedBytes: 0, usedMb: 0 };
+const EMPTY_STATS: OfflineStats = { done: 0, total: 0, usedBytes: 0, partsBytes: 0, mergedBytes: 0, usedMb: 0 };
 
 export function useOfflineDownloads() {
   const [jobs, setJobs] = useState<OfflineJob[]>([]);
-  const [stats, setStats] = useState<OfflineStats>({ ...EMPTY_STATS, partsBytes: 0, mergedBytes: 0 });
+  const [stats, setStats] = useState<OfflineStats>(EMPTY_STATS);
   const [mergeProgress, setMergeProgress] = useState<Record<string, number>>({});
 
   const refresh = useCallback(async () => {
