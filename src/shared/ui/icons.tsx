@@ -63,6 +63,7 @@ export const IVol = S(<><path d="M4 9.5v5h3.2L12 18.8V5.2L7.2 9.5Z" fill="curren
 export const IVolMute = S(<><path d="M4 9.5v5h3.2L12 18.8V5.2L7.2 9.5Z" fill="currentColor" stroke="none" /><path d="m15.5 9.5 5 5" /><path d="m20.5 9.5-5 5" /></>);
 export const IPlaza = S(<><path d="M4 9.4 5.1 4.6h13.8L20 9.4" /><path d="M4 9.4a2.4 2.4 0 0 0 4.8 0 2.4 2.4 0 0 0 4.8 0 2.4 2.4 0 0 0 4.8 0" /><path d="M5.6 11.6V19.4h12.8v-7.8" /><path d="M10.2 19.4v-3.8h3.6v3.8" /></>);
 export const IUpload = S(<><path d="M12 15.2V4" /><path d="m7.6 8.4 4.4-4.4 4.4 4.4" /><path d="M4.2 15.5v3a1.5 1.5 0 0 0 1.5 1.5h12.6a1.5 1.5 0 0 0 1.5-1.5v-3" /></>);
+export const IDownload = S(<><path d="M12 4v11.2" /><path d="m7.6 10.8 4.4 4.4 4.4-4.4" /><path d="M4.2 15.5v3a1.5 1.5 0 0 0 1.5 1.5h12.6a1.5 1.5 0 0 0 1.5-1.5v-3" /></>);
 export const IBell = S(<><path d="M18 9a6 6 0 0 0-12 0c0 4.8-2 6.5-2 6.5h16S18 13.8 18 9Z" /><path d="M10 19a2 2 0 0 0 4 0" /></>);
 
 /** 求源（旗帜）：与 IPlaza / IBell 同风格描边图标。 */

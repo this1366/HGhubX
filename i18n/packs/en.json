@@ -1417,6 +1417,7 @@
     "hub.imported": "Imported “{0}” v{1}",
     "hub.importing": "Importing…",
     "hub.imports": "{0} imports",
+    "hub.install": "Install",
     "hub.inboxAll": "All",
     "hub.inboxCollab": "Collab",
     "hub.inboxEmpty": "No messages",

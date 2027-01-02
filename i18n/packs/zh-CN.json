@@ -1417,6 +1417,7 @@
     "hub.imported": "已导入「{0}」v{1}",
     "hub.importing": "正在导入…",
     "hub.imports": "导入 {0}",
+    "hub.install": "安装",
     "hub.inboxAll": "全部",
     "hub.inboxCollab": "协作",
     "hub.inboxEmpty": "暂无消息",

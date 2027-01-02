@@ -10,7 +10,7 @@ import { PULL_REFRESHING_HEIGHT, usePullToRefresh } from "../account/usePullToRe
 import { useLongPress as useSharedLongPress } from "../../shared/ui/hooks/useLongPress";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
-import { IBell, ICoin, IComment, IEyeOff, IFlag, IHeart, IHeartF, IPlayF, IRefresh, IUpload } from "../../shared/ui/icons";
+import { IBell, ICoin, IComment, IDownload, IEyeOff, IFlag, IHeart, IHeartF, IPlayF, IRefresh, IUpload } from "../../shared/ui/icons";
 import { DialogHeader, Modal, Sheet } from "../../shared/ui/ui";
 import { dedupeRules, isItemBlocked, loadBlockRules, ruleMatchesItem, saveBlockRules, type BlockRule } from "./blockRules";
 import { loadBadgeVisibility, saveBadgeVisibility, type BadgeKind, type BadgeVisibility } from "./badgeVisibility";
@@ -1525,6 +1525,18 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
                           >
                             <IPlayF size={11} />
                             {testBusy ? tr("hub.testPlayBusy") : tr("hub.testPlay")}
+                          </Button>
+                        )}
+                        {itemStatus === "unlocked" && (
+                          <Button
+                            variant="primary"
+                            disabled={testBusy || importingSlug !== null || batchBusy}
+                            onClick={() => void runImport([item.slug])}
+                            title={tr("hub.install")}
+                            className="min-h-[30px] text-[12px] px-2 flex items-center justify-center gap-1"
+                          >
+                            <IDownload size={11} />
+                            {importingSlug === item.slug ? tr("hub.importing") : tr("hub.install")}
                           </Button>
                         )}
                         <Button
