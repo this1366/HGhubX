@@ -2704,7 +2704,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
             }} className="px-3 text-primary">{tr("account.retryFailedItems")}</Button>
           </div>}
           {cardsCount > 0 && loading && <div className="flex justify-center py-3"><Loader label={tr("account.loadMoreContent")} /></div>}
-          {(tab === "fav" ? favEntries.length > 0 : ids.length > 0) && <p role="status" className="mt-3 text-[12px] text-mut">{tr("account.showing", cardsCount, tab === "fav" ? favEntries.length : ids.length, tab === "fav" && isMultiSource ? (favSourceFilter === "all" ? tr("account.allSources") : (mergedBucketsById.get(favSourceFilter)?.displayName ?? tr("account.allSources"))) : user ? tr("account.accountRecords") : tr("account.localRecords"))}</p>}
+          {tab !== "offline" && (tab === "fav" ? favEntries.length > 0 : ids.length > 0) && <p role="status" className="mt-3 text-[12px] text-mut">{tr("account.showing", cardsCount, tab === "fav" ? favEntries.length : ids.length, tab === "fav" && isMultiSource ? (favSourceFilter === "all" ? tr("account.allSources") : (mergedBucketsById.get(favSourceFilter)?.displayName ?? tr("account.allSources"))) : user ? tr("account.accountRecords") : tr("account.localRecords"))}</p>}
           {hasMore && <div ref={sentinelRef} className="h-4" aria-hidden="true" />}
         </div>
 
