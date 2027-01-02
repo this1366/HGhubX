@@ -145,7 +145,8 @@ if (!existsSync(verifyThemePath) || readFileSync(verifyThemePath, "utf8") !== ve
   writeFileSync(verifyThemePath, verifyThemeXml);
 }
 
-const appActivityPath = join(root, "src-tauri", "gen", "android", "app", "src", "main", "java", "com", "hghubx", "app", "MainActivity.kt");
+const androidAppDirSrc = join(root, "src-tauri", "gen", "android", "app", "src", "main");
+const appActivityPath = join(androidAppDirSrc, "java", "com", "hghubx", "app", "MainActivity.kt");
 const standardAndroid = existsSync(appActivityPath);
 
 // Also register hghubx://import deep-link, CAMERA and VIBRATE as before.
@@ -205,6 +206,14 @@ if (existsSync(manifestPath)) {
       '<intent>',
       '    <action android:name="android.intent.action.VIEW" />',
       '    <data android:mimeType="application/vnd.android.package-archive" />',
+      '</intent>',
+      '<intent>',
+      '    <action android:name="android.intent.action.VIEW" />',
+      '    <data android:mimeType="video/*" />',
+      '</intent>',
+      '<intent>',
+      '    <action android:name="android.intent.action.SEND" />',
+      '    <data android:mimeType="video/*" />',
       '</intent>',
     ].join("\n        ");
     const queries = matches(updatedManifest, /<queries\b[^>]*>[\s\S]*?<\/queries\s*>/g);
@@ -541,6 +550,12 @@ if (existsSync(filePathsXml)) {
     updatedPaths = updatedPaths.replace(
       /<\/paths\s*>/,
       '    <external-cache-path name="hg_ext_cache_exports" path="exports/" />\n</paths>',
+    );
+  }
+  if (!updatedPaths.includes('name="hg_offline"')) {
+    updatedPaths = updatedPaths.replace(
+      /<\/paths\s*>/,
+      '    <files-path name="hg_offline" path="offline/" />\n</paths>',
     );
   }
   if (updatedPaths !== originalPaths) {
@@ -1945,6 +1960,7 @@ class MainActivity : TauriActivity() {
     }
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    HgShareBridge.register(applicationContext)
     applySystemBarTheme(lastSystemBarDark)
     pipHelper = PictureInPictureHelper { action ->
       dispatchMediaAction(action, null, null)
@@ -2040,6 +2056,30 @@ class MainActivity : TauriActivity() {
   if (!existsSync(generatedOfflineService) ||
       readFileSync(generatedOfflineService, "utf8") !== readFileSync(offlineServiceHelper, "utf8")) {
     copyFileSync(offlineServiceHelper, generatedOfflineService);
+  }
+  const shareBridgeHelper = join(root, "src-tauri", "android", "HgShareBridge.kt");
+  const generatedShareBridge = join(dirname(appActivityPath), "HgShareBridge.kt");
+  if (!existsSync(shareBridgeHelper)) fail(shareBridgeHelper, "缺少 Android 外播/分享桥接");
+  if (!existsSync(generatedShareBridge) ||
+      readFileSync(generatedShareBridge, "utf8") !== readFileSync(shareBridgeHelper, "utf8")) {
+    copyFileSync(shareBridgeHelper, generatedShareBridge);
+  }
+  // 仅 arm64-v8a：随包 ffmpeg-kit（LGPL v3）用于离线 HLS 无损转封装为单文件 MP4。
+  const ffmpegLibDir = join(root, "src-tauri", "android", "libs", "arm64-v8a");
+  const jniLibsDir = join(androidAppDirSrc, "jniLibs", "arm64-v8a");
+  if (existsSync(ffmpegLibDir)) {
+    mkdirSync(jniLibsDir, { recursive: true });
+    for (const name of readdirSync(ffmpegLibDir)) {
+      const src = join(ffmpegLibDir, name);
+      const dst = join(jniLibsDir, name);
+      if (!existsSync(dst) || readFileSync(dst).equals(readFileSync(src))) continue;
+      copyFileSync(src, dst);
+    }
+    const jarSrc = join(root, "src-tauri", "android", "libs", "ffmpeg-kit.jar");
+    const appLibsDir = join(androidAppDirSrc, "libs");
+    mkdirSync(appLibsDir, { recursive: true });
+    const jarDst = join(appLibsDir, "ffmpeg-kit.jar");
+    if (!existsSync(jarDst) || !readFileSync(jarDst).equals(readFileSync(jarSrc))) copyFileSync(jarSrc, jarDst);
   }
   const pipHelperSource = join(root, "src-tauri", "android", "PictureInPictureHelper.kt");
   const generatedPipHelper = join(dirname(appActivityPath), "PictureInPictureHelper.kt");
@@ -2137,6 +2177,7 @@ if (existsSync(gradlePath)) {
   }
   const proguardPath = join(androidAppDir, "proguard-hghubx.pro");
   const proguardRules = `-keep class com.hghubx.** { *; }
+-keep class com.arthenica.ffmpegkit.** { *; }
 -keep class app.tauri.** { *; }
 -keepattributes *Annotation*
 -keepclassmembers class * {
@@ -2199,6 +2240,10 @@ if (existsSync(gradlePath)) {
   }
   if (missingMedia3.length > 0) {
     gradleNext = gradleNext.trimEnd() + `\n\ndependencies {\n    ${missingMedia3.join("\n    ")}\n}\n`;
+  }
+  const ffmpegJarDep = 'implementation(files("libs/ffmpeg-kit.jar"))';
+  if (existsSync(join(androidAppDirSrc, "libs", "ffmpeg-kit.jar")) && !gradleNext.includes(ffmpegJarDep)) {
+    gradleNext = gradleNext.trimEnd() + `\n\ndependencies {\n    ${ffmpegJarDep}\n}\n`;
   }
   // Migrate deprecated defaultConfig.resourceConfigurations from earlier patched projects.
   gradleNext = gradleNext.replace(/\n[ \t]*resourceConfigurations\s*\+=\s*listOf\([^\n]*\)/g, "");
