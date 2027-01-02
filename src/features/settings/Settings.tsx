@@ -45,6 +45,8 @@ import LanguageSettings from "./LanguageSettings";
 import { SourceSelect } from "../../shared/ui/SourceSelect";
 import { useDelayedUnmount } from "../../shared/ui/hooks/useDelayedUnmount";
 import { matchSettingGroups, SETTING_CLUSTERS, SETTING_GROUP_TITLES, type SettingGroup } from "./settingsSearch";
+import { readPublicConfig } from "../sync/webdavApi";
+import { getAutoSyncState, type AutoSyncState } from "../sync/webdavAutoSync";
 
 const LinePicker = lazy(() => import("./LinePicker"));
 const ProxySettings = lazy(() => import("./ProxySettings"));
@@ -460,6 +462,35 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     ? `${playbackLog.enabled ? tr("settings.detailedLogsOn") : tr("settings.basicLogsOnly")} · ${formatLogSize(playbackLog.usedBytes)}`
     : (playbackLog.enabled ? tr("settings.detailedLogsOn") : tr("settings.basicLogsOnly"));
   const storageSummary = playbackLog.enabled ? `${dataSummary} · ${tr("settings.detailedLogsOn")}` : dataSummary;
+  const [webdavAutoState, setWebdavAutoState] = useState<AutoSyncState>(() => getAutoSyncState());
+  const [webdavMetaTick, setWebdavMetaTick] = useState(0);
+  const bumpWebdavMeta = useCallback(() => setWebdavMetaTick((v) => v + 1), []);
+  useEffect(() => {
+    const onAuto = (e: Event) => {
+      const st = (e as CustomEvent<{ state?: AutoSyncState }>).detail?.state;
+      if (st) setWebdavAutoState(st);
+    };
+    window.addEventListener("hg:webdav-autosync-status", onAuto);
+    window.addEventListener("hg:webdav-synced", bumpWebdavMeta);
+    window.addEventListener("hg:webdav-restored", bumpWebdavMeta);
+    return () => {
+      window.removeEventListener("hg:webdav-autosync-status", onAuto);
+      window.removeEventListener("hg:webdav-synced", bumpWebdavMeta);
+      window.removeEventListener("hg:webdav-restored", bumpWebdavMeta);
+    };
+  }, [bumpWebdavMeta]);
+  const webdavSummary = useMemo(() => {
+    const cfg = readPublicConfig();
+    if (!cfg.autoSync || !cfg.baseUrl.trim()) return undefined;
+    const label =
+      webdavAutoState === "pending" ? tr("webdav.autoSyncPending")
+      : webdavAutoState === "uploading" ? tr("webdav.autoSyncUploading")
+      : webdavAutoState === "ok" ? tr("webdav.autoSyncDone")
+      : webdavAutoState === "latest" ? tr("webdav.autoSyncLatest")
+      : webdavAutoState === "backoff" ? tr("webdav.autoSyncBackoff")
+      : tr("webdav.autoSyncOn");
+    return `${tr("webdav.autoSyncTitle")}: ${label}`;
+  }, [webdavAutoState, webdavMetaTick, locale]);
   const aboutSummary = appUpdate?.has_update ? tr("common.newVersionV", appUpdate.latest) : `v${APP_VERSION}`;
   const handleToggleAutoLine = useCallback((on: boolean) => {
     void setAutoLine(on).catch(() => toast(tr("settings.failedToPauseAutoLineSelection"), "info"));
@@ -479,12 +510,13 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
         lan: lanSummary,
         network: networkSummary,
         storage: `${storageSummary} ${diagSummary}`,
+        webdav: webdavSummary,
         about: aboutSummary,
       },
     ),
     [
       normalizedSearch, locale, platform, capabilities.lines, hasPictureEnhance, hasAmbientGlow, hasBalanceVolume, hasAutoPip,
-      generalSummary, playbackSummary, contentSummary, sourceSummary, lanSummary, networkSummary, storageSummary, diagSummary, aboutSummary,
+      generalSummary, playbackSummary, contentSummary, sourceSummary, lanSummary, networkSummary, storageSummary, webdavSummary, diagSummary, aboutSummary,
     ],
   );
   const visibleGroupSet = useMemo(() => new Set(visibleGroups), [visibleGroups]);
@@ -1203,9 +1235,9 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
             </SettingsDisclosure>}
           </>, clustered);
       case "webdav":
-        return section("webdav", undefined, () => (
+        return section("webdav", webdavSummary, () => (
           <Suspense fallback={null}>
-            <WebDavSyncSettings />
+            <WebDavSyncSettings onConfigChange={bumpWebdavMeta} />
           </Suspense>
         ), clustered);
       case "about":

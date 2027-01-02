@@ -1,13 +1,13 @@
 // WebDAV 设置面板：作为「数据与诊断」下与「存储与诊断」平级的子栏目，行样式与公共设置行对齐；
 // 「编辑 WebDAV 配置」行沿用「固定倍速」的“标题 + 全宽值框”布局，点击值框打开配置弹窗；
 // 弹窗为设置页通用的居中弹窗（与「清理日志」同款：标题 + 正文 + 底部左「测试连接」右「确定」），
-// 其余操作按钮仍为「全选」同款紧凑胶囊。
+// 上传/恢复改为与「网络诊断」同款可点击行（无右侧箭头），移至自动同步开关上方。
 import { useEffect, useState } from "react";
 import { showToast, useAccount, useSourceState } from "../../shared/model/store";
 import { tr } from "../../shared/i18n";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { DialogHeader, Modal, Toggle } from "../../shared/ui/ui";
-import { IChevR, IEye, IEyeOff, IGlobe } from "../../shared/ui/icons";
+import { IChevR, IEye, IEyeOff, IGlobe, IRestore, IUpload } from "../../shared/ui/icons";
 import {
   buildConfig,
   readPublicConfig,
@@ -18,12 +18,9 @@ import {
   writePublicConfig,
 } from "./webdavApi";
 import { runWebdavRestore, uploadNow } from "./webdavSync";
-import { ensureAutoSyncStarted, type AutoSyncState } from "./webdavAutoSync";
+import { ensureAutoSyncStarted, getAutoSyncState, type AutoSyncState } from "./webdavAutoSync";
 
-// 与源广场「全选 / 选 10 个」完全一致的紧凑胶囊样式。
-const PILL_BUTTON = "min-h-[26px] text-[11px] px-2";
-
-export default function WebDavSyncSettings() {
+export default function WebDavSyncSettings({ onConfigChange }: { onConfigChange?: () => void }) {
   const notify = (msg: string, ok: boolean) => showToast(msg, ok ? "ok" : "info", "webdav");
   const { mergePeerLibraries, mergePeerLibrary } = useAccount();
   const { sourceState, refreshSourceState } = useSourceState();
@@ -40,7 +37,7 @@ export default function WebDavSyncSettings() {
   const [busy, setBusy] = useState<"" | "save" | "test" | "upload" | "restore">("");
   const [lastSyncAt, setLastSyncAt] = useState(cfg0.lastSyncAt);
   const [lastResult, setLastResult] = useState(cfg0.lastResult);
-  const [autoSyncState, setAutoSyncState] = useState<AutoSyncState>("on");
+  const [autoSyncState, setAutoSyncState] = useState<AutoSyncState>(() => getAutoSyncState());
   const [editorOpen, setEditorOpen] = useState(false);
   const autoSyncOn = autoSync;
 
@@ -59,6 +56,7 @@ export default function WebDavSyncSettings() {
       syncHistory,
     });
     if (secureAvailable()) secureSaveCredentials(username, password);
+    onConfigChange?.();
     return eff;
   };
 
@@ -78,10 +76,12 @@ export default function WebDavSyncSettings() {
   const toggleAutoSync = (v: boolean) => {
     setAutoSync(v);
     writePublicConfig({ autoSync: v });
+    onConfigChange?.();
   };
   const toggleSyncHistory = (v: boolean) => {
     setSyncHistory(v);
     writePublicConfig({ syncHistory: v });
+    onConfigChange?.();
   };
 
   const openEditor = () => {
@@ -108,6 +108,7 @@ export default function WebDavSyncSettings() {
     setBusy("save");
     try {
       writePublicConfig({ baseUrl: baseUrl.trim(), remoteDir: remoteDir.trim(), allowInvalidCerts: allowInvalid });
+      onConfigChange?.();
       const ok = secureSaveCredentials(username, password);
       notify(ok ? tr("webdav.saved") : tr("webdav.secureUnavailable"), ok);
       if (ok) setEditorOpen(false);
@@ -250,6 +251,11 @@ export default function WebDavSyncSettings() {
     : autoSyncState === "backoff" ? tr("webdav.autoSyncBackoff")
     : tr("webdav.autoSyncOn");
 
+  const syncDesc = [
+    baseUrl.trim() && lastSyncAt > 0 ? `${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)}` : "",
+    statusText,
+  ].filter(Boolean).join("  ");
+
   const fieldClass = "w-full min-w-0";
   const eyeBtnClass = "absolute right-1 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-11 h-11 min-w-11 min-h-11 p-0 border-0 rounded-full bg-transparent shadow-none text-mut";
 
@@ -346,8 +352,9 @@ export default function WebDavSyncSettings() {
 
       <div className="ios-settings-row ios-select-row">
         <span className="ios-setting-icon" aria-hidden="true"><IGlobe size={16} /></span>
-        <div className="min-w-0">
+        <div className="flex-1 min-w-0">
           <div className="text-[14px] text-on">{tr("webdav.editConfig")}</div>
+          <div className="text-[12px] text-mut break-words">{syncDesc || tr("webdav.desc")}</div>
         </div>
         <div className="min-w-0 ios-select-control">
           <Button
@@ -364,6 +371,31 @@ export default function WebDavSyncSettings() {
         </div>
       </div>
 
+      <Button
+        type="button"
+        disabled={disabled}
+        onClick={() => void doUpload()}
+        aria-label={tr("webdav.uploadNow")}
+        className="ios-settings-row text-left pressable disabled:opacity-60"
+      >
+        <span className="ios-setting-icon" aria-hidden="true"><IUpload size={16} /></span>
+        <div className="flex-1 min-w-0">
+          <div className="text-[14px] text-on">{busy === "upload" ? tr("webdav.uploading") : tr("webdav.uploadNow")}</div>
+        </div>
+      </Button>
+      <Button
+        type="button"
+        disabled={disabled}
+        onClick={() => void doRestore()}
+        aria-label={tr("webdav.restoreNow")}
+        className="ios-settings-row text-left pressable disabled:opacity-60"
+      >
+        <span className="ios-setting-icon" aria-hidden="true"><IRestore size={16} /></span>
+        <div className="flex-1 min-w-0">
+          <div className="text-[14px] text-on">{busy === "restore" ? tr("webdav.restoring") : tr("webdav.restoreNow")}</div>
+        </div>
+      </Button>
+
       <div className="ios-settings-row items-center justify-between gap-3">
         <span className="min-w-0 text-[14px] text-on">{tr("webdav.autoSyncTitle")}</span>
         <Toggle on={autoSync} disabled={disabled} label={tr("webdav.autoSyncTitle")} onChange={toggleAutoSync} />
@@ -372,24 +404,6 @@ export default function WebDavSyncSettings() {
         <span className="min-w-0 text-[14px] text-on">{tr("webdav.syncHistory")}</span>
         <Toggle on={syncHistory} disabled={disabled} label={tr("webdav.syncHistory")} onChange={toggleSyncHistory} />
       </div>
-
-      <div className="ios-settings-row flex-wrap items-center gap-2 py-3">
-        <Button type="button" variant="secondary" disabled={disabled} onClick={() => void doUpload()} className={PILL_BUTTON}>
-          {busy === "upload" ? tr("webdav.uploading") : tr("webdav.uploadNow")}
-        </Button>
-        <Button type="button" variant="secondary" disabled={disabled} onClick={() => void doRestore()} className={PILL_BUTTON}>
-          {busy === "restore" ? tr("webdav.restoring") : tr("webdav.restoreNow")}
-        </Button>
-      </div>
-
-      {statusText ? (
-        <div className="ios-settings-row flex-wrap items-baseline gap-x-3 gap-y-1 text-[12px] text-mut">
-          {baseUrl.trim() && lastSyncAt > 0 && (
-            <span className="whitespace-nowrap">{`${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)}`}</span>
-          )}
-          <span className="min-w-0 break-words">{statusText}</span>
-        </div>
-      ) : null}
       {autoSyncOn && baseUrl.trim() ? (
         <div className="ios-settings-row items-center gap-2 text-[12px] text-mut" role="status" aria-live="polite">
           <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 999, background: autoSyncDot, display: "inline-block", flexShrink: 0 }} />

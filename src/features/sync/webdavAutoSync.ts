@@ -33,9 +33,17 @@ let pendingReason: Kind = "history";
 // ③：对外透出的自动同步可见状态，供设置页非阻断徽标订阅（不引入额外 store，走 window 事件）。
 export type AutoSyncState = "on" | "pending" | "uploading" | "ok" | "latest" | "backoff";
 
+let lastState: AutoSyncState = "on";
+
 function emitStatus(state: AutoSyncState): void {
+  lastState = state;
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent("hg:webdav-autosync-status", { detail: { state } }));
+}
+
+/** 读取最近一次自动同步状态（供设置页折叠行在面板未挂载时回显）。 */
+export function getAutoSyncState(): AutoSyncState {
+  return lastState;
 }
 
 /** 抑制后台自动同步一段时间（默认 12s）并清空待上传定时器；用于 WebDAV 恢复完成后避免回流上传。 */
