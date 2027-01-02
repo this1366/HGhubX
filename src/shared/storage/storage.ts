@@ -35,6 +35,7 @@ export const STORAGE_KEYS = {
   hubBlockRules: "hghubx_hub_block_rules_v1",
   hubInboxRead: "hghubx_hub_inbox_read_v1",
   hubFollowAuthors: "hghubx_hub_follow_authors_v1",
+  hubFollowAuthorsV2: "hghubx_hub_follow_authors_v2",
   hubBadgeVisibility: "hghubx_hub_badge_visibility_v1",
 } as const;
 

@@ -154,7 +154,12 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
   const [blockOpen, setBlockOpen] = useState(false);
   const [blockRules, setBlockRules] = useState<BlockRule[]>(() => loadBlockRules());
   const [badgeVisibility, setBadgeVisibility] = useState<BadgeVisibility>(() => loadBadgeVisibility());
-  const [follows, setFollows] = useState<FollowedAuthor[]>(() => loadFollowedAuthors());
+  const [follows, setFollows] = useState<FollowedAuthor[]>([]);
+  // 关注跟随广场账号：账号变化（含首次加载与切换账号）时重载该账号自己的关注列表。
+  const followAccountId = account?.author?.id ?? "";
+  useEffect(() => {
+    setFollows(loadFollowedAuthors(followAccountId));
+  }, [followAccountId]);
   const [followOpen, setFollowOpen] = useState(false);
   const [followExpanded, setFollowExpanded] = useState<Set<string>>(() => new Set());
   // 从关注动态点开源进入详情时置位：返回后回到关注动态弹窗（保留展开状态）。
@@ -1021,26 +1026,26 @@ export default function HubBrowser({ open, onClose }: { open: boolean; onClose: 
     }
   };
 
-  /** 关注/取关作者（本地偏好），并持久化。 */
+  /** 关注/取关作者（本地偏好，跟随当前账号隔离），并持久化。 */
   const toggleFollow = useCallback((authorId: string, nickname: string, silent = false) => {
     const id = authorId.trim();
     if (!id) return;
     const res = toggleFollowAuthor(follows, id, nickname, Math.floor(Date.now() / 1000));
     setFollows(res.list);
-    saveFollowedAuthors(res.list);
+    saveFollowedAuthors(followAccountId, res.list);
     if (!silent) {
       toast(res.following ? tr("hub.followed", nickname || id) : tr("hub.unfollowed", nickname || id), "ok");
     }
-  }, [follows, toast]);
+  }, [follows, followAccountId, toast]);
 
   /** 标记某作者动态已查看（推进 lastSeenUpdatedAt）。 */
   const markSeen = useCallback((authorId: string, maxUpdatedAt: number) => {
     setFollows((prev) => {
       const next = markAuthorSeen(prev, authorId, maxUpdatedAt);
-      saveFollowedAuthors(next);
+      saveFollowedAuthors(followAccountId, next);
       return next;
     });
-  }, []);
+  }, [followAccountId]);
 
   // 关注动态红点：关注作者的目录条目中更新时间晚于上次查看的数量（已屏蔽项不在 items 中，天然不计）。
   const followNewTotal = useMemo(

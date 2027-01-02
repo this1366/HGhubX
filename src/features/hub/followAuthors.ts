@@ -2,6 +2,8 @@ import { STORAGE_KEYS } from "../../shared/storage/storage";
 
 /**
  * 关注作者：纯本地偏好，不上传（广场暂无关注接口，契约见 docs/rfc/0002-hub-client.md）。
+ * 关注跟随广场账号隔离：`hghubx_hub_follow_authors_v2` 按「当前账号 authorId」分桶存储，
+ * 切换账号只显示该账号自己的关注（旧 v1 全局数据首次迁移给迁移时的当前账号）。
  * `lastSeenUpdatedAt` 记录该作者源上次被查看时的最新更新时间，早于它的目录更新视为“新”。
  */
 export type FollowedAuthor = {
@@ -12,6 +14,11 @@ export type FollowedAuthor = {
   /** 上次查看该作者动态时的最大 `updatedAt`（epoch 秒）。 */
   lastSeenUpdatedAt: number;
 };
+
+/** 仅保留最近 8 个账号的关注记录，避免长期积累（与消息已读同口径）。 */
+const MAX_ACCOUNT_BUCKETS = 8;
+
+type FollowStore = Record<string, FollowedAuthor[]>;
 
 function normalize(entry: unknown): FollowedAuthor | null {
   if (!entry || typeof entry !== "object") return null;
@@ -26,34 +33,88 @@ function normalize(entry: unknown): FollowedAuthor | null {
   return { authorId, nickname, since, lastSeenUpdatedAt };
 }
 
-export function loadFollowedAuthors(): FollowedAuthor[] {
+function normalizeList(parsed: unknown): FollowedAuthor[] {
+  if (!Array.isArray(parsed)) return [];
+  const seen = new Set<string>();
+  const out: FollowedAuthor[] = [];
+  for (const entry of parsed) {
+    const author = normalize(entry);
+    if (!author) continue;
+    const key = author.authorId.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(author);
+  }
+  return out.sort((a, b) => b.since - a.since);
+}
+
+function loadStore(): FollowStore {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.hubFollowAuthors);
-    if (!raw) return [];
+    const raw = localStorage.getItem(STORAGE_KEYS.hubFollowAuthorsV2);
+    if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const seen = new Set<string>();
-    const out: FollowedAuthor[] = [];
-    for (const entry of parsed) {
-      const author = normalize(entry);
-      if (!author) continue;
-      const key = author.authorId.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(author);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: FollowStore = {};
+    for (const [accountId, list] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof accountId !== "string" || !accountId) continue;
+      const authors = normalizeList(list);
+      if (authors.length) out[accountId] = authors;
     }
-    return out.sort((a, b) => b.since - a.since);
+    return out;
   } catch {
-    return [];
+    return {};
   }
 }
 
-export function saveFollowedAuthors(list: FollowedAuthor[]): void {
+function saveStore(accountId: string, authors: FollowedAuthor[]): void {
   try {
-    localStorage.setItem(STORAGE_KEYS.hubFollowAuthors, JSON.stringify(list));
+    const store = loadStore();
+    if (authors.length) store[accountId] = authors;
+    else delete store[accountId];
+    // 仅保留最近 8 个账号的关注记录，避免长期积累
+    const keys = Object.keys(store)
+      .sort((a, b) => (store[b][0]?.since ?? 0) - (store[a][0]?.since ?? 0))
+      .slice(0, MAX_ACCOUNT_BUCKETS);
+    const next: FollowStore = {};
+    for (const key of keys) next[key] = store[key];
+    localStorage.setItem(STORAGE_KEYS.hubFollowAuthorsV2, JSON.stringify(next));
   } catch {
     /* 存储不可用时仅保留本次会话内的关注状态 */
   }
+}
+
+/** 旧 v1 全局关注迁移：迁移给当前账号一次；先写新键成功再清旧键（不变量 7）。 */
+function migrateLegacyBucket(accountId: string, store: FollowStore): FollowStore {
+  if (store[accountId]) return store;
+  let legacy: FollowedAuthor[] = [];
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.hubFollowAuthors);
+    if (raw) legacy = normalizeList(JSON.parse(raw));
+  } catch {
+    legacy = [];
+  }
+  if (!legacy.length) return store;
+  try {
+    store[accountId] = legacy;
+    localStorage.setItem(STORAGE_KEYS.hubFollowAuthorsV2, JSON.stringify(store));
+    localStorage.removeItem(STORAGE_KEYS.hubFollowAuthors);
+  } catch {
+    /* 写入失败保留旧键数据 */
+  }
+  return store;
+}
+
+export function loadFollowedAuthors(accountId: string): FollowedAuthor[] {
+  const id = accountId.trim();
+  if (!id) return [];
+  const store = migrateLegacyBucket(id, loadStore());
+  return store[id] ?? [];
+}
+
+export function saveFollowedAuthors(accountId: string, list: FollowedAuthor[]): void {
+  const id = accountId.trim();
+  if (!id) return;
+  saveStore(id, list);
 }
 
 export function isAuthorFollowed(list: FollowedAuthor[], authorId: string): boolean {
