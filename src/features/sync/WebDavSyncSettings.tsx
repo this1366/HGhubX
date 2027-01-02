@@ -7,7 +7,7 @@ import { showToast, useAccount, useSourceState } from "../../shared/model/store"
 import { tr } from "../../shared/i18n";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { DialogHeader, Modal, Toggle } from "../../shared/ui/ui";
-import { IChevR, IEye, IEyeOff, IGlobe, IRestore, IUpload } from "../../shared/ui/icons";
+import { IChevR, ICloudDownload, IClock, IEye, IEyeOff, IHistory, ISliders, IUpload } from "../../shared/ui/icons";
 import {
   buildConfig,
   readPublicConfig,
@@ -351,7 +351,7 @@ export default function WebDavSyncSettings({ onConfigChange }: { onConfigChange?
       )}
 
       <div className="ios-settings-row ios-select-row">
-        <span className="ios-setting-icon" aria-hidden="true"><IGlobe size={16} /></span>
+        <span className="ios-setting-icon" aria-hidden="true"><ISliders size={16} /></span>
         <div className="flex-1 min-w-0">
           <div className="text-[14px] text-on">{tr("webdav.editConfig")}</div>
           <div className="text-[12px] text-mut break-words">{syncDesc || tr("webdav.desc")}</div>
@@ -375,33 +375,43 @@ export default function WebDavSyncSettings({ onConfigChange }: { onConfigChange?
         type="button"
         disabled={disabled}
         onClick={() => void doUpload()}
-        aria-label={tr("webdav.uploadNow")}
+        aria-label={tr("webdav.syncNow")}
         className="ios-settings-row text-left pressable disabled:opacity-60"
       >
         <span className="ios-setting-icon" aria-hidden="true"><IUpload size={16} /></span>
         <div className="flex-1 min-w-0">
-          <div className="text-[14px] text-on">{busy === "upload" ? tr("webdav.uploading") : tr("webdav.uploadNow")}</div>
+          <div className="text-[14px] text-on">{busy === "upload" ? tr("webdav.uploading") : tr("webdav.syncNow")}</div>
+          <div className="text-[12px] text-mut break-words">{tr("webdav.syncNowDesc")}</div>
         </div>
       </Button>
       <Button
         type="button"
         disabled={disabled}
         onClick={() => void doRestore()}
-        aria-label={tr("webdav.restoreNow")}
+        aria-label={tr("webdav.restoreCloud")}
         className="ios-settings-row text-left pressable disabled:opacity-60"
       >
-        <span className="ios-setting-icon" aria-hidden="true"><IRestore size={16} /></span>
+        <span className="ios-setting-icon" aria-hidden="true"><ICloudDownload size={16} /></span>
         <div className="flex-1 min-w-0">
-          <div className="text-[14px] text-on">{busy === "restore" ? tr("webdav.restoring") : tr("webdav.restoreNow")}</div>
+          <div className="text-[14px] text-on">{busy === "restore" ? tr("webdav.restoring") : tr("webdav.restoreCloud")}</div>
+          <div className="text-[12px] text-mut break-words">{tr("webdav.restoreCloudDesc")}</div>
         </div>
       </Button>
 
-      <div className="ios-settings-row items-center justify-between gap-3">
-        <span className="min-w-0 text-[14px] text-on">{tr("webdav.autoSyncTitle")}</span>
+      <div className="ios-settings-row">
+        <span className="ios-setting-icon" aria-hidden="true"><IClock size={16} /></span>
+        <div className="flex-1 min-w-0">
+          <div className="text-[14px] text-on">{tr("webdav.autoSyncTitle")}</div>
+          <div className="text-[12px] text-mut break-words">{tr("webdav.autoSyncDesc")}</div>
+        </div>
         <Toggle on={autoSync} disabled={disabled} label={tr("webdav.autoSyncTitle")} onChange={toggleAutoSync} />
       </div>
-      <div className="ios-settings-row items-center justify-between gap-3">
-        <span className="min-w-0 text-[14px] text-on">{tr("webdav.syncHistory")}</span>
+      <div className="ios-settings-row">
+        <span className="ios-setting-icon" aria-hidden="true"><IHistory size={16} /></span>
+        <div className="flex-1 min-w-0">
+          <div className="text-[14px] text-on">{tr("webdav.syncHistory")}</div>
+          <div className="text-[12px] text-mut break-words">{tr("webdav.syncHistoryDesc")}</div>
+        </div>
         <Toggle on={syncHistory} disabled={disabled} label={tr("webdav.syncHistory")} onChange={toggleSyncHistory} />
       </div>
       {autoSyncOn && baseUrl.trim() ? (

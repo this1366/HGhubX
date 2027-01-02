@@ -176,3 +176,24 @@ export const IUpload = S(
     <path d="m8.5 15 3.5-3.5 3.5 3.5" />
   </>,
 );
+
+// 云下载（cloud download）: 云朵轮廓 + 向下箭头，用于「云端恢复」语义（与 IUpload 镜像）。
+export const ICloudDownload = S(
+  <>
+    <path d="M7 18a4.5 4.5 0 0 1-.35-8.98 6 6 0 0 1 11.6-1.02A4.25 4.25 0 0 1 18.5 17" />
+    <path d="M12 11.5v7" />
+    <path d="m8.5 15.2 3.5 3.5 3.5-3.5" />
+  </>,
+);
+
+// 调音台（sliders）: 两条滑轨 + 空心滑块，用于「编辑配置」语义。
+export const ISliders = S(
+  <>
+    <path d="M4 7.5h7" />
+    <circle cx="13.5" cy="7.5" r="2.4" />
+    <path d="M15.9 7.5h4.1" />
+    <path d="M4 16.5h4.1" />
+    <circle cx="10.5" cy="16.5" r="2.4" />
+    <path d="M12.9 16.5h7.1" />
+  </>,
+);
