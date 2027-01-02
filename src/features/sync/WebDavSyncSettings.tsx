@@ -1,10 +1,11 @@
-// WebDAV 同步设置面板：操作按钮复用「全选」同款紧凑胶囊（Button variant="secondary" + min-h-[26px] text-[11px] px-2）。
+// WebDAV 设置面板：作为「数据与诊断」下与「存储与诊断」平级的子栏目，行样式与公共设置行对齐；
+// 操作按钮复用「全选」同款紧凑胶囊（Button variant="secondary" + min-h-[26px] text-[11px] px-2）。
 import { useEffect, useState } from "react";
 import { showToast, useAccount, useSourceState } from "../../shared/model/store";
 import { tr } from "../../shared/i18n";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { Toggle } from "../../shared/ui/ui";
-import { IGlobe, IEye, IEyeOff, IChevR } from "../../shared/ui/icons";
+import { IEye, IEyeOff } from "../../shared/ui/icons";
 import {
   buildConfig,
   readPublicConfig,
@@ -20,7 +21,7 @@ import { ensureAutoSyncStarted, type AutoSyncState } from "./webdavAutoSync";
 // 与源广场「全选 / 选 10 个」完全一致的紧凑胶囊样式。
 const PILL_BUTTON = "min-h-[26px] text-[11px] px-2";
 
-export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { defaultExpanded?: boolean; forceOpen?: boolean } = {}) {
+export default function WebDavSyncSettings() {
   const notify = (msg: string, ok: boolean) => showToast(msg, ok ? "ok" : "info", "webdav");
   const { mergePeerLibraries, mergePeerLibrary } = useAccount();
   const { sourceState, refreshSourceState } = useSourceState();
@@ -40,20 +41,6 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
   const [lastResult, setLastResult] = useState(cfg0.lastResult);
   const [autoSyncState, setAutoSyncState] = useState<AutoSyncState>("on");
   const autoSyncOn = autoSync;
-  const EXPAND_KEY = "hghubx_webdav_expanded_v1";
-  const [expanded, setExpanded] = useState(() => {
-    if (forceOpen) return true;
-    if (typeof defaultExpanded === "boolean") return defaultExpanded;
-    try { return localStorage.getItem(EXPAND_KEY) === "1"; } catch { return false; }
-  });
-  useEffect(() => {
-    if (forceOpen) setExpanded(true);
-  }, [forceOpen]);
-  const toggleExpanded = () => setExpanded((v) => {
-    const n = !v;
-    try { localStorage.setItem(EXPAND_KEY, n ? "1" : "0"); } catch { /* ignore */ }
-    return n;
-  });
 
   const secureOk = secureAvailable();
   const disabled = busy !== "" || !secureOk;
@@ -241,148 +228,117 @@ export default function WebDavSyncSettings({ defaultExpanded, forceOpen }: { def
     : tr("webdav.autoSyncOn");
 
   return (
-    <div>
-      <div
-        className="ios-settings-row items-center"
-        role="button"
-        tabIndex={0}
-        aria-expanded={expanded}
-        onClick={toggleExpanded}
-        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleExpanded(); } }}
-        style={{ cursor: "pointer" }}
-      >
-        <span className="ios-setting-icon" aria-hidden="true"><IGlobe size={16} /></span>
-        <div className="flex-1 min-w-0">
-          <div className="text-[14px] text-on">{tr("webdav.title")}</div>
-          <div className="text-[12px] text-mut truncate">
-            {baseUrl.trim() ? `${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)}` : tr("webdav.desc")}
-          </div>
-        </div>
-        <span
-          aria-hidden="true"
-          className="text-mut"
-          style={{ display: "inline-flex", flexShrink: 0, transition: "transform 240ms ease", transform: expanded ? "rotate(90deg)" : "rotate(0deg)" }}
-        >
-          <IChevR size={18} />
-        </span>
+    <>
+      {!secureOk && (
+        <div className="ios-settings-row text-[12px] text-mut">{tr("webdav.secureUnavailable")}</div>
+      )}
+
+      <div className="ios-settings-row flex-col items-stretch gap-1 py-3">
+        <label className="text-[12px] text-mut" htmlFor="webdav-base-url">{tr("webdav.serverUrl")}</label>
+        <Input
+          id="webdav-base-url"
+          aria-label={tr("webdav.serverUrl")}
+          type="text"
+          inputMode="url"
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={baseUrl}
+          disabled={disabled}
+          onChange={(e) => setBaseUrl(e.target.value)}
+        />
       </div>
 
-      {expanded && (
-        <div className="px-4 pb-4 flex flex-col gap-3">
-          {!secureOk && (
-            <div className="text-[12px] text-mut">{tr("webdav.secureUnavailable")}</div>
-          )}
-
-          <div className="flex flex-col gap-1">
-            <label className="text-[12px] text-mut" htmlFor="webdav-base-url">{tr("webdav.serverUrl")}</label>
-            <Input
-              id="webdav-base-url"
-              aria-label={tr("webdav.serverUrl")}
-              type="text"
-              inputMode="url"
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={baseUrl}
-              disabled={disabled}
-              onChange={(e) => setBaseUrl(e.target.value)}
-            />
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <label className="text-[12px] text-mut" htmlFor="webdav-username">{tr("webdav.username")}</label>
-            <div className="relative w-full">
-              <Input
-                id="webdav-username"
-                aria-label={tr("webdav.username")}
-                type={showAcc ? "text" : "password"}
-                autoComplete="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                value={username}
-                disabled={disabled}
-                style={{ paddingRight: 48 }}
-                onChange={(e) => setUsername(e.target.value)}
-              />
-              <button
-                type="button"
-                aria-label={tr("webdav.showAccount")}
-                onClick={() => setShowAcc((v) => !v)}
-                disabled={disabled}
-                className="text-mut flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 p-0 border-0 bg-transparent"
-              >
-                {showAcc ? <IEyeOff size={18} /> : <IEye size={18} />}
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <label className="text-[12px] text-mut" htmlFor="webdav-password">{tr("webdav.password")}</label>
-            <div className="relative w-full">
-              <Input
-                id="webdav-password"
-                aria-label={tr("webdav.password")}
-                type={showPw ? "text" : "password"}
-                autoComplete="new-password"
-                value={password}
-                disabled={disabled}
-                style={{ paddingRight: 48 }}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-              <button
-                type="button"
-                aria-label={tr("webdav.showPassword")}
-                onClick={() => setShowPw((v) => !v)}
-                disabled={disabled}
-                className="text-mut flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 p-0 border-0 bg-transparent"
-              >
-                {showPw ? <IEyeOff size={18} /> : <IEye size={18} />}
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-3">
-              <span className="min-w-0 text-[13px] text-on">{tr("webdav.autoSyncTitle")}</span>
-              <Toggle on={autoSync} disabled={disabled} label={tr("webdav.autoSyncTitle")} onChange={toggleAutoSync} />
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="min-w-0 text-[13px] text-on">{tr("webdav.syncHistory")}</span>
-              <Toggle on={syncHistory} disabled={disabled} label={tr("webdav.syncHistory")} onChange={toggleSyncHistory} />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" variant="secondary" disabled={disabled} onClick={() => void test()} className={PILL_BUTTON}>
-              {busy === "test" ? tr("webdav.testing") : tr("webdav.testConnection")}
-            </Button>
-            <Button type="button" variant="secondary" disabled={disabled} onClick={save} className={PILL_BUTTON}>
-              {busy === "save" ? tr("common.saving") : tr("webdav.save")}
-            </Button>
-            <Button type="button" variant="secondary" disabled={disabled} onClick={() => void doUpload()} className={PILL_BUTTON}>
-              {busy === "upload" ? tr("webdav.uploading") : tr("webdav.uploadNow")}
-            </Button>
-            <Button type="button" variant="secondary" disabled={disabled} onClick={() => void doRestore()} className={PILL_BUTTON}>
-              {busy === "restore" ? tr("webdav.restoring") : tr("webdav.restoreNow")}
-            </Button>
-          </div>
-
-          {statusText ? (
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[12px] text-mut">
-              {baseUrl.trim() && lastSyncAt > 0 && (
-                <span className="whitespace-nowrap">{`${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)}`}</span>
-              )}
-              <span className="min-w-0 break-words">{statusText}</span>
-            </div>
-          ) : null}
-          {autoSyncOn && baseUrl.trim() ? (
-            <div className="flex items-center gap-2 text-[12px] text-mut" role="status" aria-live="polite">
-              <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 999, background: autoSyncDot, display: "inline-block", flexShrink: 0 }} />
-              {`${tr("webdav.autoSyncTitle")}: ${autoSyncLabel}`}
-            </div>
-          ) : null}
+      <div className="ios-settings-row flex-col items-stretch gap-1 py-3">
+        <label className="text-[12px] text-mut" htmlFor="webdav-username">{tr("webdav.username")}</label>
+        <div className="relative w-full">
+          <Input
+            id="webdav-username"
+            aria-label={tr("webdav.username")}
+            type={showAcc ? "text" : "password"}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={username}
+            disabled={disabled}
+            style={{ paddingRight: 48 }}
+            onChange={(e) => setUsername(e.target.value)}
+          />
+          <button
+            type="button"
+            aria-label={tr("webdav.showAccount")}
+            onClick={() => setShowAcc((v) => !v)}
+            disabled={disabled}
+            className="text-mut flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 p-0 border-0 bg-transparent"
+          >
+            {showAcc ? <IEyeOff size={18} /> : <IEye size={18} />}
+          </button>
         </div>
-      )}
-    </div>
+      </div>
+
+      <div className="ios-settings-row flex-col items-stretch gap-1 py-3">
+        <label className="text-[12px] text-mut" htmlFor="webdav-password">{tr("webdav.password")}</label>
+        <div className="relative w-full">
+          <Input
+            id="webdav-password"
+            aria-label={tr("webdav.password")}
+            type={showPw ? "text" : "password"}
+            autoComplete="new-password"
+            value={password}
+            disabled={disabled}
+            style={{ paddingRight: 48 }}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <button
+            type="button"
+            aria-label={tr("webdav.showPassword")}
+            onClick={() => setShowPw((v) => !v)}
+            disabled={disabled}
+            className="text-mut flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 p-0 border-0 bg-transparent"
+          >
+            {showPw ? <IEyeOff size={18} /> : <IEye size={18} />}
+          </button>
+        </div>
+      </div>
+
+      <div className="ios-settings-row items-center justify-between gap-3">
+        <span className="min-w-0 text-[14px] text-on">{tr("webdav.autoSyncTitle")}</span>
+        <Toggle on={autoSync} disabled={disabled} label={tr("webdav.autoSyncTitle")} onChange={toggleAutoSync} />
+      </div>
+      <div className="ios-settings-row items-center justify-between gap-3">
+        <span className="min-w-0 text-[14px] text-on">{tr("webdav.syncHistory")}</span>
+        <Toggle on={syncHistory} disabled={disabled} label={tr("webdav.syncHistory")} onChange={toggleSyncHistory} />
+      </div>
+
+      <div className="ios-settings-row flex-wrap items-center gap-2 py-3">
+        <Button type="button" variant="secondary" disabled={disabled} onClick={() => void test()} className={PILL_BUTTON}>
+          {busy === "test" ? tr("webdav.testing") : tr("webdav.testConnection")}
+        </Button>
+        <Button type="button" variant="secondary" disabled={disabled} onClick={save} className={PILL_BUTTON}>
+          {busy === "save" ? tr("common.saving") : tr("webdav.save")}
+        </Button>
+        <Button type="button" variant="secondary" disabled={disabled} onClick={() => void doUpload()} className={PILL_BUTTON}>
+          {busy === "upload" ? tr("webdav.uploading") : tr("webdav.uploadNow")}
+        </Button>
+        <Button type="button" variant="secondary" disabled={disabled} onClick={() => void doRestore()} className={PILL_BUTTON}>
+          {busy === "restore" ? tr("webdav.restoring") : tr("webdav.restoreNow")}
+        </Button>
+      </div>
+
+      {statusText ? (
+        <div className="ios-settings-row flex-wrap items-baseline gap-x-3 gap-y-1 text-[12px] text-mut">
+          {baseUrl.trim() && lastSyncAt > 0 && (
+            <span className="whitespace-nowrap">{`${tr("webdav.lastSync")}: ${fmtTime(lastSyncAt)}`}</span>
+          )}
+          <span className="min-w-0 break-words">{statusText}</span>
+        </div>
+      ) : null}
+      {autoSyncOn && baseUrl.trim() ? (
+        <div className="ios-settings-row items-center gap-2 text-[12px] text-mut" role="status" aria-live="polite">
+          <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 999, background: autoSyncDot, display: "inline-block", flexShrink: 0 }} />
+          {`${tr("webdav.autoSyncTitle")}: ${autoSyncLabel}`}
+        </div>
+      ) : null}
+    </>
   );
 }

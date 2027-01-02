@@ -44,7 +44,8 @@ import { formatLocaleCompactName, getLocaleMeta, N_, tr, trDynamic, useLocale } 
 import LanguageSettings from "./LanguageSettings";
 import { SourceSelect } from "../../shared/ui/SourceSelect";
 import { useDelayedUnmount } from "../../shared/ui/hooks/useDelayedUnmount";
-import { matchSettingGroups, matchesWebdavSearch, SETTING_CLUSTERS, SETTING_GROUP_TITLES, type SettingGroup } from "./settingsSearch";
+import { matchSettingGroups, SETTING_CLUSTERS, SETTING_GROUP_TITLES, type SettingGroup } from "./settingsSearch";
+import { readPublicConfig } from "../sync/webdavApi";
 
 const LinePicker = lazy(() => import("./LinePicker"));
 const ProxySettings = lazy(() => import("./ProxySettings"));
@@ -460,6 +461,20 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     ? `${playbackLog.enabled ? tr("settings.detailedLogsOn") : tr("settings.basicLogsOnly")} · ${formatLogSize(playbackLog.usedBytes)}`
     : (playbackLog.enabled ? tr("settings.detailedLogsOn") : tr("settings.basicLogsOnly"));
   const storageSummary = playbackLog.enabled ? `${dataSummary} · ${tr("settings.detailedLogsOn")}` : dataSummary;
+  const [webdavRefreshTick, setWebdavRefreshTick] = useState(0);
+  useEffect(() => {
+    const on = () => setWebdavRefreshTick((v) => v + 1);
+    window.addEventListener("hg:webdav-synced", on);
+    window.addEventListener("hg:webdav-restored", on);
+    return () => {
+      window.removeEventListener("hg:webdav-synced", on);
+      window.removeEventListener("hg:webdav-restored", on);
+    };
+  }, []);
+  const webdavLastSyncAt = useMemo(() => readPublicConfig().lastSyncAt, [webdavRefreshTick]);
+  const webdavSummary = webdavLastSyncAt > 0
+    ? `${tr("webdav.lastSync")}: ${new Date(webdavLastSyncAt).toLocaleString()}`
+    : tr("webdav.desc");
   const aboutSummary = appUpdate?.has_update ? tr("common.newVersionV", appUpdate.latest) : `v${APP_VERSION}`;
   const handleToggleAutoLine = useCallback((on: boolean) => {
     void setAutoLine(on).catch(() => toast(tr("settings.failedToPauseAutoLineSelection"), "info"));
@@ -470,7 +485,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
   const visibleGroups = useMemo(
     () => matchSettingGroups(
       normalizedSearch,
-      { isMobile, hasLines: capabilities.lines, hasPictureEnhance, hasAmbientGlow, hasBalanceVolume, hasAutoPip },
+      { isMobile, isAndroid: platform === "android", hasLines: capabilities.lines, hasPictureEnhance, hasAmbientGlow, hasBalanceVolume, hasAutoPip },
       {
         general: generalSummary,
         playback: playbackSummary,
@@ -479,12 +494,13 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
         lan: lanSummary,
         network: networkSummary,
         storage: `${storageSummary} ${diagSummary}`,
+        webdav: webdavSummary,
         about: aboutSummary,
       },
     ),
     [
-      normalizedSearch, locale, capabilities.lines, hasPictureEnhance, hasAmbientGlow, hasBalanceVolume, hasAutoPip,
-      generalSummary, playbackSummary, contentSummary, sourceSummary, lanSummary, networkSummary, storageSummary, diagSummary, aboutSummary,
+      normalizedSearch, locale, platform, capabilities.lines, hasPictureEnhance, hasAmbientGlow, hasBalanceVolume, hasAutoPip,
+      generalSummary, playbackSummary, contentSummary, sourceSummary, lanSummary, networkSummary, storageSummary, webdavSummary, diagSummary, aboutSummary,
     ],
   );
   const visibleGroupSet = useMemo(() => new Set(visibleGroups), [visibleGroups]);
@@ -546,6 +562,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     lan: <LanInterconnectIcon size={16} />,
     network: <ILink size={16} />,
     storage: <IBroom size={16} />,
+    webdav: <IGlobe size={16} />,
     about: <IInfo size={16} />,
   };
 
@@ -648,7 +665,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
         active={masterDetail ? activeGroup === group : isOpen}
         clustered={clustered}
         directAction={directAction}
-        eagerMount={!isMobile && group === "storage"}
+        eagerMount={!isMobile && (group === "storage" || group === "webdav")}
         onToggle={() => {
           if (directAction) {
             if (group === "lan") {
@@ -995,9 +1012,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
           </>, clustered);
       case "storage":
         return section("storage", storageSummary, () => <>
-            <Suspense fallback={null}>
-              <WebDavSyncSettings forceOpen={matchesWebdavSearch(normalizedSearch)} />
-            </Suspense>
             <div className="ios-settings-subhead">
               <span className="ios-setting-icon" aria-hidden="true"><IBroom size={16} /></span>
               <span>{tr("settings.subhead.storageCache")}</span>
@@ -1204,6 +1218,12 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
               {playbackLog.path}
             </SettingsDisclosure>}
           </>, clustered);
+      case "webdav":
+        return section("webdav", webdavSummary, () => (
+          <Suspense fallback={null}>
+            <WebDavSyncSettings />
+          </Suspense>
+        ), clustered);
       case "about":
         return section("about", aboutSummary, () => <>
             <AppUpdateSettings available={appUpdate} />

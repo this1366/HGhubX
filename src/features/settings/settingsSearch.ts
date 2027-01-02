@@ -9,6 +9,7 @@ export const SETTING_GROUP_TITLES = {
   lan: N_("lan.title"),
   network: N_("settings.group.network"),
   storage: N_("settings.group.storage"),
+  webdav: N_("webdav.title"),
   about: N_("settings.group.about"),
 } as const;
 
@@ -22,6 +23,7 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
   "lan",
   "network",
   "storage",
+  "webdav",
   "about",
 ];
 
@@ -36,12 +38,13 @@ export type SettingCluster = {
 export const SETTING_CLUSTERS: readonly SettingCluster[] = [
   { id: "basics", label: N_("settings.cluster.basics"), groups: ["general", "playback", "content"] },
   { id: "sourcesNetwork", label: N_("settings.cluster.sourcesNetwork"), groups: ["sources", "lan", "network"] },
-  { id: "dataDiagnostics", label: N_("settings.cluster.dataDiagnostics"), groups: ["storage"] },
+  { id: "dataDiagnostics", label: N_("settings.cluster.dataDiagnostics"), groups: ["storage", "webdav"] },
   { id: "app", label: N_("settings.cluster.app"), groups: ["about"] },
 ];
 
 export type SettingsSearchEnv = {
   isMobile: boolean;
+  isAndroid: boolean;
   hasLines: boolean;
   hasPictureEnhance: boolean;
   hasAmbientGlow: boolean;
@@ -157,9 +160,17 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
       N_("settings.logLimit"),
       N_("settings.clearLogs"),
       N_("settings.logStorageLocation"),
-      N_("webdav.title"),
     ],
-    raw: ["DNS", "HTTP", "Cookie", "Cookies", "WebDAV"],
+    raw: ["DNS", "HTTP", "Cookie", "Cookies"],
+  },
+  webdav: {
+    localized: [
+      N_("webdav.title"), N_("webdav.desc"), N_("webdav.serverUrl"), N_("webdav.remoteDir"),
+      N_("webdav.username"), N_("webdav.password"), N_("webdav.syncHistory"),
+      N_("webdav.save"), N_("webdav.testConnection"), N_("webdav.uploadNow"), N_("webdav.restoreNow"),
+      N_("webdav.lastSync"),
+    ],
+    raw: ["WebDAV", "DAV", "backup", "restore", "sync", "备份", "恢复", "同步", "观看历史", "远端目录", "服务器地址", "合并"],
   },
   about: {
     localized: [
@@ -172,8 +183,8 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
   },
 };
 
-export function availableSettingGroups(_env: Pick<SettingsSearchEnv, "isMobile">): SettingGroup[] {
-  return [...SETTING_GROUPS];
+export function availableSettingGroups(env: Pick<SettingsSearchEnv, "isMobile" | "isAndroid">): SettingGroup[] {
+  return SETTING_GROUPS.filter((group) => group !== "webdav" || env.isAndroid);
 }
 
 function groupHaystack(group: SettingGroup, env: SettingsSearchEnv, summary?: string): string {
@@ -240,19 +251,3 @@ export function matchSettingGroups(
   });
 }
 
-/** 查询命中 WebDAV 子项时自动展开设置面板。 */
-export function matchesWebdavSearch(query: string): boolean {
-  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (!tokens.length) return false;
-  const labels = [
-    N_("webdav.title"), N_("webdav.desc"), N_("webdav.serverUrl"), N_("webdav.remoteDir"),
-    N_("webdav.username"), N_("webdav.password"), N_("webdav.syncHistory"),
-    N_("webdav.save"), N_("webdav.testConnection"), N_("webdav.uploadNow"), N_("webdav.restoreNow"),
-    N_("webdav.lastSync"),
-  ].map((k) => tr(k))
-    .concat([
-      "webdav", "dav", "backup", "restore", "sync",
-      "备份", "恢复", "同步", "观看历史", "远端目录", "服务器地址", "合并",
-    ]);
-  return tokens.some((token) => labels.some((label) => label.toLowerCase().includes(token)));
-}
