@@ -1,21 +1,18 @@
-// “离线播放”面板：分段筛选（带计数）+ 按剧分组（同一视频源同一剧集合并为文件夹式卡片）
-// + 长按剧卡进入批量管理（全选/取消/移除，与观看历史一致）+ 点剧卡直接播放。
-import { useMemo, useRef, useState } from "react";
+// “离线播放”面板：按「视频源 + 剧集 id」分组展示，点击卡片打开选集式弹窗，
+// 长按剧卡进入批量管理（全选/取消/移除，与观看历史一致）。本页不提供播放功能。
+import { useEffect, useMemo, useRef, useState } from "react";
 import { LOCAL } from "../../shared/api/api";
 import { tr } from "../../shared/i18n";
 import { useToast } from "../../shared/model/store";
-import { Button, SegmentedControl } from "../../shared/ui/ios/controls";
-import { ICheck } from "../../shared/ui/icons";
-import { ConfirmDialog } from "../../shared/ui/ui";
+import { Button } from "../../shared/ui/ios/controls";
+import { ICheck, IClose } from "../../shared/ui/icons";
+import { ConfirmDialog, Sheet } from "../../shared/ui/ui";
 import { deleteOffline } from "./api";
-import { useOfflineDownloads } from "./useOfflineDownloads";
-import { OfflinePlayer } from "./OfflinePlayer";
-import type { OfflineJob } from "./api";
+import type { OfflineJob, OfflineStats } from "./api";
 
 const mb = (b: number) => (b / 1048576).toFixed(1);
 const img = (u: string) => (u ? `${LOCAL}/img?u=${encodeURIComponent(u)}` : "");
 
-type OfflineFilter = "all" | "downloading" | "done";
 type OfflineGroup = { key: string; title: string; cover: string; jobs: OfflineJob[] };
 
 const groupKeyOf = (j: OfflineJob) => `${j.source_id}\u0000${j.vid}`;
@@ -25,31 +22,23 @@ const isActive = (j: OfflineJob) => j.status === "downloading" || j.status === "
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP = 10;
 
-export function OfflinePanel() {
-  const { jobs, stats, refresh, cancel } = useOfflineDownloads();
+export function OfflinePanel({ jobs, stats, refresh, cancel, filter }: {
+  jobs: OfflineJob[];
+  stats: OfflineStats;
+  refresh: () => Promise<void>;
+  cancel: (id: string) => Promise<void>;
+  filter: "all" | "downloading";
+}) {
   const toast = useToast();
-  const [filter, setFilter] = useState<OfflineFilter>("all");
-  const [playing, setPlaying] = useState<OfflineJob | null>(null);
+  const [openGroupKey, setOpenGroupKey] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [removeOpen, setRemoveOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
   const press = useRef<{ timer?: number; x: number; y: number } | null>(null);
   const suppressClick = useRef(false);
 
-  const counts = useMemo(
-    () => ({
-      all: jobs.length,
-      downloading: jobs.filter(isActive).length,
-      done: jobs.filter((j) => j.status === "done").length,
-    }),
-    [jobs],
-  );
-
   const shown = useMemo(
-    () =>
-      jobs.filter((j) =>
-        filter === "all" ? true : filter === "downloading" ? isActive(j) : j.status === "done",
-      ),
+    () => (filter === "downloading" ? jobs.filter(isActive) : jobs),
     [jobs, filter],
   );
 
@@ -68,6 +57,16 @@ export function OfflinePanel() {
     return [...map.values()].sort((a, b) => a.title.localeCompare(b.title));
   }, [shown]);
 
+  const openGroup = useMemo(
+    () => groups.find((g) => g.key === openGroupKey) ?? null,
+    [groups, openGroupKey],
+  );
+
+  useEffect(() => {
+    setSelectedIds([]);
+    setOpenGroupKey(null);
+  }, [filter]);
+
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const visibleIds = useMemo(() => shown.map((j) => j.id), [shown]);
   const selectionMode = selectedIds.length > 0;
@@ -77,10 +76,7 @@ export function OfflinePanel() {
   const toggleGroup = (g: OfflineGroup) => {
     const ids = g.jobs.map((j) => j.id);
     const wholeSelected = ids.every((id) => selectedSet.has(id));
-    setSelectedIds((cur) => {
-      const next = wholeSelected ? cur.filter((id) => !ids.includes(id)) : [...new Set([...cur, ...ids])];
-      return next;
-    });
+    setSelectedIds((cur) => wholeSelected ? cur.filter((id) => !ids.includes(id)) : [...new Set([...cur, ...ids])]);
   };
   const selectAll = () => setSelectedIds([...visibleIds]);
 
@@ -132,34 +128,17 @@ export function OfflinePanel() {
     if (suppressClick.current) window.setTimeout(() => { suppressClick.current = false; }, 450);
   };
 
-  const playGroup = (g: OfflineGroup) => {
-    const first = g.jobs.find((j) => j.status === "done" && j.local_file);
-    if (first) setPlaying(first);
-  };
   const onCardClick = (g: OfflineGroup) => {
     if (suppressClick.current) {
       suppressClick.current = false;
       return;
     }
     if (selectionMode) toggleGroup(g);
-    else playGroup(g);
+    else setOpenGroupKey(g.key);
   };
 
   return (
     <>
-      <div className="mt-2.5 shrink-0 flex justify-center" role="group" aria-label={tr("offline.filter")}>
-        <SegmentedControl aria-label={tr("offline.filter")} activeIndex={filter === "all" ? 0 : filter === "downloading" ? 1 : 2}>
-          <Button aria-pressed={filter === "all"} onClick={() => { setFilter("all"); exitSelection(); }}>
-            {tr("offline.all")} {counts.all}
-          </Button>
-          <Button aria-pressed={filter === "downloading"} onClick={() => { setFilter("downloading"); exitSelection(); }}>
-            {tr("offline.downloading")} {counts.downloading}
-          </Button>
-          <Button aria-pressed={filter === "done"} onClick={() => { setFilter("done"); exitSelection(); }}>
-            {tr("offline.done")} {counts.done}
-          </Button>
-        </SegmentedControl>
-      </div>
       <div className="mt-1.5 shrink-0 flex justify-end">
         <span className="text-[12px] text-mut tabular-nums">{tr("offline.used", stats.usedMb)}</span>
       </div>
@@ -266,25 +245,40 @@ export function OfflinePanel() {
                     ))}
                   </div>
                 )}
-
-                {!selectionMode && doneJobs.length > 1 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {doneJobs.map((j) => (
-                      <Button key={j.id} disabled={!j.local_file} aria-label={`${tr("offline.play")} ${tr("offline.episodeLabel", j.ep)}`}
-                        onClick={() => j.local_file && setPlaying(j)}
-                        className="ios-filter-pill min-h-9 px-2.5 text-[12px] tabular-nums">
-                        {tr("offline.episodeLabel", j.ep)}
-                      </Button>
-                    ))}
-                  </div>
-                )}
               </div>
             );
           })}
         </div>
       )}
 
-      <OfflinePlayer job={playing} onClose={() => setPlaying(null)} />
+      <Sheet open={!!openGroup} onClose={() => setOpenGroupKey(null)} label={openGroup?.title ?? tr("common.episodes")}>
+        <div className="video-details-sheet">
+          <div className="shrink-0 flex items-center gap-2 px-4 pt-2.5 pb-2">
+            <span className="flex-1 min-w-0 truncate text-[15px] font-bold text-on">{openGroup?.title}</span>
+            <Button onClick={() => setOpenGroupKey(null)} aria-label={tr("common.close")} className="ios-icon-button">
+              <IClose size={15} />
+            </Button>
+          </div>
+          <div className="shrink-0 flex items-center gap-2 px-4 pb-2">
+            <span className="text-[14px] font-bold text-on">{tr("common.episodes")}</span>
+            <span className="text-[12px] text-mut">{tr("feed.epsTotalWithValue", openGroup?.jobs.length ?? 0)}</span>
+          </div>
+          <div className="flex-1 min-h-0 scroll-y px-4 pb-4">
+            <div className="grid grid-cols-4 gap-2">
+              {openGroup?.jobs.map((j) => (
+                <span key={j.id}
+                  className={`episode-tile ios-button is-compact${isActive(j) || j.status !== "done" ? " is-watched" : ""}`}
+                  style={isActive(j) ? { borderColor: "var(--p-primary)", color: "var(--p-primary)" }
+                    : j.status === "failed" ? { borderColor: "var(--p-danger)", color: "var(--p-danger)" }
+                    : undefined}
+                  title={tr("offline.episodeLabel", j.ep)}>
+                  {j.ep}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      </Sheet>
 
       <ConfirmDialog
         open={removeOpen}

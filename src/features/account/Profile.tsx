@@ -49,6 +49,7 @@ import { PULL_REFRESHING_HEIGHT, usePullToRefresh } from "./usePullToRefresh";
 import { formatI18nList, tr } from "../../shared/i18n";
 import { notifySourceChanged } from "../../shared/lib/sourceEvents";
 import { OfflinePanel } from "../offline/OfflinePanel";
+import { useOfflineDownloads } from "../offline/useOfflineDownloads";
 import { triggerHaptic } from "../../shared/lib/haptics";
 import { getFullscreenElement } from "../../shared/lib/fullscreen";
 import { useTabSwipe } from "../../shared/ui/hooks/useTabSwipe";
@@ -338,6 +339,19 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
   const [clearingHistory, setClearingHistory] = useState(false);
   const [clearHistoryError, setClearHistoryError] = useState("");
   const clearHistoryPending = useRef(false);
+  const offline = useOfflineDownloads();
+  const [offlineFilter, setOfflineFilter] = useState<"all" | "downloading">("all");
+  const activeOfflineCount = offline.jobs.filter((j) => j.status === "downloading" || j.status === "queued").length;
+  const offlineTabLabel = activeOfflineCount > 0
+    ? `${tr("offline.downloading")} ${activeOfflineCount}`
+    : `${tr("account.offlinePlay")} ${offline.jobs.length}`;
+  useEffect(() => {
+    if (activeOfflineCount === 0 && offlineFilter === "downloading") setOfflineFilter("all");
+  }, [activeOfflineCount, offlineFilter]);
+  const onOfflineTabClick = () => {
+    if (tab === "offline") setOfflineFilter((v) => (v === "downloading" ? "all" : "downloading"));
+    else setOfflineFilter(activeOfflineCount > 0 ? "downloading" : "all");
+  };
   const tabIndex = tab === "fav" ? 0 : tab === "history" ? 1 : 2;
   const tabSwipe = useTabSwipe<HTMLDivElement>({
     rootRef: scrollRef,
@@ -2092,8 +2106,15 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       aria-label={tr("account.myLibrary")}
       activeIndex={tabIndex}
     >
-      {([["fav", tr("account.favorites")], ["history", tr("account.watchHistory")], ["offline", tr("account.offlinePlay")]] as const).map(([k, l]) => (
-        <Button aria-pressed={tab === k} key={k} onClick={() => { setTab(k); setManaging(false); setSelectedIds([]); setSelectedFavKeys([]); setLocalQuery(""); }}>{l}</Button>
+      {(["fav", "history", "offline"] as const).map((k) => (
+        <Button aria-pressed={tab === k} key={k} onClick={() => {
+          if (k === "offline") onOfflineTabClick();
+          setTab(k);
+          setManaging(false);
+          setSelectedIds([]);
+          setSelectedFavKeys([]);
+          setLocalQuery("");
+        }}>{k === "offline" ? offlineTabLabel : k === "fav" ? tr("account.favorites") : tr("account.watchHistory")}</Button>
       ))}
     </SegmentedControl>
   );
@@ -2590,7 +2611,13 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
 
         <div data-favorite-refresh-region className="mt-3 flex-1" aria-busy={loading || otherFilterHydrating || syncingFavorites}>
           {tab === "offline" ? (
-            <OfflinePanel />
+            <OfflinePanel
+              jobs={offline.jobs}
+              stats={offline.stats}
+              refresh={offline.refresh}
+              cancel={offline.cancel}
+              filter={offlineFilter}
+            />
           ) : favoriteSyncFailed ? (
             <Empty icon={<IStar size={24} />} title={tr("account.favoriteStatusUnknown")}
               sub={accountSync.authError ? tr("account.sessionExpiredSignInAgainTo") : tr("account.accountSyncIncompleteUnableToConfirm")}
