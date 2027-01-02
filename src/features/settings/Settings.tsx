@@ -45,7 +45,6 @@ import LanguageSettings from "./LanguageSettings";
 import { SourceSelect } from "../../shared/ui/SourceSelect";
 import { useDelayedUnmount } from "../../shared/ui/hooks/useDelayedUnmount";
 import { matchSettingGroups, SETTING_CLUSTERS, SETTING_GROUP_TITLES, type SettingGroup } from "./settingsSearch";
-import { readPublicConfig } from "../sync/webdavApi";
 
 const LinePicker = lazy(() => import("./LinePicker"));
 const ProxySettings = lazy(() => import("./ProxySettings"));
@@ -461,20 +460,6 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
     ? `${playbackLog.enabled ? tr("settings.detailedLogsOn") : tr("settings.basicLogsOnly")} · ${formatLogSize(playbackLog.usedBytes)}`
     : (playbackLog.enabled ? tr("settings.detailedLogsOn") : tr("settings.basicLogsOnly"));
   const storageSummary = playbackLog.enabled ? `${dataSummary} · ${tr("settings.detailedLogsOn")}` : dataSummary;
-  const [webdavRefreshTick, setWebdavRefreshTick] = useState(0);
-  useEffect(() => {
-    const on = () => setWebdavRefreshTick((v) => v + 1);
-    window.addEventListener("hg:webdav-synced", on);
-    window.addEventListener("hg:webdav-restored", on);
-    return () => {
-      window.removeEventListener("hg:webdav-synced", on);
-      window.removeEventListener("hg:webdav-restored", on);
-    };
-  }, []);
-  const webdavLastSyncAt = useMemo(() => readPublicConfig().lastSyncAt, [webdavRefreshTick]);
-  const webdavSummary = webdavLastSyncAt > 0
-    ? `${tr("webdav.lastSync")}: ${new Date(webdavLastSyncAt).toLocaleString()}`
-    : tr("webdav.desc");
   const aboutSummary = appUpdate?.has_update ? tr("common.newVersionV", appUpdate.latest) : `v${APP_VERSION}`;
   const handleToggleAutoLine = useCallback((on: boolean) => {
     void setAutoLine(on).catch(() => toast(tr("settings.failedToPauseAutoLineSelection"), "info"));
@@ -494,13 +479,12 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
         lan: lanSummary,
         network: networkSummary,
         storage: `${storageSummary} ${diagSummary}`,
-        webdav: webdavSummary,
         about: aboutSummary,
       },
     ),
     [
       normalizedSearch, locale, platform, capabilities.lines, hasPictureEnhance, hasAmbientGlow, hasBalanceVolume, hasAutoPip,
-      generalSummary, playbackSummary, contentSummary, sourceSummary, lanSummary, networkSummary, storageSummary, webdavSummary, diagSummary, aboutSummary,
+      generalSummary, playbackSummary, contentSummary, sourceSummary, lanSummary, networkSummary, storageSummary, diagSummary, aboutSummary,
     ],
   );
   const visibleGroupSet = useMemo(() => new Set(visibleGroups), [visibleGroups]);
@@ -1219,7 +1203,7 @@ export default function Settings({ onBack, wide, initialSection }: { onBack?: ()
             </SettingsDisclosure>}
           </>, clustered);
       case "webdav":
-        return section("webdav", webdavSummary, () => (
+        return section("webdav", undefined, () => (
           <Suspense fallback={null}>
             <WebDavSyncSettings />
           </Suspense>
