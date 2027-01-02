@@ -339,6 +339,118 @@ pub async fn source_export_package(id: String) -> Result<String, String> {
     .map_err(|e| crate::i18n_err::fmt1("error.sourceStoreIoFailed", e))?
 }
 
+/// 「保存本地」导出结果：合集 JSON 内容、落盘路径与原生分享/定位结果（移动端供前端拉起系统分享）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourcePackageFileExport {
+    filename: String,
+    path: Option<String>,
+    content: String,
+    bytes: usize,
+    native_opened: bool,
+    native_outcome: Option<String>,
+    native_error: Option<String>,
+}
+
+fn export_sources_filename() -> String {
+    let stamp = crate::logging::utc_timestamp().unwrap_or_default();
+    let digits: String = stamp.bytes().filter(u8::is_ascii_digit).map(char::from).collect();
+    if digits.len() >= 14 {
+        format!("hghubx-sources-{}-{}.json", &digits[..8], &digits[8..14])
+    } else {
+        "hghubx-sources.json".into()
+    }
+}
+
+/// 把所选本地已安装源导出为单个可再导入的 JSON 文件（上传源广场「保存本地」用）：
+/// 单源直接写原始包 JSON，多源拼装 `bundleVersion: 1` 合集；`reveal` 为 true 时按平台
+/// 拉起原生定位/分享（桌面「打开位置」、iOS 分享面板、鸿蒙分享桥），Android 由前端桥接分享。
+#[tauri::command]
+pub async fn source_export_package_file(
+    app: tauri::AppHandle,
+    ids: Vec<String>,
+    reveal: Option<bool>,
+    title: Option<String>,
+) -> Result<SourcePackageFileExport, String> {
+    let mut uniq: Vec<String> = Vec::new();
+    for id in ids {
+        let id = id.trim().to_string();
+        if !id.is_empty() && !uniq.contains(&id) {
+            uniq.push(id);
+        }
+    }
+    if uniq.is_empty() {
+        return Err(crate::i18n_err::key("error.sourceSelectAtLeastOne"));
+    }
+    let filename = export_sources_filename();
+    let app_io = app.clone();
+    let filename_io = filename.clone();
+    let (content, saved) =
+        tokio::task::spawn_blocking(move || -> Result<(String, Option<std::path::PathBuf>), String> {
+            let mut parts: Vec<Vec<u8>> = Vec::with_capacity(uniq.len());
+            for id in &uniq {
+                if let Some(raw) = store_arc().get_package_raw(id) {
+                    parts.push(raw.into_bytes());
+                }
+            }
+            if parts.is_empty() {
+                return Err(crate::i18n_err::key("error.sourceNotFound"));
+            }
+            let json = if parts.len() == 1 {
+                String::from_utf8(parts.remove(0))
+            } else {
+                String::from_utf8(super::manifest::assemble_bundle_v1_json(&parts))
+            }
+            .map_err(|_| crate::i18n_err::key("error.sourceInvalidJson"))?;
+            let saved = crate::playback_log::write_export_file(
+                &app_io,
+                &std::env::temp_dir(),
+                &filename_io,
+                &json,
+                Some(("hghubx-sources-", ".json")),
+            );
+            Ok((json, saved))
+        })
+        .await
+        .map_err(|e| crate::i18n_err::fmt1("error.sourceStoreIoFailed", e))??;
+    let bytes = content.len();
+    let (native_opened, native_outcome, native_error) = if reveal.unwrap_or(false) {
+        match saved.as_deref() {
+            Some(p) => {
+                let res = crate::playback_log::reveal_or_open_export(
+                    &app,
+                    p,
+                    &filename,
+                    title.as_deref().unwrap_or("HGhubX Source Package"),
+                )
+                .await;
+                let err = if !res.opened && res.outcome == "failed" {
+                    res.detail.clone()
+                } else {
+                    None
+                };
+                (res.opened, Some(res.outcome), err)
+            }
+            None => (
+                false,
+                Some("failed".into()),
+                Some(crate::i18n_err::key("error.sourceWriteExportFailed")),
+            ),
+        }
+    } else {
+        (false, None, None)
+    };
+    Ok(SourcePackageFileExport {
+        filename,
+        path: saved.map(|p| p.to_string_lossy().into_owned()),
+        content,
+        bytes,
+        native_opened,
+        native_outcome,
+        native_error,
+    })
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BundleImportFailure {

@@ -1189,6 +1189,7 @@ pub fn run() {
             hub::hub_source_comment_delete,
             source::commands::source_state,
             source::commands::source_export_package,
+            source::commands::source_export_package_file,
             source::commands::source_import,
             source::commands::source_resolve_import,
             source::commands::source_preview_import,

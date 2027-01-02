@@ -470,6 +470,17 @@ export const api = {
   /* 视频源插件（QuickJS 沙箱 + 剪贴板口令 / JSON / 链接导入） */
   sourceState: () => call<SourceStateSnapshot>("source_state"),
   sourceExportPackage: (id: string) => call<string>("source_export_package", { id }),
+  /* 所选源导出为单个可再导入的合集 JSON 文件；reveal=true 时由原生定位/分享（Android 由前端桥接分享） */
+  sourceExportPackageFile: (ids: string[], reveal: boolean, title?: string) =>
+    call<{
+      filename: string;
+      path: string | null;
+      content: string;
+      bytes: number;
+      nativeOpened: boolean;
+      nativeOutcome: string | null;
+      nativeError: string | null;
+    }>("source_export_package_file", { ids, reveal, title }),
   sourceIconsCached: (sourceIds: string[]): Promise<Record<string, string>> => {
     if (!sourceIds.length || typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
       return Promise.resolve({});

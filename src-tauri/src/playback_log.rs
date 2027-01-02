@@ -217,9 +217,9 @@ pub struct FullExport {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeExportResult {
-    opened: bool,
-    outcome: String,
-    detail: Option<String>,
+    pub(crate) opened: bool,
+    pub(crate) outcome: String,
+    pub(crate) detail: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -860,7 +860,13 @@ pub async fn playback_log_export_full(
         };
         crate::logging::flush();
         let (content, line_count, truncated) = export_full(&dir)?;
-        let saved = write_export_file(&app_io, &dir, &filename_io, &content);
+        let saved = write_export_file(
+            &app_io,
+            &dir,
+            &filename_io,
+            &content,
+            Some(("hghubx-logs-", ".jsonl.txt")),
+        );
         Ok::<_, String>((content, line_count, truncated, saved))
     })
     .await
@@ -1042,11 +1048,14 @@ fn export_filename() -> String {
     }
 }
 
-fn write_export_file(
+/// 把文本内容写入导出目录：桌面优先「下载」目录，移动端写入应用缓存 `exports/`。
+/// `prune` 指定按 `(文件名前缀, 后缀)` 保留最新的若干个导出文件（桌面「下载」目录不清理）。
+pub(crate) fn write_export_file(
     app: &tauri::AppHandle,
     dir: &Path,
     filename: &str,
     content: &str,
+    prune: Option<(&str, &str)>,
 ) -> Option<PathBuf> {
     #[cfg(all(desktop, not(target_env = "ohos")))]
     let (export_dir, prune_old) = match app.path().download_dir() {
@@ -1066,12 +1075,14 @@ fn write_export_file(
         return None;
     }
     if prune_old {
-        prune_old_exports(&export_dir, &dest, 1);
+        if let Some((prefix, suffix)) = prune {
+            prune_old_exports(&export_dir, &dest, 1, prefix, suffix);
+        }
     }
     Some(dest)
 }
 
-fn prune_old_exports(dir: &Path, keep: &Path, max_files: usize) {
+fn prune_old_exports(dir: &Path, keep: &Path, max_files: usize, name_prefix: &str, name_suffix: &str) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -1081,8 +1092,8 @@ fn prune_old_exports(dir: &Path, keep: &Path, max_files: usize) {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
             if path.is_file()
-                && name.starts_with("hghubx-logs-")
-                && name.ends_with(".jsonl.txt")
+                && name.starts_with(name_prefix)
+                && name.ends_with(name_suffix)
             {
                 Some((name, path))
             } else {
@@ -1101,7 +1112,7 @@ fn prune_old_exports(dir: &Path, keep: &Path, max_files: usize) {
     }
 }
 
-async fn reveal_or_open_export(
+pub(crate) async fn reveal_or_open_export(
     app: &tauri::AppHandle,
     path: &Path,
     filename: &str,

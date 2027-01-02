@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type InstalledSourceSummary } from "../../shared/api/api";
+import { api, platform, type InstalledSourceSummary } from "../../shared/api/api";
 import type { HubUploadResult } from "../../shared/api/types";
 import { formatUserError } from "../../shared/api/errorFormat";
+import { tryWebShareFile } from "../../shared/diagnostics/playbackDiagnostics";
 import { isDemoOfflineSource } from "../../shared/lib/demoSource";
 import {
   EMPTY_ORGANIZATION, groupIdsOf, organizationEntry, readSourceOrganization, sourceDisplayName,
   type SourceOrganization,
 } from "../../shared/model/sourceOrganization";
-import { tr } from "../../shared/i18n";
+import { N_, tr, trDynamic } from "../../shared/i18n";
 import { useToast } from "../../shared/model/store";
 import { Button, Input, TextArea } from "../../shared/ui/ios/controls";
 import { Loader } from "../../shared/ui/ios/effects";
@@ -66,6 +67,7 @@ export default function HubUploadModal({
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [localProgress, setLocalProgress] = useState<{ done: number; total: number } | null>(null);
+  const [saveBusy, setSaveBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -247,7 +249,62 @@ export default function HubUploadModal({
     }
   };
 
-  const submitLocalDisabled = busy || selectedIds.size === 0;
+  const submitLocalDisabled = busy || saveBusy || selectedIds.size === 0;
+
+  /** 保存本地：所选源合并导出为单个可再导入的合集 JSON 文件，并按平台调起系统分享/保存（与「导出诊断日志」同链路）。 */
+  const saveLocal = async () => {
+    const ids = localSources.filter((source) => selectedIds.has(source.id)).map((source) => source.id);
+    if (!ids.length || busy || saveBusy) return;
+    setSaveBusy(true);
+    setError("");
+    setResult(null);
+    const title = tr("hub.uploadLocalShareTitle");
+    try {
+      // Android 由前端 AppBridge 拉起分享，其余平台在 Rust 侧按平台定位/分享
+      const res = await api.sourceExportPackageFile(ids, platform !== "android", title);
+      if (platform === "android") {
+        // Android WebView 无 Web Share 文件支持，优先走 MainActivity.AppBridge.shareFile（FileProvider + ACTION_SEND）；
+        // 必须以 bridge 对象作为 receiver 调用，拆出方法引用直接调用会抛 `TypeError: Illegal invocation`。
+        const androidBridge = (window as Window & { __HG_ANDROID__?: { shareFile?: (path: string, title: string) => boolean | string } }).__HG_ANDROID__;
+        let androidShareErr = "";
+        if (res.path && androidBridge && typeof androidBridge.shareFile === "function") {
+          try {
+            const ret = androidBridge.shareFile(res.path, title);
+            if (ret === true || ret === "ok") {
+              toast(tr("hub.uploadLocalShareOpened", ids.length), "ok");
+              return;
+            }
+            if (typeof ret === "string" && ret.startsWith("err:")) androidShareErr = ret.slice(4);
+          } catch (err) {
+            androidShareErr = err instanceof Error ? err.message : String(err);
+          }
+        }
+        const webShare = await tryWebShareFile(res.filename, res.content, title);
+        if (webShare === "shared") {
+          toast(tr("hub.uploadLocalShareOpened", ids.length), "ok");
+          return;
+        }
+        if (webShare === "cancelled") return;
+        if (androidShareErr) throw new Error(androidShareErr);
+        // 导出文件位于应用私有缓存目录，WebView 中 <a download> 不会真正保存文件，分享失败直接报错
+        if (res.path) throw new Error(res.nativeError ? trDynamic(res.nativeError) : tr("hub.uploadLocalSaveFailed"));
+      }
+      if (res.nativeOpened) {
+        toast(
+          platform === "ios" || platform === "harmony"
+            ? tr("hub.uploadLocalShareOpened", ids.length)
+            : tr("hub.uploadLocalSavedRevealed"),
+          "ok",
+        );
+        return;
+      }
+      throw new Error(res.nativeError ? trDynamic(res.nativeError) : tr("hub.uploadLocalSaveFailed"));
+    } catch (err) {
+      setError(formatUserError(err, N_("hub.uploadLocalSaveFailed")));
+    } finally {
+      setSaveBusy(false);
+    }
+  };
 
   return (
     <Modal open={open} onClose={onClose} label={tr("hub.uploadTitle")} width={520} dismissible={!busy}>
@@ -401,17 +458,28 @@ export default function HubUploadModal({
                 ))}
               </div>
             )}
-            <Button
-              type="button"
-              variant="primary"
-              disabled={submitLocalDisabled}
-              onClick={() => void submitLocal()}
-              className="min-h-[32px] text-[12px]"
-            >
-              {busy && localProgress
-                ? tr("hub.uploadLocalProgress", localProgress.done, localProgress.total)
-                : tr("hub.uploadLocalSubmit", selectedIds.size)}
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="primary"
+                disabled={submitLocalDisabled}
+                onClick={() => void submitLocal()}
+                className="min-h-[32px] text-[12px] flex-1"
+              >
+                {busy && localProgress
+                  ? tr("hub.uploadLocalProgress", localProgress.done, localProgress.total)
+                  : tr("hub.uploadLocalSubmit", selectedIds.size)}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={submitLocalDisabled}
+                onClick={() => void saveLocal()}
+                className="min-h-[32px] text-[12px] flex-1"
+              >
+                {saveBusy ? tr("hub.uploadLocalSaving") : tr("hub.uploadLocalSave")}
+              </Button>
+            </div>
           </div>
         )}
 

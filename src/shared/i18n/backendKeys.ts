@@ -428,6 +428,7 @@ export const BACKEND_I18N_KEYS = [
   N_("error.sourceUnsupportedSchemaVersion"),
   N_("error.sourceUpdateIdMismatch"),
   N_("error.sourceUpdateInitFailed"),
+  N_("error.sourceWriteExportFailed"),
   N_("error.subscriptionBase58Empty"),
   N_("error.subscriptionBase58InvalidChar"),
   N_("error.subscriptionNoHttpsSites"),

@@ -693,7 +693,8 @@ fn compress_share_bundle_json(raw: &[u8]) -> Result<String, String> {
     Ok(format!("{SHARE_BUNDLE_PREFIX}{}", B64_URL.encode(gz)))
 }
 
-fn assemble_bundle_v1_json(serialized_pkgs: &[Vec<u8>]) -> Vec<u8> {
+/// 把已序列化的源包 JSON 字节拼成 `bundleVersion: 1` 合集 JSON（多源导出文件用）。
+pub(crate) fn assemble_bundle_v1_json(serialized_pkgs: &[Vec<u8>]) -> Vec<u8> {
     let inner_bytes: usize = serialized_pkgs.iter().map(Vec::len).sum();
     let commas = serialized_pkgs.len().saturating_sub(1);
     let mut raw = Vec::with_capacity(

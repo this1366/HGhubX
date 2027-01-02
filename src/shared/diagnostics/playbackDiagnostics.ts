@@ -306,7 +306,8 @@ function triggerBlobDownload(filename: string, content: string): boolean {
   }
 }
 
-async function tryWebShareFile(filename: string, content: string, title: string): Promise<"shared" | "cancelled" | "unsupported"> {
+/** 通过 Web Share API 分享文本文件；Android/iOS WebView 无文件分享能力时返回 unsupported。 */
+export async function tryWebShareFile(filename: string, content: string, title: string): Promise<"shared" | "cancelled" | "unsupported"> {
   if (typeof navigator === "undefined" || typeof navigator.share !== "function") return "unsupported";
   if (typeof File === "function") {
     const file = new File([content], filename, { type: "text/plain;charset=utf-8" });
