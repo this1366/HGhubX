@@ -2301,19 +2301,18 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
             <h1 className="ios-page-title text-on shrink-0">{tr("nav.profile")}</h1>
             <ActiveSourcePill className="ios-profile-source-pill" />
             <div className="ios-profile-heading-actions ios-profile-action-capsule">
+              {platform === "android" && (
+                <Button {...uploadLongPress.bind}
+                  onClick={() => { if (uploadLongPress.consumeSuppressedClick()) return; void doQuickUpload(); }}
+                  aria-label={tr("webdav.uploadNow")} title={tr("webdav.uploadNow")}
+                  className="ios-icon-button" disabled={webdavBusy}>
+                  <IUpload size={18} strokeWidth={1.8} className={webdavBusy ? "animate-spin" : undefined} />
+                </Button>
+              )}
               <Button onClick={() => setScanOpen(true)} aria-label={tr("account.scanQr")}
                 className="ios-icon-button">
                 <IScan size={17} strokeWidth={1.7} />
               </Button>
-              {platform === "android" && (
-                <span style={{ display: "inline-flex" }} {...uploadLongPress.bind}>
-                  <Button onClick={() => { if (uploadLongPress.consumeSuppressedClick()) return; void doQuickUpload(); }}
-                    aria-label={tr("webdav.uploadNow")} title={tr("webdav.uploadNow")}
-                    className="ios-icon-button" disabled={webdavBusy}>
-                    <IUpload size={18} strokeWidth={1.8} className={webdavBusy ? "animate-spin" : undefined} />
-                  </Button>
-                </span>
-              )}
               <Button onClick={() => push({ kind: "settings" })} aria-label={tr("nav.settings")} aria-describedby={updateDescription}
                 className="ios-icon-button">
                 <span className="relative inline-flex"><ISettingsF size={19} /><AppUpdateDot descriptionId={updateDescription} /></span>
