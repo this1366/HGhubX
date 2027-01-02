@@ -5,6 +5,7 @@
 
 | 日期 | 主题 | 症状 | 根因 | 规则 | 回归测试或来源 |
 | --- | --- | --- | --- | --- | --- |
+| 2027-01-03 | 离线合并打包 | 合并库未进 APK，外播失败；分享面板异常；带 `#EXT-X-DISCONTINUITY` 的流直接报错 | `patch-android-splash.mjs` 的 `.so` 拷贝条件写反；stub 缺 `RegisterNatives` 的 14 个 native 声明；JNI 附加线程直接 `startActivity`；下载引擎保留原清单不连续标记 | 拷贝条件写成“目标不存在或内容不同才拷贝”；stub 必须与 `.so` 的 `JNI_OnLoad` 方法表签名一致；Activity 启动走 `runOnUiThread`；合并清单保留 `#EXT-X-DISCONTINUITY` 并交由 ffmpeg 校验 | `08727971`、`fb161fe7`、`3d5144fc`；`scripts/patch-android-splash.mjs`、`src-tauri/android/FfmpegKitConfigStub.kt`、`src-tauri/src/offline/merge.rs` |
 | 2026-11-04 | 系统代理 | 浏览器能打开站点，HGhubX 一直直连失败；只有 TUN 模式看起来正常 | `reqwest` 使用 `default-features = false`，漏了 `system-proxy`，应用不读 Windows/macOS 固定代理 | 显式保留 `system-proxy` feature；代理模式/地址变化要能重建客户端；不要用“浏览器能开”代替应用层验证 | `1260a70`；`src-tauri/Cargo.toml` 的 reqwest feature；`src-tauri/src/net/tests.rs` 的 `ProxyRoute`/`client_key` 测试 |
 | 2026-11-09 | Android 自定义协议 | 接口正常，m3u8 一加载就 `manifestLoadError`/networkError | 部分 Android WebView 拦截 `http://hg.localhost` 时不给 `Origin`，严格模式把缺失 Origin 当成外部来源 | 进程内媒体地址可放行缺失/空/`"null"` Origin，但必须同时校验 Host、capability 和 `/img`、`/hls`、`/seg` 白名单；不能放宽业务 origin | `30cde3d`；`src-tauri/src/lib.rs` 的 `origin_ok`；Android 实机回归待核实 |
 | 2026-11-09 | Linux 媒体传输 | Linux 桌面 `<video>` 打不开 `hg://`；hls.js 也没有 MediaSource | WebKitGTK 把 `<video>` 交给 GStreamer，GStreamer 只认 http/https/file，不认自定义 scheme | Linux 用只监听 `127.0.0.1` 的 loopback HTTP；端口与前端 `LOCAL` 同步；WebView 对本机媒体绕过 GNOME 代理 | `683ffaf`；`src-tauri/src/linux_http.rs`、`linux_webview.rs`（原 CSP 回归脚本已随测试精简移除，契约见 network-proxy-media.md） |

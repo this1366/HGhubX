@@ -9,6 +9,7 @@
 
 | 子系统 | 当前页面 | 主要边界 |
 | --- | --- | --- |
+| 离线下载 | [offline-download.md](offline-download.md) | 下载引擎（MP4/HLS 解密落盘）、任务状态机与断点续传、`/off` 本地路由、前台保活、按需合并为单文件 MP4、外播/分享与统计清理 |
 | 播放 | [playback.md](playback.md) | 统一原生播放后端（`libmpv`/`Media3`/`MPVKit`/AVPlayer）、Feed/详情播放器、HLS/HTTP-FLV、硬软解、音轨/字幕/章节、seek、自动连播与定时关闭 |
 | Feed 与详情 | [feed-and-detail.md](feed-and-detail.md) | 请求/缓存键、标签门、详情/评论/选集、预取、动作作用域 |
 | 视频源插件 | [source-plugins.md](source-plugins.md) | 导入、运行时、包更新、订阅导入、多分组管理、站点图标缓存、跨平台局域网互联与旧版 TV 双向同步、插件 ABI |
