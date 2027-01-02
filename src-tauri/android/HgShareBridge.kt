@@ -16,7 +16,7 @@ import java.io.FileOutputStream
  *
  * 由 patch-android-splash.mjs 拷贝到生成工程；register() 在 MainActivity  onCreate 调用，
  * 同时通过 System.loadLibrary("ffmpegkit") 触发 ffmpegkit 的 JNI_OnLoad
- * （ffmpeg-kit.jar 提供 com.arthenica.ffmpegkit.FFmpegKitConfig 类）。
+ * （FfmpegKitConfigStub.kt 提供 com.arthenica.ffmpegkit.FFmpegKitConfig 类）。
  */
 object HgShareBridge {
   private var appContext: Context? = null

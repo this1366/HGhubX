@@ -2064,6 +2064,15 @@ class MainActivity : TauriActivity() {
       readFileSync(generatedShareBridge, "utf8") !== readFileSync(shareBridgeHelper, "utf8")) {
     copyFileSync(shareBridgeHelper, generatedShareBridge);
   }
+  // JNI_OnLoad 所需最小 Java 类面（避免引入第三方 classes.jar 触发 AGP ExtractJniTransform）。
+  const ffmpegStub = join(root, "src-tauri", "android", "FfmpegKitConfigStub.kt");
+  const generatedFfmpegStub = join(dirname(appActivityPath), "com", "arthenica", "ffmpegkit", "FFmpegKitConfig.kt");
+  if (!existsSync(ffmpegStub)) fail(ffmpegStub, "缺少 ffmpegkit JNI_OnLoad stub");
+  mkdirSync(dirname(generatedFfmpegStub), { recursive: true });
+  if (!existsSync(generatedFfmpegStub) ||
+      readFileSync(generatedFfmpegStub, "utf8") !== readFileSync(ffmpegStub, "utf8")) {
+    copyFileSync(ffmpegStub, generatedFfmpegStub);
+  }
   // 仅 arm64-v8a：随包 ffmpeg-kit（LGPL v3）用于离线 HLS 无损转封装为单文件 MP4。
   const ffmpegLibDir = join(root, "src-tauri", "android", "libs", "arm64-v8a");
   const jniLibsDir = join(androidAppDirSrc, "jniLibs", "arm64-v8a");
@@ -2075,11 +2084,6 @@ class MainActivity : TauriActivity() {
       if (!existsSync(dst) || readFileSync(dst).equals(readFileSync(src))) continue;
       copyFileSync(src, dst);
     }
-    const jarSrc = join(root, "src-tauri", "android", "libs", "ffmpeg-kit.jar");
-    const appLibsDir = join(androidAppDirSrc, "libs");
-    mkdirSync(appLibsDir, { recursive: true });
-    const jarDst = join(appLibsDir, "ffmpeg-kit.jar");
-    if (!existsSync(jarDst) || !readFileSync(jarDst).equals(readFileSync(jarSrc))) copyFileSync(jarSrc, jarDst);
   }
   const pipHelperSource = join(root, "src-tauri", "android", "PictureInPictureHelper.kt");
   const generatedPipHelper = join(dirname(appActivityPath), "PictureInPictureHelper.kt");
@@ -2240,10 +2244,6 @@ if (existsSync(gradlePath)) {
   }
   if (missingMedia3.length > 0) {
     gradleNext = gradleNext.trimEnd() + `\n\ndependencies {\n    ${missingMedia3.join("\n    ")}\n}\n`;
-  }
-  const ffmpegJarDep = 'implementation(files("libs/ffmpeg-kit.jar"))';
-  if (existsSync(join(androidAppDirSrc, "libs", "ffmpeg-kit.jar")) && !gradleNext.includes(ffmpegJarDep)) {
-    gradleNext = gradleNext.trimEnd() + `\n\ndependencies {\n    ${ffmpegJarDep}\n}\n`;
   }
   // Migrate deprecated defaultConfig.resourceConfigurations from earlier patched projects.
   gradleNext = gradleNext.replace(/\n[ \t]*resourceConfigurations\s*\+=\s*listOf\([^\n]*\)/g, "");

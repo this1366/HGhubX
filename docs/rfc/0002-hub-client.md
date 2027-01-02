@@ -41,7 +41,7 @@
 | iOS | 返回 `offline.mergeFfmpegUnavailable` | 置灰，提示 `offline.externalPlayerUnsupported` | MP4 直链走 `present_share_sheet` | 置灰 |
 | 桌面 | 返回 `offline.mergeFfmpegUnavailable` | 置灰 | 置灰 | 置灰 |
 
-Android 需在 `res/xml/file_paths.xml` 放行 `<files-path name="hg_offline" path="offline/" />`；`System.loadLibrary("ffmpegkit")` 触发 `JNI_OnLoad`，并保留 `com.arthenica.ffmpegkit.**` 的 R8 规则。三方应用拒收 `content://` 或文件超限时，UI 提供「导出到下载」降级动作。
+Android 需在 `res/xml/file_paths.xml` 放行 `<files-path name="hg_offline" path="offline/" />`；`System.loadLibrary("ffmpegkit")` 触发 `JNI_OnLoad`，由 `FfmpegKitConfigStub.kt` 提供最小 Java 类面并保留 `com.arthenica.ffmpegkit.**` 的 R8 规则。三方应用拒收 `content://` 或文件超限时，UI 提供「导出到下载」降级动作。
 
 ## 5. 存储统计与清理
 
@@ -55,7 +55,7 @@ Android 需在 `res/xml/file_paths.xml` 放行 `<files-path name="hg_offline" pa
 
 ## 7. 必须由 CI / 真机验证的清单
 
-- `arm64-v8a` APK 打包：确认 `jniLibs/arm64-v8a/*.so` 与 `ffmpeg-kit.jar` 入包、`JNI_OnLoad` 成功、`ffmpeg_execute` 可调用。
+- `arm64-v8a` APK 打包：确认 `jniLibs/arm64-v8a/*.so` 与 `FFmpegKitConfig.kt` stub 入包、`JNI_OnLoad` 成功、`ffmpeg_execute` 可调用。
 - TS 分片与 fMP4（`init_*.mp4` + `seg_*.m4s`）样本转封装、`#EXT-X-BYTERANGE` 样本、剥离 `#EXT-X-KEY` 后无二次解密。
 - 音画同步、时长与 moov/faststart 完整性；`#EXT-X-DISCONTINUITY` 与混杂格式明确报错。
 - 外部播放器 `ACTION_VIEW`、系统分享 `ACTION_SEND`、导出公共下载目录降级。
