@@ -1551,7 +1551,6 @@
     "offline.androidBridgeUnavailable": "System share bridge unavailable",
     "offline.batchDone": "Queued {0} episode(s)",
     "offline.batching": "Batching {0}/{1}",
-    "offline.cancel": "Cancel",
     "offline.cancelMerge": "Cancel merge",
     "offline.canceled": "Canceled",
     "offline.deletedCount": "Removed {0} offline item(s)",

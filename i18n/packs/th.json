@@ -1357,7 +1357,6 @@
     "offline.androidBridgeUnavailable": "ไม่พร้อมใช้งานบริดจ์การแชร์ของระบบ",
     "offline.batchDone": "เพิ่ม {0} ตอนเข้าคิวแล้ว",
     "offline.batching": "กำลังดาวน์โหลด {0}/{1}",
-    "offline.cancel": "ยกเลิก",
     "offline.cancelMerge": "ยกเลิกการรวมไฟล์",
     "offline.canceled": "ยกเลิกแล้ว",
     "offline.deletedCount": "ลบ {0} รายการออฟไลน์แล้ว",

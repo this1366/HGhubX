@@ -1551,7 +1551,6 @@
     "offline.androidBridgeUnavailable": "系統分享橋接不可用",
     "offline.batchDone": "已加入 {0} 集離線下載",
     "offline.batching": "批量下載中 {0}/{1}",
-    "offline.cancel": "取消",
     "offline.cancelMerge": "取消合併",
     "offline.canceled": "已取消",
     "offline.deletedCount": "已移除 {0} 項離線內容",
