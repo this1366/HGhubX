@@ -13,7 +13,6 @@ export const BACKEND_I18N_KEYS = [
   N_("offline.mergeFfmpegUnavailable"),
   N_("offline.mergeNoSpace"),
   N_("offline.mergeNotFound"),
-  N_("offline.mergeUnsupportedDiscontinuity"),
   N_("offline.mergeUnsupportedPlaylist"),
   N_("offline.mergeUnsupportedStream"),
   N_("offline.shareFailed"),

@@ -23,8 +23,8 @@
 
 1. `offline_merge_prepare(id)`：校验任务为 `Done` 且 `local_file` 为 `episode.mp4` 或 `playlist.m3u8`；命中合法缓存则直接返回。
 2. 解析 `playlist.m3u8`：**严格按行序**取分片与 `init_*.mp4`，处理 `#EXT-X-BYTERANGE`，累加 `#EXTINF` 时长；忽略 `#EXT-X-KEY`。
-3. 明确拒绝并返回语义键错误码，不静默产出坏文件：
-   - `#EXT-X-DISCONTINUITY` → `offline.mergeUnsupportedDiscontinuity`
+3. 保留 `#EXT-X-DISCONTINUITY` 标记并按行序写入清洗清单，交由 ffmpeg 转封装处理；若 ffmpeg 失败或非零退出则返回 `offline.mergeFailed` 并保留原分片，不静默产出坏文件。
+   明确拒绝并返回语义键错误码的情况：
    - 分片容器族混杂或非 TS/fMP4、多 `#EXT-X-MAP` → `offline.mergeUnsupportedStream`
    - 清单格式异常 / 缺少分片 → `offline.mergeUnsupportedPlaylist` / `offline.mergeNotFound`
 4. 空间预检：目标目录可用空间需 ≥ 分片有效字节 + 32 MiB 余量，不足返回 `offline.mergeNoSpace`。
@@ -57,6 +57,6 @@ Android 需在 `res/xml/file_paths.xml` 放行 `<files-path name="hg_offline" pa
 
 - `arm64-v8a` APK 打包：确认 `jniLibs/arm64-v8a/*.so` 与 `FFmpegKitConfig.kt` stub 入包、`JNI_OnLoad` 成功、`ffmpeg_execute` 可调用。
 - TS 分片与 fMP4（`init_*.mp4` + `seg_*.m4s`）样本转封装、`#EXT-X-BYTERANGE` 样本、剥离 `#EXT-X-KEY` 后无二次解密。
-- 音画同步、时长与 moov/faststart 完整性；`#EXT-X-DISCONTINUITY` 与混杂格式明确报错。
+- 音画同步、时长与 moov/faststart 完整性；含 `#EXT-X-DISCONTINUITY` 的流转封装、混杂格式明确报错。
 - 外部播放器 `ACTION_VIEW`、系统分享 `ACTION_SEND`。
 - 合并中取消、存储空间不足回滚、删除任务中止合并、缓存复用与 `offline_stats` 口径。

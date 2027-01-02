@@ -43,7 +43,6 @@ pub(crate) enum MergeError {
     NoSpace,
     NotFound,
     UnsupportedPlaylist,
-    UnsupportedDiscontinuity,
     UnsupportedStream,
     FfmpegUnavailable,
     Failed,
@@ -57,7 +56,6 @@ impl MergeError {
             Self::NoSpace => i18n_err::key("offline.mergeNoSpace"),
             Self::NotFound => i18n_err::key("offline.mergeNotFound"),
             Self::UnsupportedPlaylist => i18n_err::key("offline.mergeUnsupportedPlaylist"),
-            Self::UnsupportedDiscontinuity => i18n_err::key("offline.mergeUnsupportedDiscontinuity"),
             Self::UnsupportedStream => i18n_err::key("offline.mergeUnsupportedStream"),
             Self::FfmpegUnavailable => i18n_err::key("offline.mergeFfmpegUnavailable"),
             Self::Failed => i18n_err::key("offline.mergeFailed"),
@@ -71,6 +69,7 @@ struct Segment {
     file: String,
     duration_us: u64,
     byte_range: Option<(u64, u64)>, // (offset, length)
+    discontinuity_before: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -89,7 +88,7 @@ fn parse_playlist(dir: &Path, text: &str) -> Result<CleanPlaylist, MergeError> {
     let mut bytes = 0u64;
     let mut pending_dur = 0u64;
     let mut pending_range: Option<(u64, u64)> = None;
-    let mut seen_discontinuity = false;
+    let mut pending_discontinuity = false;
 
     for raw in text.lines() {
         let line = raw.trim();
@@ -101,7 +100,7 @@ fn parse_playlist(dir: &Path, text: &str) -> Result<CleanPlaylist, MergeError> {
             continue;
         }
         if line.starts_with("#EXT-X-DISCONTINUITY") {
-            seen_discontinuity = true;
+            pending_discontinuity = true;
             continue;
         }
         if line.starts_with("#EXT-X-MAP") {
@@ -146,16 +145,15 @@ fn parse_playlist(dir: &Path, text: &str) -> Result<CleanPlaylist, MergeError> {
             file,
             duration_us: pending_dur,
             byte_range: range,
+            discontinuity_before: pending_discontinuity,
         });
         total_us += pending_dur;
         bytes += range.map(|(_, l)| l).unwrap_or(len);
         pending_dur = 0;
         pending_range = None;
+        pending_discontinuity = false;
     }
 
-    if seen_discontinuity {
-        return Err(MergeError::UnsupportedDiscontinuity);
-    }
     if segments.is_empty() {
         return Err(MergeError::UnsupportedPlaylist);
     }
@@ -353,6 +351,9 @@ fn write_clean_playlist(dir: &Path, clean: &CleanPlaylist, origin: &str) -> Resu
         out.push_str(&format!("#EXT-X-MAP:URI=\"{origin}/{map}\"\n"));
     }
     for seg in &clean.segments {
+        if seg.discontinuity_before {
+            out.push_str("#EXT-X-DISCONTINUITY\n");
+        }
         out.push_str(&format!("#EXTINF:{:.6},\n", seg.duration_us as f64 / 1_000_000.0));
         if let Some((offset, length)) = seg.byte_range {
             out.push_str(&format!("#EXT-X-BYTERANGE:{length}@{offset}\n"));
