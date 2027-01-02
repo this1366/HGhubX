@@ -27,8 +27,9 @@ pub fn bind(dir: &Path) {
     if let Ok(text) = std::fs::read_to_string(index_path()) {
         if let Ok(mut jobs) = serde_json::from_str::<Vec<JobInfo>>(&text) {
             for j in jobs.iter_mut() {
-                if matches!(j.status, JobStatus::Downloading | JobStatus::Queued) {
+                if matches!(j.status, JobStatus::Downloading | JobStatus::Queued | JobStatus::Merging) {
                     j.status = JobStatus::Canceled;
+                    let _ = std::fs::remove_file(root.join(&j.id).join("merged.tmp.mp4"));
                 }
             }
             if let Ok(mut g) = JOBS.lock() {

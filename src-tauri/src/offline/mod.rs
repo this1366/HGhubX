@@ -4,13 +4,14 @@
 //! 断网时 WebView 通过 `/off` 直接读本地磁盘，实现完全离线播放。
 
 mod engine;
+mod merge;
 mod model;
 mod store;
 
 pub use store::bind;
 
 use crate::media_range::{respond_body, serve_cached_body, MediaBody};
-use model::{EnqueueRequest, JobInfo, JobStatus, StreamSpec};
+use model::{EnqueueRequest, JobInfo, JobStatus, MergePrepared, StreamSpec};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::http::Response;
@@ -174,6 +175,7 @@ pub async fn offline_enqueue(app: AppHandle, request: EnqueueRequest) -> Result<
         total_bytes: 0,
         error: None,
         local_file: None,
+        merged_file: None,
         dir: store::job_dir(&id),
     };
     store::upsert(job.clone());
@@ -214,6 +216,7 @@ pub async fn offline_cancel(app: AppHandle, id: String) -> Result<JobInfo, Strin
 
 #[tauri::command]
 pub async fn offline_delete(app: AppHandle, id: String) -> Result<(), String> {
+    merge::cancel(&id);
     store::mark_canceled(&id);
     let dir = store::job_dir(&id);
     let path = tokio::task::spawn_blocking(move || {
@@ -234,6 +237,7 @@ pub async fn offline_clear_completed(app: AppHandle) -> Result<usize, String> {
         .map(|j| j.id.clone())
         .collect();
     for id in &done {
+        merge::cancel(id);
         let dir = store::job_dir(id);
         let _ = tokio::task::spawn_blocking(move || {
             let _ = std::fs::remove_dir_all(&dir);
@@ -253,6 +257,14 @@ pub async fn offline_stats(app: AppHandle) -> Result<serde_json::Value, String> 
     let jobs = offline_list(app).await?;
     let done = jobs.iter().filter(|j| j.status == JobStatus::Done).count();
     let root = store::root().map(|p| p.to_path_buf());
+    let merged_bytes = tokio::task::spawn_blocking(|| {
+        store::root().map(|r| {
+            store::all().iter().filter_map(|j| {
+                let f = j.merged_file.as_deref()?;
+                std::fs::metadata(r.join(&j.id).join(f)).ok().map(|m| m.len())
+            }).sum::<u64>()
+        }).unwrap_or(0)
+    }).await.unwrap_or(0);
     let used_bytes = tokio::task::spawn_blocking(move || match root {
         Some(r) => dir_size(&r),
         None => 0u64,
@@ -263,6 +275,85 @@ pub async fn offline_stats(app: AppHandle) -> Result<serde_json::Value, String> 
         "done": done,
         "total": jobs.len(),
         "usedBytes": used_bytes,
+        "partsBytes": used_bytes.saturating_sub(merged_bytes),
+        "mergedBytes": merged_bytes,
         "usedMb": (used_bytes as f64 / (1024.0 * 1024.0) * 10.0).round() / 10.0,
     }))
+}
+
+/// 按需确保单文件产物存在（MP4 直链直接复用；HLS 检查 merged.mp4 缓存，无则转封装）。
+#[tauri::command]
+pub async fn offline_merge_prepare(app: AppHandle, id: String) -> Result<MergePrepared, String> {
+    let file = merge::ensure_merged_file(&app, &id).await?;
+    Ok(MergePrepared {
+        mime: mime_for(&file).to_string(),
+        merged: file == "merged.mp4",
+        file,
+    })
+}
+
+/// 取消正在进行的合并；原分片与已有合法 merged.mp4 均保留。
+#[tauri::command]
+pub async fn offline_merge_cancel(_app: AppHandle, id: String) -> Result<(), String> {
+    merge::cancel(&id);
+    Ok(())
+}
+
+async fn single_file(app: &AppHandle, id: &str) -> Result<(PathBuf, String), String> {
+    let file = merge::ensure_merged_file(app, id).await?;
+    let path = store::job_dir(id).join(&file);
+    let mime = mime_for(&file).to_string();
+    Ok((path, mime))
+}
+
+/// 用外部播放器打开单文件（Android FileProvider content://；其他平台明确不支持）。
+#[tauri::command]
+pub async fn offline_open_external(app: AppHandle, id: String) -> Result<(), String> {
+    let (path, mime) = single_file(&app, &id).await?;
+    let title = store::snapshot(&id).map(|j| j.title).unwrap_or_default();
+    #[cfg(target_os = "android")]
+    {
+        crate::android_share::open_external(&path.to_string_lossy(), &mime, &title)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (path, mime, title);
+        Err(crate::i18n_err::key("offline.externalPlayerUnsupported"))
+    }
+}
+
+/// 系统分享单文件（Android ACTION_SEND；iOS UIActivityViewController）。
+#[tauri::command]
+pub async fn offline_share(app: AppHandle, id: String) -> Result<(), String> {
+    let (path, mime) = single_file(&app, &id).await?;
+    let title = store::snapshot(&id).map(|j| j.title).unwrap_or_default();
+    #[cfg(target_os = "android")]
+    {
+        crate::android_share::share_file(&path.to_string_lossy(), &mime, &title)
+    }
+    #[cfg(target_os = "ios")]
+    {
+        crate::ios_layout::present_share_sheet(&app, &path)
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let _ = (path, mime, title);
+        Err(crate::i18n_err::key("offline.shareUnsupported"))
+    }
+}
+
+/// 降级：导出一份可见副本到公共下载目录（三方应用拒收 content:// 时使用）。
+#[tauri::command]
+pub async fn offline_export_public(app: AppHandle, id: String) -> Result<String, String> {
+    let (path, mime) = single_file(&app, &id).await?;
+    let title = store::snapshot(&id).map(|j| j.title).unwrap_or_default();
+    #[cfg(target_os = "android")]
+    {
+        crate::android_share::export_public(&path.to_string_lossy(), &mime, &title)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (path, mime, title);
+        Err(crate::i18n_err::key("offline.exportUnsupported"))
+    }
 }

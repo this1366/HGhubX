@@ -43,6 +43,8 @@ mod net;
 mod net_diag;
 mod net_pool;
 mod network_policy;
+#[cfg(target_os = "android")]
+mod android_share;
 mod offline;
 #[cfg(target_env = "ohos")]
 mod ohos_haptic;
@@ -1199,6 +1201,11 @@ pub fn run() {
             offline::offline_delete,
             offline::offline_clear_completed,
             offline::offline_stats,
+            offline::offline_merge_prepare,
+            offline::offline_merge_cancel,
+            offline::offline_open_external,
+            offline::offline_share,
+            offline::offline_export_public,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

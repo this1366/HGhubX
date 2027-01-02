@@ -9,6 +9,7 @@ use std::path::PathBuf;
 pub enum JobStatus {
     Queued,
     Downloading,
+    Merging,
     Done,
     Failed,
     Canceled,
@@ -65,6 +66,9 @@ pub struct JobInfo {
     pub error: Option<String>,
     /// 本地清单的离线服务文件名（HLS: playlist.m3u8；MP4: episode.mp4），相对任务目录。
     pub local_file: Option<String>,
+    /// 按需合并生成的单文件产物名（相对任务目录，如 merged.mp4），未合并时为 None。
+    #[serde(default)]
+    pub merged_file: Option<String>,
     /// 任务目录（绝对路径，仅后端记录用）。
     #[serde(default)]
     pub dir: PathBuf,
@@ -82,4 +86,12 @@ impl JobState {
     pub fn has(&self, name: &str) -> bool {
         self.done.iter().any(|d| d == name)
     }
+}
+
+/// 按需合并后返回的单文件描述（供外播/分享/导出使用）。
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct MergePrepared {
+    pub file: String,
+    pub mime: String,
+    pub merged: bool,
 }
