@@ -65,7 +65,7 @@ fn emit_progress(app: &AppHandle, job: &JobInfo) {
 
 /// 取一个远程资源的“已解密/解封装”字节（分片/密钥/init 段）。
 async fn fetch_resource(url: &str) -> Result<Arc<Vec<u8>>, String> {
-    let (_mime, bytes) = load_segment_raw(url).await?;
+    let (_mime, bytes, _redirect) = load_segment_raw(url).await?;
     Ok(bytes)
 }
 
@@ -139,7 +139,7 @@ async fn download_mp4(
         job.total_bytes = job.downloaded_bytes;
         return Ok(file.to_string());
     }
-    let (_ctype, bytes) = fetch_bytes(&spec.url)
+    let (_base, _ctype, bytes) = fetch_bytes(&spec.url)
         .await
         .map_err(|e| format!("mp4 fetch: {e}"))?;
     check_cancel(&job.id)?;
@@ -165,7 +165,7 @@ async fn download_hls(
     let mut text = match (&spec.inline_playlist, spec.url.as_str()) {
         (Some(p), _) => p.clone(),
         (None, u) if !u.is_empty() => {
-            let (_, bytes) = fetch_bytes(u)
+            let (_, _, bytes) = fetch_bytes(u)
                 .await
                 .map_err(|e| format!("playlist fetch: {e}"))?;
             String::from_utf8_lossy(&bytes).into_owned()
@@ -181,7 +181,7 @@ async fn download_hls(
     // master：选择最高码率变体，再取媒体清单。
     if text.contains("#EXT-X-STREAM-INF") {
         if let Some(variant) = pick_master_variant(&text, &base) {
-            let (_, bytes) = fetch_bytes(&variant)
+            let (_, _, bytes) = fetch_bytes(&variant)
                 .await
                 .map_err(|e| format!("variant fetch: {e}"))?;
             text = String::from_utf8_lossy(&bytes).into_owned();
