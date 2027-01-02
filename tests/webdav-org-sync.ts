@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { mergeSourceOrganization } from "../src/features/sync/webdavOrgMerge";
 import { STORAGE_KEYS } from "../src/shared/storage/storage";
 import {
+  deleteSourceGroup,
   organizationEntry,
   readSourceOrganization,
+  saveSourceGroup,
   updateOrganizationEntry,
   updateSourceOrganization,
 } from "../src/shared/model/sourceOrganization";
@@ -176,6 +178,65 @@ export function runWebdavOrgSyncTests(): { passed: number; scenarios: string[] }
       assert.deepEqual(out.entries.a, { pinned: true, note: "", groupId: null, updatedAt: 5 });
       backing.set(STORAGE_KEYS.sourceOrganization, JSON.stringify(out));
       assert.equal(organizationEntry(readSourceOrganization(), "a").pinned, true);
+    });
+
+    run("group rename and delete stamp group updatedAt and write tombstones", () => {
+      setup();
+      const gid = "group-1111111111111111";
+      updateSourceOrganization(() => ({ groups: [{ id: gid, name: "旧分组" }], entries: new Map() }));
+      const first = (JSON.parse(backing.get(STORAGE_KEYS.sourceOrganization) || "{}") as {
+        groups: { id: string; name: string; updatedAt?: number }[];
+      }).groups[0];
+      assert.equal(first?.name, "旧分组");
+      assert.ok((first?.updatedAt ?? 0) > 0, "new group must stamp updatedAt");
+
+      updateSourceOrganization((prev) => updateOrganizationEntry(prev, "src-1", { groupId: gid }));
+      updateSourceOrganization((prev) => saveSourceGroup(prev, gid, "新分组"));
+      const renamed = JSON.parse(backing.get(STORAGE_KEYS.sourceOrganization) || "{}") as {
+        groups: { id: string; name: string; updatedAt?: number }[];
+      };
+      assert.equal(renamed.groups[0]?.name, "新分组");
+      assert.ok((renamed.groups[0]?.updatedAt ?? 0) > (first?.updatedAt ?? 0), "rename bumps group updatedAt");
+
+      updateSourceOrganization((prev) => deleteSourceGroup(prev, gid));
+      const deleted = JSON.parse(backing.get(STORAGE_KEYS.sourceOrganization) || "{}") as {
+        groups: { id: string }[];
+        deletedGroups?: Record<string, number>;
+      };
+      assert.equal(deleted.groups.length, 0);
+      assert.ok((deleted.deletedGroups?.[gid] ?? 0) > 0, "delete must keep a group tombstone");
+      const read = readSourceOrganization();
+      assert.equal(read.groups.length, 0);
+      assert.equal(organizationEntry(read, "src-1").groupId, null);
+    });
+
+    run("merge propagates newer group rename and group deletion", () => {
+      const gid = "group-2222222222222222";
+      const renamed = merge(
+        { version: 1, groups: [{ id: gid, name: "旧名", updatedAt: 100 }], entries: {} },
+        { version: 1, groups: [{ id: gid, name: "远端新名", updatedAt: 200 }], entries: {} },
+      );
+      assert.deepEqual(renamed.groups, [{ id: gid, name: "远端新名", updatedAt: 200 }]);
+      assert.equal((renamed as { deletedGroups?: Record<string, number> }).deletedGroups, undefined);
+
+      const staleRename = merge(
+        { version: 1, groups: [{ id: gid, name: "本地新名", updatedAt: 300 }], entries: {} },
+        { version: 1, groups: [{ id: gid, name: "远端旧名", updatedAt: 200 }], entries: {} },
+      );
+      assert.deepEqual(staleRename.groups, [{ id: gid, name: "本地新名", updatedAt: 300 }]);
+
+      const removed = merge(
+        {
+          version: 1,
+          groups: [{ id: gid, name: "组", updatedAt: 100 }],
+          entries: { a: { pinned: true, note: "", groupId: gid, updatedAt: 100 } },
+        },
+        { version: 1, groups: [], entries: {}, deletedGroups: { [gid]: 400 } },
+      );
+      assert.equal(removed.groups.length, 0);
+      assert.equal((removed as { deletedGroups?: Record<string, number> }).deletedGroups?.[gid], 400);
+      assert.equal(removed.entries.a?.groupId, null);
+      assert.equal(removed.entries.a?.pinned, true);
     });
   } finally {
     if (prevLocalStorage) Object.defineProperty(globalThis, "localStorage", prevLocalStorage);

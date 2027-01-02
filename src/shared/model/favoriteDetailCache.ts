@@ -392,6 +392,17 @@ export function clearUserFavoriteSnapshots(
   writeStoreNow(store);
 }
 
+/** 云端恢复合并写入 localStorage 后重置内存镜像并从存储重读（同时通知界面刷新快照视图）。 */
+export function reloadFavoriteSnapshotsFromStorage(): void {
+  cancelFlushTimer();
+  memory = null;
+  serializedBucketJson.clear();
+  lastWrite = 0;
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(FAVORITE_SNAPSHOTS_CLEARED_EVENT));
+  }
+}
+
 export function clearFavoriteSnapshots(): void {
   cancelFlushTimer();
   memory = { version: 2, buckets: {} };

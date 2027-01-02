@@ -112,6 +112,9 @@ struct RegistryFile {
     #[serde(default = "default_allow_untrusted")]
     allow_untrusted: bool,
     records: HashMap<String, StoredRecord>,
+    /// 卸载源墓碑：sourceId → 卸载时间（毫秒）。用于跨设备同步卸载；重新安装同 id 时清除。
+    #[serde(default)]
+    uninstalled: HashMap<String, u64>,
 }
 
 impl Default for RegistryFile {
@@ -120,6 +123,7 @@ impl Default for RegistryFile {
             active_source_id: None,
             allow_untrusted: true,
             records: HashMap::new(),
+            uninstalled: HashMap::new(),
         }
     }
 }
@@ -273,6 +277,26 @@ fn unix_secs() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+fn unix_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn prune_uninstalled(map: &mut HashMap<String, u64>) {
+    const MAX_UNINSTALLED: usize = 200;
+    if map.len() <= MAX_UNINSTALLED {
+        return;
+    }
+    let mut entries: Vec<(String, u64)> = map.drain().collect();
+    entries.sort_by(|a, b| b.1.cmp(&a.1));
+    entries.truncate(MAX_UNINSTALLED);
+    for (id, ts) in entries {
+        map.insert(id, ts);
+    }
 }
 
 static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -577,6 +601,95 @@ impl SourceStore {
             .values()
             .map(|r| (r.id.clone(), r.name.clone()))
             .collect()
+    }
+
+    pub fn uninstalled_map(&self) -> HashMap<String, u64> {
+        let g = self.state.inner.read().unwrap_or_else(|e| e.into_inner());
+        g.registry.uninstalled.clone()
+    }
+
+    pub fn source_meta(&self) -> HashMap<String, (String, u64)> {
+        let g = self.state.inner.read().unwrap_or_else(|e| e.into_inner());
+        g.registry
+            .records
+            .iter()
+            .map(|(id, rec)| (id.clone(), (rec.version.clone(), rec.installed_at)))
+            .collect()
+    }
+
+    /// 按云端同步墓碑批量卸载本地源，并保留墓碑原始时间戳（避免回流覆盖较新的重新安装）。
+    pub fn remove_for_sync(&self, removals: &[(String, u64)]) -> Result<usize, String> {
+        if removals.is_empty() {
+            return Ok(0);
+        }
+        let _io_guard = self.state.kv_io_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _active_io = self.state.active_io_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = self.state.inner.write().unwrap_or_else(|e| e.into_inner());
+        let mut removed: Vec<String> = Vec::new();
+        for (id, ts) in removals {
+            let entry = g.registry.uninstalled.entry(id.clone()).or_insert(0);
+            if *ts > *entry {
+                *entry = *ts;
+            }
+            if g.registry.records.remove(id.as_str()).is_some() {
+                removed.push(id.clone());
+            }
+        }
+        prune_uninstalled(&mut g.registry.uninstalled);
+        if removed.is_empty() {
+            Self::save_registry(&g)?;
+            return Ok(0);
+        }
+        if let Some(active) = g.registry.active_source_id.as_ref() {
+            if removed.iter().any(|id| id == active) {
+                g.registry.active_source_id = None;
+                g.active_snapshot = None;
+            }
+        }
+        g.cached_snapshot = None;
+        let removed_set: HashSet<&str> = removed.iter().map(String::as_str).collect();
+        g.media_policies.retain(|(k, _), _| !removed_set.contains(k.as_str()));
+        g.packages.retain(|(k, _), _| !removed_set.contains(k.as_str()));
+        g.package_lru.retain(|(k, _), _| !removed_set.contains(k.as_str()));
+        for id in &removed {
+            g.kv.remove(id);
+            g.kv_loaded.remove(id);
+            g.kv_dirty.remove(id);
+            g.kv_flush_scheduled.remove(id);
+        }
+        if let Some(root) = &g.root {
+            for id in &removed {
+                let _ = fs::remove_dir_all(root.join(id));
+            }
+        }
+        Self::save_registry(&g)?;
+        let built = Self::build_snapshot(&g);
+        g.cached_snapshot = Some(Arc::clone(&built));
+        Ok(removed.len())
+    }
+
+    /// 合并云端下发的卸载墓碑（只记录当前未安装的源），供后续上传带给其它设备。
+    pub fn merge_uninstalled(&self, incoming: &HashMap<String, u64>) -> Result<(), String> {
+        if incoming.is_empty() {
+            return Ok(());
+        }
+        let mut g = self.state.inner.write().unwrap_or_else(|e| e.into_inner());
+        let mut changed = false;
+        for (id, ts) in incoming {
+            if *ts == 0 || g.registry.records.contains_key(id) {
+                continue;
+            }
+            let entry = g.registry.uninstalled.entry(id.clone()).or_insert(0);
+            if *ts > *entry {
+                *entry = *ts;
+                changed = true;
+            }
+        }
+        if changed {
+            prune_uninstalled(&mut g.registry.uninstalled);
+            Self::save_registry(&g)?;
+        }
+        Ok(())
     }
 
     pub fn installed_fixed_origins(&self) -> Vec<(String, Vec<String>)> {
@@ -1169,6 +1282,7 @@ impl SourceStore {
         let seq = g.package_access_seq;
         g.package_lru.insert(key, seq);
         g.registry.records.insert(id.clone(), rec.clone());
+        g.registry.uninstalled.remove(&id);
         if activate_if_none && g.registry.active_source_id.is_none() {
             // Keep active source unset until user explicitly activates, unless caller opts in.
             g.registry.active_source_id = Some(id.clone());
@@ -1306,6 +1420,7 @@ impl SourceStore {
                 g.packages.insert((id.clone(), pkg.manifest.version.clone()), Arc::clone(&pkg));
             }
             g.registry.records.insert(id.clone(), rec.clone());
+            g.registry.uninstalled.remove(&id);
             installed_any = true;
             if activate_first && activated_id.is_none() {
                 g.registry.active_source_id = Some(id.clone());
@@ -1531,6 +1646,8 @@ impl SourceStore {
         if g.registry.records.remove(id).is_none() {
             return Err(crate::i18n_err::key("error.sourceNotFound"));
         }
+        g.registry.uninstalled.insert(id.to_string(), unix_millis());
+        prune_uninstalled(&mut g.registry.uninstalled);
         if g.registry.active_source_id.as_deref() == Some(id) {
             g.registry.active_source_id = None;
             g.active_snapshot = None;
@@ -1573,6 +1690,11 @@ impl SourceStore {
         if removed.is_empty() {
             return Err(crate::i18n_err::key("error.sourceNotFound"));
         }
+        let now_ms = unix_millis();
+        for id in &removed {
+            g.registry.uninstalled.insert(id.clone(), now_ms);
+        }
+        prune_uninstalled(&mut g.registry.uninstalled);
         if let Some(active) = g.registry.active_source_id.as_ref() {
             if removed.iter().any(|id| id == active) {
                 g.registry.active_source_id = None;

@@ -166,11 +166,11 @@ const BASE_KEYWORDS: Record<SettingGroup, KeywordSpec> = {
   webdav: {
     localized: [
       N_("webdav.title"), N_("webdav.desc"), N_("webdav.serverUrl"), N_("webdav.remoteDir"),
-      N_("webdav.username"), N_("webdav.password"), N_("webdav.syncHistory"),
+      N_("webdav.username"), N_("webdav.password"), N_("webdav.syncHistory"), N_("webdav.syncFavorites"),
       N_("webdav.editConfig"), N_("webdav.confirm"), N_("webdav.testConnection"), N_("webdav.syncNow"), N_("webdav.restoreCloud"),
       N_("webdav.autoSyncTitle"), N_("webdav.lastSync"),
     ],
-    raw: ["WebDAV", "DAV", "backup", "restore", "sync", "备份", "恢复", "同步", "观看历史", "远端目录", "服务器地址", "合并"],
+    raw: ["WebDAV", "DAV", "backup", "restore", "sync", "备份", "恢复", "同步", "观看历史", "我的收藏", "收藏", "远端目录", "服务器地址", "合并"],
   },
   about: {
     localized: [

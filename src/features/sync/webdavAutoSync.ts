@@ -3,6 +3,7 @@
 // 仅在配置了 baseUrl 且开启自动同步时工作；“同步观看历史”关闭时跳过观看历史上传（其余照常同步，不跳过整体）。
 import { readPublicConfig } from "./webdavApi";
 import { uploadNow } from "./webdavSync";
+import { FAVORITES_CHANGED_EVENT } from "../../shared/storage/storage";
 
 type Kind = "favorites" | "history" | "sources" | "groups" | "cookies";
 
@@ -68,6 +69,7 @@ async function runAutoUpload(reason: Kind): Promise<void> {
     remoteDir: cfg.remoteDir,
     allowInvalidCerts: cfg.allowInvalidCerts,
     syncHistory: cfg.syncHistory,
+    syncFavorites: cfg.syncFavorites,
   });
   // 成功（含“无变更已跳过”）→ 清除退避，恢复正常节奏；③透出 ok/latest 结论。
   if (r.ok) {
@@ -128,6 +130,7 @@ export function ensureAutoSyncStarted(): void {
   window.addEventListener("hg:source-cookies-updated", () => schedule("cookies"));
   window.addEventListener("hg:source-changed", () => schedule("sources", SOURCE_DEBOUNCE_MS));
   window.addEventListener("hg:profile-reset", () => schedule("favorites"));
+  window.addEventListener(FAVORITES_CHANGED_EVENT, () => schedule("favorites"));
   document.addEventListener("visibilitychange", onVisibility);
   window.addEventListener("pagehide", onBackground);
   // 手动恢复/合并完成→抑制同轮自动上传（恢复写入不算用户新改动）。

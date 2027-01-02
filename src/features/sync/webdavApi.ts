@@ -50,6 +50,8 @@ export type WebDavRestoreResult = {
   prefs: WebDavPrefsBlob;
   sourceImported: number;
   sourceFailed: number;
+  /** 本次按云端卸载墓碑卸载的本地源数量（可选以兼容旧后端）。 */
+  sourceRemoved?: number;
   cookieApplied: number;
   cookieFailed: number;
   timings?: string[];
@@ -84,6 +86,8 @@ export type WebDavPublicConfig = {
   autoSync: boolean;
   // Android：“同步观看历史”独立开关（默认开）；关闭时自动同步跳过观看历史上传。
   syncHistory: boolean;
+  // Android：“同步我的收藏”独立开关（默认开）；关闭时上传/恢复均跳过收藏列表、排序与详情快照。
+  syncFavorites: boolean;
   lastSyncAt: number;
   lastResult: string;
 };
@@ -98,11 +102,12 @@ export function readPublicConfig(): WebDavPublicConfig {
       allowInvalidCerts: typeof p.allowInvalidCerts === "boolean" ? p.allowInvalidCerts : true,
       autoSync: typeof p.autoSync === "boolean" ? p.autoSync : false,
       syncHistory: typeof p.syncHistory === "boolean" ? p.syncHistory : true,
+      syncFavorites: typeof p.syncFavorites === "boolean" ? p.syncFavorites : true,
       lastSyncAt: typeof p.lastSyncAt === "number" ? p.lastSyncAt : 0,
       lastResult: typeof p.lastResult === "string" ? p.lastResult : "",
     };
   } catch {
-    return { baseUrl: DEFAULT_BASE_URL, remoteDir: "HGhubZ", allowInvalidCerts: true, autoSync: false, syncHistory: true, lastSyncAt: 0, lastResult: "" };
+    return { baseUrl: DEFAULT_BASE_URL, remoteDir: "HGhubZ", allowInvalidCerts: true, autoSync: false, syncHistory: true, syncFavorites: true, lastSyncAt: 0, lastResult: "" };
   }
 }
 

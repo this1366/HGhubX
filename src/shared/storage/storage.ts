@@ -418,6 +418,12 @@ export function readFavoriteOrderMap(): Readonly<Record<string, number>> {
   return readFavoriteOrderRecord();
 }
 
+export const FAVORITES_CHANGED_EVENT = "hg:favorites-changed";
+
+function emitFavoritesChanged(): void {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(FAVORITES_CHANGED_EVENT));
+}
+
 export function recordFavoriteAdded(
   sourceId: string | null | undefined,
   kind: "video" | "post",
@@ -429,6 +435,7 @@ export function recordFavoriteAdded(
   const byKey = readFavoriteOrderRecord();
   byKey[favoriteOrderKey(sid, kind, id)] = at;
   writeFavoriteOrderRecord(byKey);
+  emitFavoritesChanged();
 }
 
 export function removeFavoriteOrderEntry(
@@ -443,6 +450,7 @@ export function removeFavoriteOrderEntry(
   if (!(key in byKey)) return;
   delete byKey[key];
   writeFavoriteOrderRecord(byKey);
+  emitFavoritesChanged();
 }
 
 export const RECENT_SOURCES_CHANGED_EVENT = "hg:recent-sources-changed";

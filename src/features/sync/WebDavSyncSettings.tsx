@@ -7,7 +7,7 @@ import { showToast, useAccount, useSourceState } from "../../shared/model/store"
 import { tr } from "../../shared/i18n";
 import { Button, Input } from "../../shared/ui/ios/controls";
 import { DialogHeader, Modal, Toggle } from "../../shared/ui/ui";
-import { IChevR, ICloudDownload, IClock, IEye, IEyeOff, IHistory, ISliders, IUpload } from "../../shared/ui/icons";
+import { IChevR, ICloudDownload, IClock, IEye, IEyeOff, IHeart, IHistory, ISliders, IUpload } from "../../shared/ui/icons";
 import {
   buildConfig,
   readPublicConfig,
@@ -34,6 +34,7 @@ export default function WebDavSyncSettings({ onConfigChange }: { onConfigChange?
   const [allowInvalid, setAllowInvalid] = useState(cfg0.allowInvalidCerts);
   const [autoSync, setAutoSync] = useState(cfg0.autoSync !== false);
   const [syncHistory, setSyncHistory] = useState(cfg0.syncHistory !== false);
+  const [syncFavorites, setSyncFavorites] = useState(cfg0.syncFavorites !== false);
   const [busy, setBusy] = useState<"" | "save" | "test" | "upload" | "restore">("");
   const [lastSyncAt, setLastSyncAt] = useState(cfg0.lastSyncAt);
   const [lastResult, setLastResult] = useState(cfg0.lastResult);
@@ -54,6 +55,7 @@ export default function WebDavSyncSettings({ onConfigChange }: { onConfigChange?
       remoteDir: eff.remoteDir,
       allowInvalidCerts: allowInvalid,
       syncHistory,
+      syncFavorites,
     });
     if (secureAvailable()) secureSaveCredentials(username, password);
     onConfigChange?.();
@@ -81,6 +83,11 @@ export default function WebDavSyncSettings({ onConfigChange }: { onConfigChange?
   const toggleSyncHistory = (v: boolean) => {
     setSyncHistory(v);
     writePublicConfig({ syncHistory: v });
+    onConfigChange?.();
+  };
+  const toggleSyncFavorites = (v: boolean) => {
+    setSyncFavorites(v);
+    writePublicConfig({ syncFavorites: v });
     onConfigChange?.();
   };
 
@@ -150,7 +157,7 @@ export default function WebDavSyncSettings({ onConfigChange }: { onConfigChange?
   const doUpload = async () => {
     setBusy("upload");
     try {
-      const r = await uploadNow({ ...applyCurrentDraft(), syncHistory: true, manual: true });
+      const r = await uploadNow({ ...applyCurrentDraft(), syncHistory: true, syncFavorites, manual: true });
       refreshStatus();
       const catLabel = (n: string) =>
         n === "favorites" ? tr("webdav.catFavorites")
@@ -413,6 +420,14 @@ export default function WebDavSyncSettings({ onConfigChange }: { onConfigChange?
           <div className="text-[12px] text-mut break-words">{tr("webdav.syncHistoryDesc")}</div>
         </div>
         <Toggle on={syncHistory} disabled={disabled} label={tr("webdav.syncHistory")} onChange={toggleSyncHistory} />
+      </div>
+      <div className="ios-settings-row">
+        <span className="ios-setting-icon" aria-hidden="true"><IHeart size={16} /></span>
+        <div className="flex-1 min-w-0">
+          <div className="text-[14px] text-on">{tr("webdav.syncFavorites")}</div>
+          <div className="text-[12px] text-mut break-words">{tr("webdav.syncFavoritesDesc")}</div>
+        </div>
+        <Toggle on={syncFavorites} disabled={disabled} label={tr("webdav.syncFavorites")} onChange={toggleSyncFavorites} />
       </div>
       {autoSyncOn && baseUrl.trim() ? (
         <div className="ios-settings-row items-center gap-2 text-[12px] text-mut" role="status" aria-live="polite">

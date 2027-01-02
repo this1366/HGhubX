@@ -6,7 +6,7 @@ export const SOURCE_ALIAS_LIMIT = 40;
 export const SOURCE_NOTE_LIMIT = 240;
 export const SOURCE_GROUP_NAME_LIMIT = 32;
 
-export type SourceGroup = { id: string; name: string };
+export type SourceGroup = { id: string; name: string; /** 最近一次分组新建/改名时间（毫秒），供多端合并判断新旧。 */ updatedAt?: number };
 export type SourceOrganizationEntry = {
   pinned: boolean;
   archived: boolean;
@@ -92,13 +92,44 @@ function checkedGroupIds(groups: readonly unknown[]): Set<string> {
   return ids;
 }
 
+const MAX_GROUP_TOMBSTONES = 200;
+
+function readGroupTombstonesRaw(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.sourceOrganization);
+    if (!raw) return {};
+    const value: unknown = JSON.parse(raw);
+    if (!isRecord(value) || !isRecord(value.deletedGroups)) return {};
+    const out: Record<string, number> = {};
+    for (const [id, ts] of Object.entries(value.deletedGroups)) {
+      if (/^group-[0-9a-f]{16}$/.test(id) && typeof ts === "number" && Number.isFinite(ts) && ts > 0) {
+        out[id] = Math.floor(ts);
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function pruneGroupTombstones(map: Record<string, number>): Record<string, number> {
+  const entries = Object.entries(map);
+  if (entries.length <= MAX_GROUP_TOMBSTONES) return map;
+  entries.sort((a, b) => b[1] - a[1]);
+  return Object.fromEntries(entries.slice(0, MAX_GROUP_TOMBSTONES));
+}
+
 export function readSourceOrganization(): SourceOrganization {
   const raw = localStorage.getItem(STORAGE_KEYS.sourceOrganization);
   if (raw === null) return EMPTY_ORGANIZATION;
   const value: unknown = JSON.parse(raw);
   if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.groups) || !isRecord(value.entries)) throw new Error("invalid source organization");
   const ids = checkedGroupIds(value.groups);
-  const groups = value.groups.map(({ id, name }: SourceGroup) => ({ id, name }));
+  const groups = value.groups.map((group: SourceGroup) => {
+    const updatedAt = typeof group.updatedAt === "number" && Number.isFinite(group.updatedAt) && group.updatedAt > 0
+      ? Math.floor(group.updatedAt) : undefined;
+    return { id: group.id, name: group.name, ...(updatedAt ? { updatedAt } : {}) };
+  });
   const entries = new Map<string, SourceOrganizationEntry>();
   for (const [id, entry] of Object.entries(value.entries)) {
     const validAlias = entry !== null && isRecord(entry)
@@ -132,6 +163,34 @@ export function updateSourceOrganization(update: SourceOrganizationUpdate): Sour
   if (next === current) return current;
   const known = checkedGroupIds(next.groups);
   const now = Date.now();
+  // Group records carry updatedAt so renames/new groups merge across devices; removed groups keep tombstones.
+  const prevGroupById = new Map(current.groups.map((group) => [group.id, group]));
+  const nextGroups = next.groups.map((group) => {
+    if (!isRecord(group) || typeof group.id !== "string" || typeof group.name !== "string") {
+      throw new Error("invalid source group");
+    }
+    const prev = prevGroupById.get(group.id);
+    const prevUpdatedAt = prev?.updatedAt ?? 0;
+    const incomingUpdatedAt = typeof group.updatedAt === "number" && Number.isFinite(group.updatedAt) && group.updatedAt > 0
+      ? Math.floor(group.updatedAt) : 0;
+    const updatedAt = !prev
+      ? Math.max(now, incomingUpdatedAt)
+      : prev.name === group.name
+        ? (prevUpdatedAt || incomingUpdatedAt)
+        : Math.max(now, prevUpdatedAt + 1, incomingUpdatedAt);
+    return { id: group.id, name: group.name, ...(updatedAt > 0 ? { updatedAt } : {}) };
+  });
+  const nextGroupIds = new Set(nextGroups.map((group) => group.id));
+  const tombstones = readGroupTombstonesRaw();
+  for (const group of current.groups) {
+    if (nextGroupIds.has(group.id)) {
+      delete tombstones[group.id];
+      continue;
+    }
+    tombstones[group.id] = Math.max(now, (group.updatedAt ?? 0) + 1, (tombstones[group.id] ?? 0) + 1);
+  }
+  for (const id of nextGroupIds) delete tombstones[id];
+  const prunedTombstones = pruneGroupTombstones(tombstones);
   // Stamp changed entries so sync merges can tell newer edits from older ones;
   // cleared entries stay as tombstones (default fields + stamp) so removals propagate too.
   const entries = new Map<string, SourceOrganizationEntry>();
@@ -174,12 +233,15 @@ export function updateSourceOrganization(update: SourceOrganizationUpdate): Sour
     }];
   }));
   localStorage.setItem(STORAGE_KEYS.sourceOrganization, JSON.stringify({
-    version: 1, groups: next.groups, entries: serializedEntries,
+    version: 1,
+    groups: nextGroups,
+    entries: serializedEntries,
+    ...(Object.keys(prunedTombstones).length ? { deletedGroups: prunedTombstones } : {}),
   }));
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("hg:source-org-changed"));
   }
-  return { ...next, entries };
+  return { ...next, groups: nextGroups, entries };
 }
 
 export function assignSourcesToGroup(

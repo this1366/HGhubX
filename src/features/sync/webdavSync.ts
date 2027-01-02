@@ -6,6 +6,8 @@ import { api, logLine } from "../../shared/api/api";
 import type { PeerLibraryMergeInput } from "../../shared/model/accountData";
 import { tr } from "../../shared/i18n";
 import { mergeSourceOrganization } from "./webdavOrgMerge";
+import { mergeFavoriteDetails, mergeFavoriteOrder } from "./webdavFavoritesMerge";
+import { reloadFavoriteSnapshotsFromStorage } from "../../shared/model/favoriteDetailCache";
 import {
   buildConfig,
   readPublicConfig,
@@ -137,7 +139,10 @@ const SYNCED_KEYS: string[] = [
   STORAGE_KEYS.sourceLibrary,
   STORAGE_KEYS.sourceOrganization,
   CREDENTIAL_KEY,
+  STORAGE_KEYS.favoriteOrder,
+  STORAGE_KEYS.favoriteDetails,
 ];
+const FAVORITE_ONLY_KEYS = new Set<string>([STORAGE_KEYS.favoriteOrder, STORAGE_KEYS.favoriteDetails]);
 
 export type SyncOutcome = {
   ok: boolean;
@@ -213,7 +218,14 @@ const mergeEpCounts = (local: unknown, incoming: unknown): Record<string, number
 };
 
 // 合并 source_library（按 sourceId 分桶，桶内按主键/时间合并去重，进度不回退）。
-function mergeSourceLibrary(localRaw: string | null, incomingRaw: string): string {
+// includeFavorites=false（关闭「同步我的收藏」）时只合并历史等其它字段，收藏列表/点赞/关注保持本地原值。
+const FAVORITE_BUCKET_FIELDS = ["favs", "postFavs", "likes", "follows", "favEpCounts"] as const;
+function withoutFavoriteFields(bucket: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...bucket };
+  for (const field of FAVORITE_BUCKET_FIELDS) delete out[field];
+  return out;
+}
+function mergeSourceLibrary(localRaw: string | null, incomingRaw: string, includeFavorites = true): string {
   const parse = (s: string | null) => {
     try {
       const v = s ? JSON.parse(s) : null;
@@ -231,15 +243,18 @@ function mergeSourceLibrary(localRaw: string | null, incomingRaw: string): strin
   const out: Record<string, unknown> = { ...lb };
   for (const [sid, incBucket] of Object.entries(ib)) {
     const cur = (out[sid] && typeof out[sid] === "object" ? out[sid] : {}) as Record<string, unknown>;
-    const inc = (incBucket && typeof incBucket === "object" ? incBucket : {}) as Record<string, unknown>;
+    const rawInc = (incBucket && typeof incBucket === "object" ? incBucket : {}) as Record<string, unknown>;
+    const inc = includeFavorites ? rawInc : withoutFavoriteFields(rawInc);
     const merged: Record<string, unknown> = { ...cur };
-    merged.favs = dedupeUnion(cur.favs, inc.favs);
-    merged.postFavs = dedupeUnion(cur.postFavs, inc.postFavs);
-    merged.likes = dedupeUnion(cur.likes, inc.likes);
-    merged.follows = dedupeUnion(cur.follows, inc.follows);
+    if (includeFavorites) {
+      merged.favs = dedupeUnion(cur.favs, inc.favs);
+      merged.postFavs = dedupeUnion(cur.postFavs, inc.postFavs);
+      merged.likes = dedupeUnion(cur.likes, inc.likes);
+      merged.follows = dedupeUnion(cur.follows, inc.follows);
+      if (cur.favEpCounts || inc.favEpCounts) merged.favEpCounts = mergeEpCounts(cur.favEpCounts, inc.favEpCounts);
+    }
     merged.localHistory = dedupeUnion(cur.localHistory, inc.localHistory);
     merged.history = mergeHistory(cur.history, inc.history);
-    if (cur.favEpCounts || inc.favEpCounts) merged.favEpCounts = mergeEpCounts(cur.favEpCounts, inc.favEpCounts);
     if (!merged.dirtyHistory && inc.dirtyHistory && typeof inc.dirtyHistory === "object") {
       merged.dirtyHistory = inc.dirtyHistory;
     }
@@ -268,9 +283,11 @@ function mergeCredential(localRaw: string | null, incomingRaw: string): string {
   return JSON.stringify({ version: 2, bySource, ...(legacy ? { legacy } : {}) });
 }
 
-function mergeKey(key: string, localRaw: string | null, incomingRaw: string): string {
-  if (key === STORAGE_KEYS.sourceLibrary) return mergeSourceLibrary(localRaw, incomingRaw);
+function mergeKey(key: string, localRaw: string | null, incomingRaw: string, includeFavorites = true): string {
+  if (key === STORAGE_KEYS.sourceLibrary) return mergeSourceLibrary(localRaw, incomingRaw, includeFavorites);
   if (key === STORAGE_KEYS.sourceOrganization) return mergeSourceOrganization(localRaw, incomingRaw);
+  if (key === STORAGE_KEYS.favoriteOrder) return mergeFavoriteOrder(localRaw, incomingRaw);
+  if (key === STORAGE_KEYS.favoriteDetails) return mergeFavoriteDetails(localRaw, incomingRaw);
   if (key === CREDENTIAL_KEY) return mergeCredential(localRaw, incomingRaw);
   // 其它键：本地优先保留。
   return localRaw ?? incomingRaw;
@@ -328,8 +345,27 @@ const deriveHistory = (): Record<string, unknown> => {
   return out;
 };
 
-// 电视源分组导出：读 source_organization（含分组定义与源→组映射），脏数据安全回退空。
-const deriveGroups = (): { version: number; groups: unknown[]; entries: Record<string, unknown> } => {
+/** 剔除 sourceLibrary JSON 中各桶的收藏字段（favs/postFavs/likes/follows/favEpCounts），
+ *  用于关闭「同步我的收藏」时不上传收藏。任何解析异常一律返回原值，绝不影响上传。 */
+function stripFavoritesKey(raw: string): string {
+  try {
+    const v = JSON.parse(raw) as unknown;
+    if (!v || typeof v !== "object") return raw;
+    const buckets = (v as Record<string, unknown>).buckets;
+    if (!buckets || typeof buckets !== "object" || Array.isArray(buckets)) return raw;
+    for (const b of Object.values(buckets as Record<string, unknown>)) {
+      if (!b || typeof b !== "object" || Array.isArray(b)) continue;
+      const bb = b as Record<string, unknown>;
+      for (const field of FAVORITE_BUCKET_FIELDS) delete bb[field];
+    }
+    return JSON.stringify(v);
+  } catch {
+    return raw;
+  }
+}
+
+// 电视源分组导出：读 source_organization（含分组定义、更新时间、删除墓碑与源→组映射），脏数据安全回退空。
+const deriveGroups = (): { version: number; groups: unknown[]; entries: Record<string, unknown>; deletedGroups?: Record<string, number> } => {
   const fallback = { version: 1, groups: [] as unknown[], entries: {} as Record<string, unknown> };
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.sourceOrganization);
@@ -339,15 +375,27 @@ const deriveGroups = (): { version: number; groups: unknown[]; entries: Record<s
     const oo = v as Record<string, unknown>;
     const groups = Array.isArray(oo.groups)
       ? (oo.groups as unknown[]).filter(
-          (g): g is { id: string; name: string } => {
+          (g): g is { id: string; name: string; updatedAt?: number } => {
             if (!g || typeof g !== "object") return false;
             const gg = g as Record<string, unknown>;
-            return typeof gg.id === "string" && typeof gg.name === "string" && gg.name.trim().length > 0;
+            return /^group-[0-9a-f]{16}$/.test(String(gg.id ?? "")) && typeof gg.name === "string" && gg.name.trim().length > 0 && gg.name.length <= 32;
           },
-        )
+        ).map((g) => ({
+          id: g.id,
+          name: g.name,
+          ...(typeof g.updatedAt === "number" && Number.isFinite(g.updatedAt) && g.updatedAt > 0 ? { updatedAt: Math.floor(g.updatedAt) } : {}),
+        }))
       : [];
     const entries = oo.entries && typeof oo.entries === "object" && !Array.isArray(oo.entries) ? (oo.entries as Record<string, unknown>) : {};
-    return { version: 1, groups, entries };
+    const deletedGroups: Record<string, number> = {};
+    if (oo.deletedGroups && typeof oo.deletedGroups === "object" && !Array.isArray(oo.deletedGroups)) {
+      for (const [id, ts] of Object.entries(oo.deletedGroups as Record<string, unknown>)) {
+        if (/^group-[0-9a-f]{16}$/.test(id) && typeof ts === "number" && Number.isFinite(ts) && ts > 0) {
+          deletedGroups[id] = Math.floor(ts);
+        }
+      }
+    }
+    return { version: 1, groups, entries, ...(Object.keys(deletedGroups).length ? { deletedGroups } : {}) };
   } catch {
     return fallback;
   }
@@ -429,6 +477,7 @@ export async function uploadNow(input: {
   remoteDir: string;
   allowInvalidCerts: boolean;
   syncHistory?: boolean;
+  syncFavorites?: boolean;
   manual?: boolean;
 }): Promise<SyncOutcome> {
   if (!acquire()) return { ok: false, message: "webdav.busy", updatedAt: 0 };
@@ -441,6 +490,7 @@ export async function uploadNow(input: {
     return { ok: true, message: "webdav.cooldown", updatedAt: lastOk, detail: { cooldown: true } };
   }
   const withHistory = input.syncHistory !== false;
+  const withFavorites = input.syncFavorites !== false;
   const uTimings: string[] = [];
   try {
     if (!secureAvailable()) { webdavDiag("abort", { reason: "secureUnavailable" }); return { ok: false, message: "webdav.secureUnavailable", updatedAt: 0 }; }
@@ -448,8 +498,10 @@ export async function uploadNow(input: {
 
     const keys: Record<string, string> = {};
     for (const k of SYNCED_KEYS) {
+      if (!withFavorites && FAVORITE_ONLY_KEYS.has(k)) continue;
       let v: string | null = localStorage.getItem(k);
       if (v != null && !withHistory && k === STORAGE_KEYS.sourceLibrary) v = stripHistoryKey(v);
+      if (v != null && !withFavorites && k === STORAGE_KEYS.sourceLibrary) v = stripFavoritesKey(v);
       if (v != null) keys[k] = v;
     }
     const prefs: WebDavPrefsBlob = {
@@ -457,7 +509,7 @@ export async function uploadNow(input: {
       capturedAt: Date.now(),
       keys,
       // 附加派生副本（收藏/观看历史/分组）供分项备份；不改变 keys 原有透传（恢复仍走合并）。
-      derived: { favorites: deriveFavorites(), history: withHistory ? deriveHistory() : {}, groups: deriveGroups() },
+      derived: { favorites: withFavorites ? deriveFavorites() : {}, history: withHistory ? deriveHistory() : {}, groups: deriveGroups() },
     };
 
     // 去重与空库护栏依据：采集已安装源指纹（同步载荷仅含收藏/历史/分组/源/必要 Cookie；
@@ -483,7 +535,7 @@ export async function uploadNow(input: {
 
     const cfg = buildConfig(input);
     const scope = webdavScope(cfg);
-    webdavDiag("start", { dir: cfg.remoteDir, history: withHistory, manual: !!input.manual, certs: cfg.allowInvalidCerts ? "trust-all" : "strict" });
+    webdavDiag("start", { dir: cfg.remoteDir, history: withHistory, favorites: withFavorites, manual: !!input.manual, certs: cfg.allowInvalidCerts ? "trust-all" : "strict" });
     const tTest0 = performance.now();
     const test = await webdavTest(cfg);
     uTimings.push(`test:${Math.round(performance.now() - tTest0)}ms`);
@@ -601,6 +653,7 @@ export async function restoreNow(input: {
     if (!input.baseUrl.trim()) return { ok: false, message: "webdav.noUrl", updatedAt: 0 };
 
     const cfg = buildConfig(input);
+    const withFavorites = readPublicConfig().syncFavorites !== false;
     const timings: string[] = [];
     const tRust0 = performance.now();
     const res: WebDavRestoreResult = await webdavRestore(cfg);
@@ -626,7 +679,7 @@ export async function restoreNow(input: {
       const libKey = STORAGE_KEYS.sourceLibrary;
       const libInc = incoming[libKey];
       if (typeof libInc === "string") {
-        localStorage.setItem(libKey, mergeKey(libKey, localStorage.getItem(libKey), libInc));
+        localStorage.setItem(libKey, mergeKey(libKey, localStorage.getItem(libKey), libInc, withFavorites));
       }
       // 自动选源兜底（无活跃源时优先命中收藏/历史源）→ 灌回实时 store 刷新“我的”。
       const tActive0 = performance.now();
@@ -634,7 +687,7 @@ export async function restoreNow(input: {
       timings.push(`auto_select:${Math.round(performance.now() - tActive0)}ms`);
       const tRefresh0 = performance.now();
       const mergedBuckets = buildFavoriteBuckets(localStorage.getItem(libKey) ?? undefined);
-      if (input.applyFavorites && Object.keys(mergedBuckets).length > 0) input.applyFavorites(mergedBuckets);
+      if (input.applyFavorites && withFavorites && Object.keys(mergedBuckets).length > 0) input.applyFavorites(mergedBuckets);
       if (input.applyActive) {
         const snap = await api.sourceState();
         const ab = snap.activeSourceId ? mergedBuckets[snap.activeSourceId] : undefined;
@@ -644,14 +697,18 @@ export async function restoreNow(input: {
 
       // —— 优先级 3：分组 / 凭证等其余分片 ——
       const tRest0 = performance.now();
-      for (const k of [STORAGE_KEYS.sourceOrganization, CREDENTIAL_KEY] as string[]) {
+      let favoriteDetailsMerged = false;
+      for (const k of [STORAGE_KEYS.sourceOrganization, CREDENTIAL_KEY, STORAGE_KEYS.favoriteOrder, STORAGE_KEYS.favoriteDetails] as string[]) {
+        if (FAVORITE_ONLY_KEYS.has(k) && !withFavorites) continue;
         const inc = incoming[k];
         if (typeof inc !== "string") continue;
-        localStorage.setItem(k, mergeKey(k, localStorage.getItem(k), inc));
+        localStorage.setItem(k, mergeKey(k, localStorage.getItem(k), inc, withFavorites));
+        if (k === STORAGE_KEYS.favoriteDetails) favoriteDetailsMerged = true;
       }
       localStorage.removeItem(ROLLBACK_KEY);
       // 分组写入后通知现有分组订阅者刷新（复用 sourceOrganization 已有事件）。
       if (typeof window !== "undefined") window.dispatchEvent(new Event("hg:source-org-changed"));
+      if (favoriteDetailsMerged) reloadFavoriteSnapshotsFromStorage();
       timings.push(`groups:${Math.round(performance.now() - tRest0)}ms`);
       timings.push(`merge_total:${Math.round(performance.now() - tMerge0)}ms`);
     } catch (e) {
@@ -674,16 +731,19 @@ export async function restoreNow(input: {
     // 使下次无改动上传直接命中外层去重闸门→不再把刚恢复的内容回流再传一次（消除 restore 回流）。
     try {
       const withHistoryR = readPublicConfig().syncHistory !== false;
+      const withFavoritesR = readPublicConfig().syncFavorites !== false;
       const rk: Record<string, string> = {};
       for (const k of SYNCED_KEYS) {
+        if (!withFavoritesR && FAVORITE_ONLY_KEYS.has(k)) continue;
         let v = localStorage.getItem(k);
         if (v != null && !withHistoryR && k === STORAGE_KEYS.sourceLibrary) v = stripHistoryKey(v);
+        if (v != null && !withFavoritesR && k === STORAGE_KEYS.sourceLibrary) v = stripFavoritesKey(v);
         if (v != null) rk[k] = v;
       }
       const rSnap = await api.sourceState().catch(() => null);
       const rSrc = ((rSnap as { sources?: Array<{ id: string; version?: string; installedAt?: number }> } | null)?.sources) ?? [];
       const rFingerprint = rSrc.map((s) => `${s.id}@${s.version ?? ""}@${s.installedAt ?? ""}`).sort().join(",");
-      const rDerived = { favorites: deriveFavorites(), history: withHistoryR ? deriveHistory() : {}, groups: deriveGroups() };
+      const rDerived = { favorites: withFavoritesR ? deriveFavorites() : {}, history: withHistoryR ? deriveHistory() : {}, groups: deriveGroups() };
       const rHash = await sha256Hex(JSON.stringify({ keys: rk, derived: rDerived, sourceFingerprint: rFingerprint }));
       const rScope = webdavScope(cfg);
       if (rHash) writeWebdavPayloadHash(rHash, rScope);

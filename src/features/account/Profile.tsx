@@ -118,7 +118,7 @@ function ProfileContent({ wide, active }: { wide: boolean; active: boolean }) {
       const cfg = readPublicConfig();
       if (!cfg.baseUrl.trim()) { toast(tr("webdav.noUrl"), "info", "webdav"); return; }
       toast(tr("webdav.uploading"), "info", "webdav");
-      const r = await uploadNow({ baseUrl: cfg.baseUrl, remoteDir: cfg.remoteDir, allowInvalidCerts: cfg.allowInvalidCerts !== false, syncHistory: cfg.syncHistory !== false, manual: true });
+      const r = await uploadNow({ baseUrl: cfg.baseUrl, remoteDir: cfg.remoteDir, allowInvalidCerts: cfg.allowInvalidCerts !== false, syncHistory: cfg.syncHistory !== false, syncFavorites: cfg.syncFavorites !== false, manual: true });
       const label = r.ok
         ? r.message === "webdav.cooldown" ? tr("webdav.cooldown")
           : r.message === "webdav.noChange" ? tr("webdav.noChange")

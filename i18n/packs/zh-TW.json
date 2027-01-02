@@ -2744,6 +2744,8 @@
     "webdav.secureUnavailable": "目前裝置不支援安全儲存，僅 Android 端可用",
     "webdav.serverUrl": "伺服器位址",
     "webdav.showPassword": "顯示密碼",
+    "webdav.syncFavorites": "同步我的收藏",
+    "webdav.syncFavoritesDesc": "同步收藏清單、收藏排序與收藏詳情（圖片快取不參與同步）",
     "webdav.syncHistory": "同步觀看歷史",
     "webdav.syncHistoryDesc": "同步時一併上傳觀看歷史，關閉後不上傳歷史",
     "webdav.syncNow": "立即同步",

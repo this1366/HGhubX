@@ -2802,7 +2802,12 @@ pub async fn webdav_upload(
 ) -> Result<WebDavUploadResult, String> {
     let _guard = acquire_webdav_lock()?;
     let store = store_arc();
-    let ids: Vec<String> = store.snapshot().sources.into_iter().map(|s| s.id).collect();
+    let summaries = store.snapshot().sources;
+    let ids: Vec<String> = summaries.iter().map(|s| s.id.clone()).collect();
+    let meta_by_id: std::collections::HashMap<String, (String, String, u64)> = summaries
+        .iter()
+        .map(|s| (s.id.clone(), (s.name.clone(), s.version.clone(), s.installed_at)))
+        .collect();
 
     // 源分享码
     let pairs: Vec<(String, String)> = {
@@ -2812,20 +2817,21 @@ pub async fn webdav_upload(
             .await
             .map_err(|e| format!("webdav:pack_panic:{e}"))??
     };
-    let name_by_id: std::collections::HashMap<String, String> = {
-        store
-            .snapshot()
-            .sources
-            .into_iter()
-            .map(|s| (s.id.clone(), s.name))
-            .collect()
-    };
     let sources_json: Vec<Value> = pairs
         .iter()
         .map(|(id, code)| {
-            json!({ "id": id, "name": name_by_id.get(id).cloned().unwrap_or_default(), "code": code })
+            let (name, version, installed_at) = meta_by_id.get(id).cloned().unwrap_or_default();
+            json!({
+                "id": id,
+                "name": name,
+                "version": version,
+                "installedAt": installed_at,
+                "code": code,
+            })
         })
         .collect();
+    // 卸载墓碑随 sources 分项一起同步，供其它设备按时间传播卸载（重新安装会清除墓碑）。
+    let uninstalled = store.uninstalled_map();
 
     // Cookie（仅在 Rust 内收集，不外泄原值）
     let cookies_json: Vec<Value> = {
@@ -2886,7 +2892,7 @@ pub async fn webdav_upload(
     // —— 分项：内容哈希与上次一致则跳过 PUT（仅变化分项上传），sources/cookies 等大头不再随无关微变反复重传 ——
     let t_src = Instant::now();
     let sources_item = upload_category_item(&cfg, "sources", ser(json!({
-        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "platform": "android", "sources": sources_json,
+        "schemaVersion": WEBDAV_DOC_SCHEMA_VERSION, "platform": "android", "sources": sources_json, "uninstalled": uninstalled,
     }))?, lh("sources")).await;
     timings.push(format!("put_sources:{}ms", t_src.elapsed().as_millis()));
 
@@ -2976,6 +2982,8 @@ pub struct WebDavRestoreResult {
     pub prefs: Value,
     pub source_imported: usize,
     pub source_failed: usize,
+    /// 本次按云端卸载墓碑卸载的本地源数量。
+    pub source_removed: usize,
     pub cookie_applied: usize,
     pub cookie_failed: usize,
     /// 分阶段耗时（毫秒）：目录/下载/解析/源导入/Cookie/总计。
@@ -3019,6 +3027,7 @@ pub async fn webdav_restore(app: tauri::AppHandle, cfg: crate::webdav::WebDavCon
             };
             let keys_v = field(&keys_s, "keys", json!({}));
             let sources_v = field(&sources_s, "sources", json!([]));
+            let uninstalled_v = field(&sources_s, "uninstalled", json!({}));
             let cookies_v = field(&cookies_s, "cookies", json!([]));
             let favorites_v = field(&favorites_s, "favorites", json!([]));
             let history_v = field(&history_s, "history", json!([]));
@@ -3038,6 +3047,7 @@ pub async fn webdav_restore(app: tauri::AppHandle, cfg: crate::webdav::WebDavCon
                         "derived": { "favorites": favorites_v, "history": history_v, "groups": groups_v },
                     },
                     "sources": sources_v,
+                    "uninstalled": uninstalled_v,
                     "cookies": cookies_v,
                 });
                 serde_json::to_string(&rebuilt).unwrap_or_default()
@@ -3086,20 +3096,47 @@ pub async fn webdav_restore(app: tauri::AppHandle, cfg: crate::webdav::WebDavCon
     let prefs = doc.get("prefs").cloned().unwrap_or_else(|| json!({}));
     timings.push(format!("parse:{}ms", t_parse.elapsed().as_millis()));
 
-    // 3) 应用源文件（恢复信任：并发解码+校验+签名后单次批量落盘，不跑逐条 QuickJS init，事件与副作用统一收口为一次，压低 sources_import 耗时）
+    // 3) 应用源文件：版本比较（更新升级 / 主动降级传播 / 旧备份不降级）+ 卸载墓碑传播。
     let t_srcimp = Instant::now();
     let mut source_imported = 0usize;
     let mut source_failed = 0usize;
+    let mut source_removed = 0usize;
+    // 云端卸载墓碑：sourceId → 卸载时间（毫秒）。
+    let cloud_uninstalled: std::collections::HashMap<String, u64> = doc
+        .get("uninstalled")
+        .and_then(|v| v.as_object())
+        .map(|obj| {
+            obj.iter()
+                .filter_map(|(k, v)| v.as_u64().filter(|t| *t > 0).map(|t| (k.clone(), t)))
+                .collect()
+        })
+        .unwrap_or_default();
     if let Some(list) = doc.get("sources").and_then(|v| v.as_array()) {
         let store = store_arc();
         let allow_untrusted = store.allow_untrusted();
+        let local_meta = store.source_meta();
         let listed = list.len();
-        let codes: Vec<String> = list.iter()
-            .map(|it| it.get("code").and_then(|v| v.as_str()).unwrap_or("").trim().to_string())
-            .filter(|c| !c.is_empty())
+        let mut cloud_listed_ids: HashSet<String> = HashSet::new();
+        for it in list {
+            if let Some(id) = it.get("id").and_then(|v| v.as_str()) {
+                if !id.trim().is_empty() {
+                    cloud_listed_ids.insert(id.trim().to_string());
+                }
+            }
+        }
+        let entries_in: Vec<(String, u64)> = list
+            .iter()
+            .filter_map(|it| {
+                let code = it.get("code").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                if code.is_empty() {
+                    return None;
+                }
+                let installed_at = it.get("installedAt").and_then(|v| v.as_u64()).unwrap_or(0);
+                Some((code, installed_at))
+            })
             .collect();
         // 空 code 直接计失败。
-        source_failed += listed.saturating_sub(codes.len());
+        source_failed += listed.saturating_sub(entries_in.len());
 
         // 子阶段 1：解码 + validate + verify（CPU/签名，不启沙箱、不发网络）。
         let t_val = Instant::now();
@@ -3107,38 +3144,70 @@ pub async fn webdav_restore(app: tauri::AppHandle, cfg: crate::webdav::WebDavCon
             std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(4, 8),
         ));
         let mut join = JoinSet::new();
-        for code in codes {
+        for (code, cloud_installed_at) in entries_in {
             let permit = Arc::clone(&sem);
             join.spawn(async move {
                 let _g = permit.acquire_owned().await.ok();
                 let raw = resolve_raw_input(&code).await.unwrap_or_else(|_| code.clone());
-                tokio::task::spawn_blocking(move || -> Result<(Arc<SourcePackage>, _), String> {
+                tokio::task::spawn_blocking(move || -> Result<(Arc<SourcePackage>, _, u64), String> {
                     let pkg = Arc::new(decode_package_input(&raw)?);
                     validate_package(&pkg)?;
                     let sig = verify_package(&pkg, allow_untrusted)?;
-                    Ok((pkg, sig))
+                    Ok((pkg, sig, cloud_installed_at))
                 }).await.map_err(|e| e.to_string())?
             });
         }
-        let mut ready: Vec<(Arc<SourcePackage>, _)> = Vec::new();
+        let mut ready: Vec<(Arc<SourcePackage>, _, u64)> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
         while let Some(res) = join.join_next().await {
             match res {
-                Ok(Ok((pkg, sig))) => {
+                Ok(Ok((pkg, sig, cloud_installed_at))) => {
                     let id = pkg.manifest.id.trim().to_string();
-                    if !id.is_empty() && seen.insert(id) { ready.push((pkg, sig)); }
+                    if !id.is_empty() && seen.insert(id.clone()) {
+                        cloud_listed_ids.insert(id);
+                        ready.push((pkg, sig, cloud_installed_at));
+                    }
                 }
                 _ => source_failed += 1,
             }
         }
         timings.push(format!("src_validate:{}ms", t_val.elapsed().as_millis()));
 
+        // 版本新旧判定：云端版本更高 → 升级；云端版本更旧 → 仅当云端安装时间更晚（主动降级）才覆盖，
+        // 否则保留本地较新版本（防旧备份把本机源降级；下次上传会把本地较新版本推回云端）。
+        let mut to_install: Vec<(Arc<SourcePackage>, _)> = Vec::new();
+        for (pkg, sig, cloud_installed_at) in ready {
+            let id = pkg.manifest.id.trim().to_string();
+            let cloud_ver = pkg.manifest.version.as_str();
+            let should_install = match local_meta.get(&id) {
+                None => true,
+                Some((local_ver, local_installed_at)) => {
+                    if cloud_ver == local_ver.as_str() {
+                        false
+                    } else {
+                        let cloud_ms = cloud_installed_at.saturating_mul(1000);
+                        let local_ms = local_installed_at.saturating_mul(1000);
+                        let cloud_newer = super::manifest::semver_gt(cloud_ver, local_ver);
+                        if cloud_newer {
+                            true
+                        } else {
+                            // 云端版本更旧（或非 semver 不同）：云端安装更晚才视为主动降级/更新。
+                            cloud_ms > local_ms
+                        }
+                    }
+                }
+            };
+            if should_install {
+                to_install.push((pkg, sig));
+            }
+        }
+
         // 子阶段 2：单次批量落盘（install_many 内部并行写 + 一次持久化）。
         let t_write = Instant::now();
         let mut imported_ids: Vec<String> = Vec::new();
-        if !ready.is_empty() {
+        if !to_install.is_empty() {
             let install_store = store.clone();
-            let batch = tokio::task::spawn_blocking(move || install_store.install_many(ready, false))
+            let batch = tokio::task::spawn_blocking(move || install_store.install_many(to_install, false))
                 .await
                 .map_err(|e| crate::i18n_err::fmt1("error.sourceStoreIoFailed", e))??;
             for (_id, r) in batch {
@@ -3150,9 +3219,38 @@ pub async fn webdav_restore(app: tauri::AppHandle, cfg: crate::webdav::WebDavCon
         }
         timings.push(format!("src_write:{}ms", t_write.elapsed().as_millis()));
 
+        // 卸载传播：云端源列表已无该源，且云端卸载墓碑晚于本机安装时间 → 卸载本地源（保留原墓碑时间）。
+        let mut removals: Vec<(String, u64)> = Vec::new();
+        for (id, (_ver, installed_at)) in &local_meta {
+            if cloud_listed_ids.contains(id) {
+                continue;
+            }
+            if let Some(&ts) = cloud_uninstalled.get(id) {
+                if ts > installed_at.saturating_mul(1000) {
+                    removals.push((id.clone(), ts));
+                }
+            }
+        }
+        if !removals.is_empty() {
+            let remove_store = store.clone();
+            let removals_clone = removals.clone();
+            let removed_n = tokio::task::spawn_blocking(move || remove_store.remove_for_sync(&removals_clone))
+                .await
+                .map_err(|e| crate::i18n_err::fmt1("error.sourceStoreIoFailed", e))??;
+            source_removed = removed_n;
+            for (sid, _) in &removals {
+                super::browser_fetch::clear_if_touched(Some(&app), sid);
+                let _ = super::clearance::clear_all_for_source(sid);
+            }
+        }
+        // 合并云端墓碑（仅未安装源），供本机后续上传继续传播。
+        if !cloud_uninstalled.is_empty() {
+            store.merge_uninstalled(&cloud_uninstalled)?;
+        }
+
         // 子阶段 3：统一通知/副作用一次（逐源清浏览器会话轻量 + 单次 sync_active_source_side_effects）。
         let t_notify = Instant::now();
-        if !imported_ids.is_empty() {
+        if !imported_ids.is_empty() || source_removed > 0 {
             for sid in &imported_ids {
                 super::browser_fetch::clear_for_source(Some(&app), sid);
             }
@@ -3218,6 +3316,7 @@ pub async fn webdav_restore(app: tauri::AppHandle, cfg: crate::webdav::WebDavCon
         prefs,
         source_imported,
         source_failed,
+        source_removed,
         cookie_applied,
         cookie_failed,
         timings,
